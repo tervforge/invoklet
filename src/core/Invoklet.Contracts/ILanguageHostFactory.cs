@@ -19,47 +19,43 @@ public static class LanguageHostOptionsDefaults
     public const string OutputName = "InvokletQuery";
 }
 
-public interface ILanguageHostFactory
+// A language that runs its own code: the language and its platform in one object. Kept while
+// languages move to ILanguage plus an IPlatform.
+// Plugins compiled against Contracts 1.0 bind to the members declared here, so every member it had
+// stays declared on it (the ILanguage ones as `new`, with the same defaults), and ILanguage reaches
+// them through the explicit implementations below. See ILanguage for what each member means.
+public interface ILanguageHostFactory : ILanguage
 {
-    string Language { get; }
+    new string Language { get; }
 
-    // Human-readable name for UI surfaces that list languages (e.g. the Preferences window's
-    // Languages settings tree) — Language itself is the internal registry key
-    // ("csharp"/"vb"), not something to show a user directly.
-    string DisplayName { get; }
+    new string DisplayName { get; }
 
-    LanguageHostCapabilities Capabilities { get; }
+    new LanguageHostCapabilities Capabilities { get; }
 
-    // Tab-expandable editor snippets for this language: keyword → template with a `${0}` cursor
-    // marker and optional `${1:default}` fields that Tab moves between (see
-    // Invoklet.Avalonia.CodeTextEditor.CodeTextEditor.Snippets). Empty for languages with none defined yet.
-    IReadOnlyDictionary<string, string> Snippets { get; }
+    new IReadOnlyDictionary<string, string> Snippets { get; }
 
-    // Lexical/syntactic conventions for CodeTextEditor's triggers, brace pairs, and indentation —
-    // see EditorLanguageProfile. Same reasoning as Snippets above.
-    EditorLanguageProfile EditorProfile { get; }
+    new EditorLanguageProfile EditorProfile { get; }
 
-    // The code a script gets when it switches to <kind> — for Program, a Main skeleton for empty code
-    // or the existing statements wrapped in Main — with a `${0}` caret marker, as in Snippets. Null
-    // when the code should stay as it is (it already fits the kind, or the language has no template).
-    // <indent> is one level of the editor's indentation (a tab, or its width in spaces): the template's
-    // own lines use it; the script's lines keep theirs.
-    string? CodeForKind(string code, MdRunKind kind, string indent = "    ") => null;
+    new string? CodeForKind(string code, MdRunKind kind, string indent = "    ") => null;
 
-    // Editor intelligence (completion, diagnostics, quick fixes...) for one open document, or null when
-    // the language has none. Every call creates a new, stateful service that the caller owns and
-    // disposes: one per tab, never shared. Creating it can take a while (it loads metadata), so callers
-    // run it off the UI thread. A cancelled token may end it early with OperationCanceledException;
-    // a service that is returned anyway still belongs to the caller.
-    IIntelliSenseService? CreateIntelliSense(CancellationToken cancellationToken) => null;
+    new IIntelliSenseService? CreateIntelliSense(CancellationToken cancellationToken) => null;
 
-    // CreateIntelliSense off the caller's thread, which is the UI thread. A language whose start-up can wait without holding a thread
-    // replaces this; it must not block its caller either.
-    Task<IIntelliSenseService?> CreateIntelliSenseAsync(CancellationToken cancellationToken) =>
+    new Task<IIntelliSenseService?> CreateIntelliSenseAsync(CancellationToken cancellationToken) =>
         Task.Run(() => CreateIntelliSense(cancellationToken), cancellationToken);
 
-    // Prepares what every CreateIntelliSense call shares, so the first document opens fast. Off the UI thread.
-    void WarmUpIntelliSense() { }
+    new void WarmUpIntelliSense() { }
+
+    string ILanguage.Language => Language;
+    string ILanguage.DisplayName => DisplayName;
+    string? ILanguage.PlatformId => null;
+    LanguageHostCapabilities ILanguage.Capabilities => Capabilities;
+    IReadOnlyDictionary<string, string> ILanguage.Snippets => Snippets;
+    EditorLanguageProfile ILanguage.EditorProfile => EditorProfile;
+    string? ILanguage.CodeForKind(string code, MdRunKind kind, string indent) => CodeForKind(code, kind, indent);
+    IIntelliSenseService? ILanguage.CreateIntelliSense(CancellationToken cancellationToken) => CreateIntelliSense(cancellationToken);
+    Task<IIntelliSenseService?> ILanguage.CreateIntelliSenseAsync(CancellationToken cancellationToken) =>
+        CreateIntelliSenseAsync(cancellationToken);
+    void ILanguage.WarmUpIntelliSense() => WarmUpIntelliSense();
 
     ILanguageHost Create(ILanguageHostOptions? options = null);
 
@@ -84,6 +80,12 @@ public interface ILanguageHostRegistry
     IReadOnlyList<LanguageDescriptor> Languages { get; }
 
     void Register(ILanguageHostFactory factory);
+
+    // A language whose code its platform (ILanguage.PlatformId) runs.
+    void Register(ILanguage language);
+
+    // A platform adds no language of its own: it runs the code of the languages that name it.
+    void Register(IPlatform platform);
     void Unregister(string language);
     bool IsRegistered(string language);
 
@@ -93,14 +95,15 @@ public interface ILanguageHostRegistry
     string GetDisplayName(string language);
     string? GetCodeForKind(string language, string code, MdRunKind kind, string indent = "    ");
 
-    // See ILanguageHostFactory.CreateIntelliSenseAsync; null for a language that isn't registered.
+    // See ILanguage.CreateIntelliSenseAsync; null for a language that isn't registered.
     Task<IIntelliSenseService?> CreateIntelliSenseAsync(string language, CancellationToken cancellationToken);
 
-    // Every registered language's ILanguageHostFactory.WarmUpIntelliSense.
+    // Every registered language's ILanguage.WarmUpIntelliSense.
     void WarmUpIntelliSense();
 
+    // Only for a language registered as an ILanguageHostFactory.
     ILanguageHost Create(string language, ILanguageHostOptions? options = null);
 
-    // See ILanguageHostFactory.Create(ExecutionRequest).
+    // See ILanguageHostFactory.Create(ExecutionRequest) and IPlatform.Create.
     ILanguageHost Create(string language, ExecutionRequest request);
 }

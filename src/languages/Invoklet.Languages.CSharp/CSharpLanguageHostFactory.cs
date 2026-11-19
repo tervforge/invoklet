@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Invoklet.Languages.CSharp;
 
-public sealed class CSharpLanguageHostFactory : ILanguageHostFactory
+public sealed class CSharpLanguageHostFactory : ILanguageHostFactory, IDotnetLanguage
 {
     private readonly ILoggerFactory _loggerFactory;
     private readonly IRuntimeReferenceLocator _runtimeReferences;
@@ -22,6 +22,7 @@ public sealed class CSharpLanguageHostFactory : ILanguageHostFactory
 
     public string Language => "csharp";
     public string DisplayName => "C#";
+    public string PlatformId => DotnetPlatform.PlatformId;
 
     // See CSharpLanguageHost.SupportedCapabilities — single source of truth.
     public LanguageHostCapabilities Capabilities => CSharpLanguageHost.SupportedCapabilities;
@@ -100,6 +101,9 @@ public sealed class CSharpLanguageHostFactory : ILanguageHostFactory
         var opts = options as CompiledDotnetLanguageHostOptions
             ?? throw new ArgumentException(
                 $"Expected {nameof(CompiledDotnetLanguageHostOptions)}.", nameof(options));
-        return new CSharpLanguageHost(opts, _loggerFactory);
+        return CreateHost(opts, _loggerFactory);
     }
+
+    public ILanguageHost CreateHost(CompiledDotnetLanguageHostOptions options, ILoggerFactory loggerFactory) =>
+        new CSharpLanguageHost(options, loggerFactory);
 }
