@@ -158,7 +158,7 @@ public sealed class ThemePluginStartupTests
     public void Startup_BundledThemePackage_TogglesBothPalettes(string family)
     {
         var root = TestInterfaceThemes.PackageDirectory;
-        var bundled = BundledPluginCatalog.Read(Path.Combine(root, BundledPluginCatalog.FileName));
+        var bundled = TestInterfaceThemes.BundledCatalog;
         var temp = Directory.CreateTempSubdirectory("Invoklet-theme-state-").FullName;
         var id = $"invoklet.theme.{family}";
         var darkId = id + "-dark";
@@ -213,7 +213,7 @@ public sealed class ThemePluginStartupTests
         const string id = "invoklet.theme.vscode";
         var legacyId = id + "-" + mode;
         var root = TestInterfaceThemes.PackageDirectory;
-        var bundled = BundledPluginCatalog.Read(Path.Combine(root, BundledPluginCatalog.FileName));
+        var bundled = TestInterfaceThemes.BundledCatalog;
         var replacements = new Dictionary<string, string> { [legacyId] = id };
         var temp = Directory.CreateTempSubdirectory("Invoklet-legacy-theme-state-").FullName;
         try

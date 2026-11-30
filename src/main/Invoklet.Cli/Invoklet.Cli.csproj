@@ -26,5 +26,4 @@
     <InternalsVisibleTo Include="Invoklet.Cli.Tests" />
   </ItemGroup>
 
-  <Import Project="..\..\..\build\BundledPlugins.targets" />
 </Project>

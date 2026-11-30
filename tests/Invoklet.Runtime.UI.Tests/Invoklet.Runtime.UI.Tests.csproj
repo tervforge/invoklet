@@ -4,8 +4,6 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
-    <InvokletBundledPluginsSource>$(MSBuildProjectDirectory)/../fixtures/plugins/theme-palettes</InvokletBundledPluginsSource>
-    <InvokletBundledPluginsBuildSubdirectory>theme-fixtures</InvokletBundledPluginsBuildSubdirectory>
   </PropertyGroup>
   <ItemGroup>
     <!-- Avalonia.Headless.XUnit depends on xunit v3 (xunit.v3.extensibility.core), not the
@@ -37,6 +35,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/plugins/theme-palettes/**/*.json"
+          Link="theme-fixtures/plugins/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
-  <Import Project="..\..\build\BundledPlugins.targets" />
 </Project>

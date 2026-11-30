@@ -82,37 +82,6 @@ jobs:
             dotnet test "$proj" --no-build --configuration Release --verbosity normal --filter "Platform=Independent"
           done
 
-      - name: Verify bundled plugin build and publish layouts
-        run: |
-          set -e
-          project=src/main/Invoklet.Cli/Invoklet.Cli.csproj
-          source="$PWD/tests/fixtures/plugins/bundled"
-          packager=build/Invoklet.PluginPackager/bin/Release/net10.0/Invoklet.PluginPackager.dll
-          build=src/main/Invoklet.Cli/bin/Release/net10.0
-          published="$RUNNER_TEMP/invoklet-plugin-layout"
-          dotnet build "$project" -c Release -p:InvokletBundledPluginsSource="$source"
-          dotnet publish "$project" -c Release -o "$published" -p:InvokletBundledPluginsSource="$source"
-          dotnet "$packager" verify "$build"
-          dotnet "$packager" verify "$published"
-          plugin=plugins/theme/invoklet.fixture.packaging
-          cmp "$source/theme/invoklet.fixture.packaging/invoklet-plugin.json" "$build/$plugin/invoklet-plugin.json"
-          cmp "$build/$plugin/theme.json" "$published/$plugin/theme.json"
-          cmp "$build/plugins/bundled.json" "$published/plugins/bundled.json"
-          printf '\nchanged output\n' >> "$build/$plugin/theme.json"
-          if dotnet "$packager" verify "$build"; then
-            echo 'Expected verification to reject a changed bundled file.' >&2
-            exit 1
-          fi
-          dotnet build "$project" -c Release --no-restore -p:InvokletBundledPluginsSource="$source"
-          dotnet "$packager" verify "$build"
-          cmp "$build/$plugin/theme.json" "$published/$plugin/theme.json"
-          printf '\nchanged output again\n' >> "$build/$plugin/theme.json"
-          empty="$RUNNER_TEMP/invoklet-empty-plugin-source"
-          mkdir -p "$empty"
-          dotnet build "$project" -c Release --no-restore -p:InvokletBundledPluginsSource="$empty"
-          dotnet "$packager" verify "$build"
-          test ! -e "$build/$plugin"
-
   build-windows:
     name: Build & Test (windows-latest)
     needs: format
@@ -240,7 +209,6 @@ jobs:
         run: |
           dotnet publish src/main/Invoklet/Invoklet.csproj -c Release -r win-x64 --self-contained true -o publish/win-x64
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet build/Invoklet.PluginPackager/bin/Release/net10.0/Invoklet.PluginPackager.dll verify publish/win-x64
 
       - name: 🗜️ Archive (win-x64)
         if: github.event_name != 'pull_request'
@@ -329,9 +297,7 @@ jobs:
 
       - name: 📦 Publish (linux-x64)
         if: github.event_name != 'pull_request'
-        run: |
-          dotnet publish src/main/Invoklet/Invoklet.csproj -c Release -r linux-x64 --self-contained true -o publish/linux-x64
-          dotnet build/Invoklet.PluginPackager/bin/Release/net10.0/Invoklet.PluginPackager.dll verify publish/linux-x64
+        run: dotnet publish src/main/Invoklet/Invoklet.csproj -c Release -r linux-x64 --self-contained true -o publish/linux-x64
 
       - name: 🗜️ Archive (linux-x64)
         if: github.event_name != 'pull_request'
@@ -437,15 +403,12 @@ jobs:
         if: github.event_name != 'pull_request'
         run: dotnet test --no-build --configuration Release --verbosity normal --filter "Platform!=Independent"
 
-      - name: Verify signed macOS bundle with a plugin payload
+      - name: Verify signed macOS bundle
         if: github.event_name == 'pull_request'
         shell: bash
         run: |
           set -e
-          smoke="$RUNNER_TEMP/invoklet-macos-plugin-layout"
-          mkdir -p "$smoke"
-          cp -R tests/fixtures/plugins/bundled "$smoke/source"
-          packager=build/Invoklet.PluginPackager/bin/Release/net10.0/Invoklet.PluginPackager.dll
+          smoke="$RUNNER_TEMP/invoklet-macos-bundle"
           case "$(uname -m)" in
             arm64) rid=osx-arm64 ;;
             x86_64) rid=osx-x64 ;;
@@ -453,18 +416,8 @@ jobs:
           esac
           dotnet publish src/main/Invoklet/Invoklet.csproj -c Release -r "$rid" --self-contained true -o "$smoke/publish"
           test ! -d "$smoke/publish/runtimes"
-          payload="$smoke/source/theme/invoklet.fixture.packaging/native-payload"
-          cp "$smoke/publish/Invoklet" "$payload"
-          codesign --force --sign - "$payload"
-          codesign --remove-signature "$payload"
-          dotnet "$packager" stage "$smoke/source" "$smoke/publish"
-          bash scripts/make-macos-app-bundle.sh "$smoke/publish" "$smoke/output" "$packager"
-          resources="$smoke/output/Invoklet.app/Contents/Resources"
-          dotnet "$packager" verify "$resources"
-          if cmp -s "$smoke/publish/plugins/bundled.json" "$resources/plugins/bundled.json"; then
-            echo 'Expected the bundled plugin hash to change when signing the native payload.' >&2
-            exit 1
-          fi
+          test ! -d "$smoke/publish/plugins"
+          bash scripts/make-macos-app-bundle.sh "$smoke/publish" "$smoke/output"
 
       # Release assets — only built on an actual merge to main, not on every PR. Bundled as a real
       # Invoklet.app (Contents/MacOS + Info.plist + icon), not just a raw publish folder, so it's
@@ -496,12 +449,6 @@ jobs:
       - name: 🧳 Bundle .app (osx-arm64)
         if: github.event_name != 'pull_request'
         run: bash scripts/make-macos-app-bundle.sh publish/osx-arm64 Invoklet-osx-arm64
-
-      - name: Verify bundled plugin catalogues in macOS applications
-        if: github.event_name != 'pull_request'
-        run: |
-          dotnet build/Invoklet.PluginPackager/bin/Release/net10.0/Invoklet.PluginPackager.dll verify Invoklet-osx-x64/Invoklet.app/Contents/Resources
-          dotnet build/Invoklet.PluginPackager/bin/Release/net10.0/Invoklet.PluginPackager.dll verify Invoklet-osx-arm64/Invoklet.app/Contents/Resources
 
       - name: 💿 Bundle DMG (osx-x64)
         if: github.event_name != 'pull_request'

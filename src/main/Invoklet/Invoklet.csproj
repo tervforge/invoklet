@@ -152,5 +152,4 @@
   <ItemGroup>
     <AvaloniaResource Include="TemplatedControls\IconButton.axaml"/>
   </ItemGroup>
-  <Import Project="..\..\..\build\BundledPlugins.targets" />
 </Project>
