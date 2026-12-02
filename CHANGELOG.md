@@ -3,7 +3,10 @@
 Notable changes in each Invoklet release. Downloads are on the
 [releases page](https://github.com/tervforge/invoklet/releases).
 
-## [Unreleased]
+## [0.14.0] — 2026-12-02
+
+Manage plugin updates and rollbacks in Preferences. This release also reduces the memory used
+by large Results and keeps the run indicator responsive during build preparation.
 
 ### Added
 
@@ -1395,4 +1398,5 @@ better choice. RunPad began as DotPad two days after the last commit to the fork
 [0.12.0]: https://github.com/tervforge/invoklet/releases/tag/v0.12.0
 [0.12.1]: https://github.com/tervforge/invoklet/releases/tag/v0.12.1
 [0.12.2]: https://github.com/tervforge/invoklet/releases/tag/v0.12.2
+[0.14.0]: https://github.com/tervforge/invoklet/releases/tag/v0.14.0
 [0.13.0]: https://github.com/tervforge/invoklet/releases/tag/v0.13.0
