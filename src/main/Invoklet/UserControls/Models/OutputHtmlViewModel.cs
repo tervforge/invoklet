@@ -21,7 +21,7 @@ public class OutputHtmlViewModel : ReactiveObject
     // line — each `+=` copies the ENTIRE accumulated string so far, making total cost O(n²) in the
     // number of lines. Backed by a StringBuilder instead; Append below is amortized O(1) per call,
     // same as the accumulation pattern it replaces was meant to look like at the call site.
-    private readonly StringBuilder _content = new();
+    private StringBuilder _content = new();
 
     // Read-only from the outside — mutate via Append/Replace/Clear, not direct assignment, so every
     // write actually goes through the StringBuilder above instead of silently reintroducing the
@@ -30,6 +30,8 @@ public class OutputHtmlViewModel : ReactiveObject
     // subscribes to the raw PropertyChanged event instead and only reads Content once the already
     // -throttled apply actually runs.
     public string Content => _content.ToString();
+
+    internal bool HasContent => _content.Length > 0;
 
     public void Append(string html)
     {
@@ -49,7 +51,8 @@ public class OutputHtmlViewModel : ReactiveObject
 
     public void Clear()
     {
-        _content.Clear();
+        // StringBuilder.Clear keeps its capacity, which can outlive a large run or a spilled tab.
+        _content = new();
         this.RaisePropertyChanged(nameof(Content));
     }
 }

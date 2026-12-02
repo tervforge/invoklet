@@ -13,6 +13,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Invoklet.Services;
 using Invoklet.UserControls.Models;
 using TervForge.HtmlRenderer;
@@ -90,12 +91,13 @@ public partial class OutputHtmlView : UserControl
 
     private void Rebind()
     {
-        if (ReferenceEquals(_boundModel, DataContext)) return;
+        var vm = this.IsAttachedToVisualTree() ? DataContext as OutputHtmlViewModel : null;
+        if (ReferenceEquals(_boundModel, vm)) return;
 
         Unbind();
         ClearDocument();
 
-        if (DataContext is not OutputHtmlViewModel vm) return;
+        if (vm is null) return;
 
         _boundModel = vm;
         vm.PropertyChanged += OnModelPropertyChanged;
@@ -114,7 +116,7 @@ public partial class OutputHtmlView : UserControl
     // Read the accumulated markup once per burst of script output.
     private void ScheduleApply()
     {
-        if (_applyScheduled) return;
+        if (_boundModel is null || _applyScheduled) return;
         _applyScheduled = true;
         Dispatcher.Post(ApplyPendingContent, DispatcherPriority.Background);
     }
@@ -122,9 +124,13 @@ public partial class OutputHtmlView : UserControl
     private void ApplyPendingContent()
     {
         _applyScheduled = false;
+        if (_boundModel is not { } vm) return;
+
+        // Release the old renderer state before preparing the empty page.
+        if (!vm.HasContent) ClearDocument();
         if (_renderCancellation is not null)
             _modelChangedWhileRendering = true;
-        else if (_boundModel is { } vm)
+        else
             Render(vm, keepPosition: false);
     }
 
@@ -136,29 +142,34 @@ public partial class OutputHtmlView : UserControl
         _modelChangedWhileRendering = false;
         var page = new ResultsPage(vm.Content, vm.Css, _toggledBoxes.ToHashSet(), ShowGeneratedLabels,
             ActualThemeVariant, _editorTheme);
-        Rendering = RenderAsync(page, keepPosition, cancellation);
+        Rendering = RenderAsync(page, DocumentViewport(), keepPosition, cancellation);
     }
 
-    private async Task RenderAsync(ResultsPage page, bool keepPosition, CancellationTokenSource cancellation)
+    private async Task RenderAsync(ResultsPage page, Size viewport, bool keepPosition, CancellationTokenSource cancellation)
     {
         IDocument? document = null;
         try
         {
-            var result = await Task.Run(async () =>
-            {
-                var html = PageOf(page);
-                return (Html: html, Document: await ParseDocumentAsync(html, cancellation.Token).ConfigureAwait(false));
-            }, cancellation.Token);
+            var result = await Task.Run(() =>
+                ParseAndMeasureDocumentAsync(PageOf(page), viewport, cancellation.Token), cancellation.Token);
             document = result.Document;
-            if (cancellation.IsCancellationRequested) return;
+            cancellation.Token.ThrowIfCancellationRequested();
+
+            var width = result.Width;
+            // A resize or an initial layout can change the viewport while this document is being built.
+            for (var current = DocumentViewport(); current.Width != viewport.Width; current = DocumentViewport())
+            {
+                viewport = current;
+                width = await Task.Run(() => MeasureDocumentWidth(result.Document, viewport), cancellation.Token);
+                cancellation.Token.ThrowIfCancellationRequested();
+            }
 
             var previous = _document;
             var hasSelection = previous?.GetSelection().IsCollapsed == false;
             var offset = keepPosition || hasSelection ? OutputScroll.Offset : (Vector?)null;
-            _viewportWidth = 0;
+            SetDocumentWidth(viewport.Width, width);
             if (hasSelection && TryAppendToDocument(previous!, document))
             {
-                UpdateDocumentWidth(previous!);
                 OutputHtml.RefreshDocument();
             }
             else
@@ -169,7 +180,6 @@ public partial class OutputHtmlView : UserControl
 
             _scrollToRestore = offset;
             _scrollToEndPending = offset is null;
-            RenderedHtml = result.Html;
             ApplyCount++;
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -191,7 +201,8 @@ public partial class OutputHtmlView : UserControl
         }
     }
 
-    private static async Task<IDocument> ParseDocumentAsync(string html, CancellationToken cancellationToken)
+    private static async Task<(IDocument Document, double Width)> ParseAndMeasureDocumentAsync(
+        string html, Size viewport, CancellationToken cancellationToken)
     {
         // Results can be restored from disk. Load only markup and inline assets from the document itself.
         var context = BrowsingContext.New(Configuration.Default.WithCss().WithRenderDevice(new DefaultRenderDevice()));
@@ -212,7 +223,10 @@ public partial class OutputHtmlView : UserControl
                 value.InsertBefore(quote, text);
                 value.AppendChild(quote.Clone(true));
             }
-            return document;
+            cancellationToken.ThrowIfCancellationRequested();
+            // Width and the first paint need no text-selection geometry.
+            document.Context.GetDomHarness().IsTextSelectionEnabled = false;
+            return (document, MeasureDocumentWidth(document, viewport));
         }
         catch
         {
@@ -256,13 +270,11 @@ public partial class OutputHtmlView : UserControl
         _document = null;
         _scrollToRestore = null;
         _scrollToEndPending = false;
-        RenderedHtml = null;
     }
 
     private void ReplaceDocument(IDocument document)
     {
         // Keep the old DOM alive until the replacement has been measured and shown.
-        UpdateDocumentWidth(document);
         var previous = _document;
         var previousRendererDocument = OutputHtml.Document;
         try
@@ -275,21 +287,40 @@ public partial class OutputHtmlView : UserControl
             throw;
         }
 
+        // Re-enabling selection discards the sizing layout so interaction can build its own on demand.
+        document.Context.GetDomHarness().IsTextSelectionEnabled = true;
         _document = document;
         previous?.Context.Dispose();
     }
 
-    private void UpdateDocumentWidth(IDocument document)
+    private Size DocumentViewport()
     {
         var viewport = OutputScroll.Viewport;
-        var width = Math.Floor(viewport.Width > 0 ? viewport.Width : Bounds.Width);
-        if (width <= 0 || _viewportWidth == width) return;
+        return new Size(Math.Floor(viewport.Width > 0 ? viewport.Width : Bounds.Width),
+            Math.Max(1, (int)viewport.Height));
+    }
+
+    private void UpdateDocumentWidth(IDocument document)
+    {
+        var viewport = DocumentViewport();
+        if (viewport.Width > 0 && _viewportWidth != viewport.Width)
+            SetDocumentWidth(viewport.Width, MeasureDocumentWidth(document, viewport));
+    }
+
+    private void SetDocumentWidth(double viewportWidth, double measuredWidth)
+    {
+        _viewportWidth = viewportWidth;
+        if (viewportWidth > 0) OutputHtml.Width = measuredWidth;
+    }
+
+    private static double MeasureDocumentWidth(IDocument document, Size viewport)
+    {
+        if (viewport.Width <= 0) return 0;
 
         var device = (DefaultRenderDevice)document.Context.GetService<IRenderDevice>()!;
-        device.ViewPortWidth = (int)width;
-        device.ViewPortHeight = Math.Max(1, (int)viewport.Height);
-        OutputHtml.Width = Math.Max(width, document.DocumentElement?.GetScrollWidth() ?? 0);
-        _viewportWidth = width;
+        device.ViewPortWidth = (int)viewport.Width;
+        device.ViewPortHeight = (int)viewport.Height;
+        return Math.Max(viewport.Width, document.DocumentElement?.GetScrollWidth() ?? 0);
     }
 
     // Older output, kept from a version before the boxes, has tables without them.
@@ -552,7 +583,7 @@ public partial class OutputHtmlView : UserControl
 
     internal bool KeyboardRingShownForTests => KeyboardFocusRing.IsVisible;
     internal string? KeyboardLinkForTests => _keyboardLink;
-    internal string? RenderedHtml { get; private set; }
+    internal string? RenderedHtml => _document?.DocumentElement?.OuterHtml;
     internal Task Rendering { get; private set; } = Task.CompletedTask;
     internal int ApplyCount { get; private set; }
     internal Vector ScrollOffsetForTests => OutputScroll.Offset;

@@ -30,15 +30,16 @@ public class OutputHtmlViewTests
     [AvaloniaFact]
     public async Task Binding_Should_WrapCssAndContent_IntoAnHtmlDocument()
     {
-        var view = new OutputHtmlView();
-        var vm = new OutputHtmlViewModel { Css = "body { color: red; }" };
-        vm.Append("<div>hi</div>");
-
-        view.DataContext = vm;
-        await FlushPendingApply(view);
-
-        Assert.Contains("<style>body { color: red; }</style>", view.RenderedHtml);
-        Assert.Contains("<body><div>hi</div></body>", view.RenderedHtml);
+        var (window, view) = await ShowFocusedAsync("<div>hi</div>", "body { color: red; }");
+        try
+        {
+            Assert.Contains("<style>body { color: red; }</style>", view.RenderedHtml);
+            Assert.Contains("<body><div>hi</div></body>", view.RenderedHtml);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     private const string BoxedTable = """<div class="dp-label">Team</div><div class="dp-box" data-dp-node="a"><div class="dp-count">P[]</div><table class="dp-table"><thead><tr><th class="dp-th">Name</th></tr></thead><tbody><tr><td class="dp-td">Ann</td></tr></tbody></table></div>""";
@@ -46,46 +47,53 @@ public class OutputHtmlViewTests
     [AvaloniaFact]
     public async Task Binding_ABox_ShowsItsStripAndNoMenuOfAnOlderTable()
     {
-        var view = new OutputHtmlView();
-        var vm = new OutputHtmlViewModel();
-        vm.Append(BoxedTable);
-
-        view.DataContext = vm;
-        await FlushPendingApply(view);
-
-        Assert.Contains("href=\"invoklet-box:a\"", view.RenderedHtml);
-        Assert.Contains(">Team<", view.RenderedHtml);
-        Assert.Contains(">P[]<", view.RenderedHtml);
-        Assert.DoesNotContain("invoklet-table:", view.RenderedHtml);
-        Assert.Equal(BoxedTable, vm.Content);
+        var (window, view) = await ShowFocusedAsync(BoxedTable);
+        try
+        {
+            var vm = (OutputHtmlViewModel)view.DataContext!;
+            var html = view.RenderedHtml;
+            Assert.Contains("href=\"invoklet-box:a\"", html);
+            Assert.Contains(">Team<", html);
+            Assert.Contains(">P[]<", html);
+            Assert.DoesNotContain("invoklet-table:", html);
+            Assert.Equal(BoxedTable, vm.Content);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     [AvaloniaFact]
     public async Task ShowGeneratedLabels_TurnedOff_TakesTheExpressionOutAtOnceAndKeepsTheRest()
     {
-        var view = new OutputHtmlView();
-        var vm = new OutputHtmlViewModel();
         var html = """<div class="dp-label dp-label-generated">people</div>""" + BoxedTable;
-        vm.Append(html);
-        view.ShowGeneratedLabels = true;
-        view.DataContext = vm;
-        await FlushPendingApply(view);
-        Assert.Contains(">people<", view.RenderedHtml);
+        var (window, view) = await ShowFocusedAsync(html, showGeneratedLabels: true);
+        try
+        {
+            Assert.Contains(">people<", view.RenderedHtml);
 
-        view.ShowGeneratedLabels = false;
-        await view.Rendering;
+            view.ShowGeneratedLabels = false;
+            await view.Rendering;
 
-        Assert.DoesNotContain(">people<", view.RenderedHtml);
-        Assert.Contains(">Team<", view.RenderedHtml);
-        Assert.Contains(">P[]<", view.RenderedHtml);
-        Assert.Equal(html, vm.Content);
+            var displayed = view.RenderedHtml;
+            Assert.DoesNotContain(">people<", displayed);
+            Assert.Contains(">Team<", displayed);
+            Assert.Contains(">P[]<", displayed);
+            Assert.Equal(html, ((OutputHtmlViewModel)view.DataContext!).Content);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     private const string OuterWithFoldedInner = """<div class="dp-box" data-dp-node="o"><div class="dp-count">P[1]</div><table class="dp-table"><thead><tr><th class="dp-th">Home</th></tr></thead><tbody><tr><td class="dp-td"><div class="dp-box" data-dp-node="i" data-dp-collapsed="1"><div class="dp-type">A</div><table class="dp-table"><thead><tr><th class="dp-th">City</th></tr></thead><tbody><tr><td class="dp-td">Oslo</td></tr></tbody></table></div></td></tr></tbody></table></div>""";
 
-    private static async Task<(Window Window, OutputHtmlView View)> ShowFocusedAsync(string content, string css = "")
+    private static async Task<(Window Window, OutputHtmlView View)> ShowFocusedAsync(
+        string content, string css = "", bool showGeneratedLabels = false)
     {
-        var view = new OutputHtmlView();
+        var view = new OutputHtmlView { ShowGeneratedLabels = showGeneratedLabels };
         var vm = new OutputHtmlViewModel { Css = css };
         vm.Append(content);
         view.DataContext = vm;
@@ -215,19 +223,23 @@ public class OutputHtmlViewTests
     [AvaloniaFact]
     public async Task ShowGeneratedLabels_TurnedOff_ReachesADumpWithoutABox()
     {
-        var view = new OutputHtmlView();
-        var vm = new OutputHtmlViewModel();
-        vm.Append("""<div class="dp-dump"><div class="dp-label dp-label-generated">answer</div><span>42</span></div>""");
-        view.ShowGeneratedLabels = true;
-        view.DataContext = vm;
-        await FlushPendingApply(view);
+        var (window, view) = await ShowFocusedAsync(
+            """<div class="dp-dump"><div class="dp-label dp-label-generated">answer</div><span>42</span></div>""",
+            showGeneratedLabels: true);
+        try
+        {
+            view.ShowGeneratedLabels = false;
+            await view.Rendering;
 
-        view.ShowGeneratedLabels = false;
-        await view.Rendering;
-
-        Assert.DoesNotContain("answer", view.RenderedHtml);
-        Assert.DoesNotContain("class=\"dp-dump\"", view.RenderedHtml);
-        Assert.Contains("42", view.RenderedHtml);
+            var html = view.RenderedHtml;
+            Assert.DoesNotContain("answer", html);
+            Assert.DoesNotContain("class=\"dp-dump\"", html);
+            Assert.Contains("42", html);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     // The "…" above a table is added to the page the panel shows, not to the content: the saved HTML and the
@@ -235,15 +247,16 @@ public class OutputHtmlViewTests
     [AvaloniaFact]
     public async Task Binding_Should_PutAMenuLinkAboveEveryTable_ButNotInTheContent()
     {
-        var view = new OutputHtmlView();
-        var vm = new OutputHtmlViewModel();
-        vm.Append("<table><tr><td>1</td></tr></table>");
-
-        view.DataContext = vm;
-        await FlushPendingApply(view);
-
-        Assert.Contains("href=\"invoklet-table:0\"", view.RenderedHtml);
-        Assert.DoesNotContain("invoklet-table", vm.Content);
+        var (window, view) = await ShowFocusedAsync("<table><tr><td>1</td></tr></table>");
+        try
+        {
+            Assert.Contains("href=\"invoklet-table:0\"", view.RenderedHtml);
+            Assert.DoesNotContain("invoklet-table", ((OutputHtmlViewModel)view.DataContext!).Content);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     [AvaloniaFact]
@@ -267,58 +280,85 @@ public class OutputHtmlViewTests
     [AvaloniaFact]
     public async Task ContentChanges_Should_CoalesceManyRapidUpdates_IntoASingleApply()
     {
-        var view = new OutputHtmlView();
-        var vm = new OutputHtmlViewModel();
-        view.DataContext = vm;
-        await FlushPendingApply(view); // let the initial bind's apply run before the burst below
+        var (window, view) = await ShowFocusedAsync("");
+        try
+        {
+            var vm = (OutputHtmlViewModel)view.DataContext!;
+            for (var i = 0; i < 1000; i++)
+                vm.Append($"<div>{i}</div>");
+            await FlushPendingApply(view);
 
-        for (var i = 0; i < 1000; i++)
-            vm.Append($"<div>{i}</div>");
-        await FlushPendingApply(view);
-
-        Assert.Equal(2, view.ApplyCount); // one for the initial bind, one for the whole burst
-        // Content accumulates (real AppendOutput usage) rather than being replaced each time — the
-        // burst's very first and very last lines both being present confirms nothing in the middle
-        // was skipped by the coalescing, only that the intermediate APPLIES were coalesced.
-        Assert.Contains("<body><div>0</div>", view.RenderedHtml);
-        Assert.Contains("<div>999</div></body>", view.RenderedHtml);
+            Assert.Equal(2, view.ApplyCount); // one for the initial bind, one for the whole burst
+            var html = view.RenderedHtml;
+            Assert.Contains("<body><div>0</div>", html);
+            Assert.Contains("<div>999</div></body>", html);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
-    // Live bug report: "output in the results panel periodically disappears if you switch tabs
-    // while a script is running" (output periodically disappears if you switch tabs while a script is
-    // running). DataContext (State.Output) is set exactly once per tab and never reassigned
-    // (EditorTabItemControl.cs:75) — but switching away from a tab (either the outer file tabs, or
-    // this control's own sibling Results/Debugger tabs, EditorTabItemControl.axaml) detaches this
-    // control from the visual tree without touching DataContext at all. Before this fix, only
-    // DataContextChanged triggered a (re)subscribe, so a script that kept running on a tab the user
-    // had switched away from wrote into a model nobody was listening to anymore — reattaching never
-    // resynced, freezing the panel stale from the first switch onward.
     [AvaloniaFact]
-    public async Task Should_ResumeShowingNewOutput_AfterBeingDetachedAndReattachedFromTheVisualTree()
+    public async Task Results_Should_RenderOnlyWhileAttached_AndCatchUpWhenReattached()
     {
-        var view = new OutputHtmlView();
         var vm = new OutputHtmlViewModel();
-        vm.Append("<div>before</div>");
+        vm.Append("<div>restored output</div>");
+        var view = new OutputHtmlView { DataContext = vm };
+        await FlushPendingApply(view);
+        Assert.Null(view.RenderedDocument);
+
         var host = new ContentControl { Content = view };
         var window = new Window { Content = host };
         window.Show();
+        try
+        {
+            await FlushPendingApply(view);
+            Assert.Contains("restored output", view.RenderedHtml);
 
-        view.DataContext = vm;
-        await FlushPendingApply(view);
-        Assert.Contains("before", view.RenderedHtml);
+            host.Content = null;
+            vm.Append("<div>while-detached</div>");
+            await FlushPendingApply(view);
 
-        // Simulate switching tabs away: the ContentPresenter that was showing this control now
-        // shows something else, detaching it from the visual tree — the script keeps running
-        // regardless, appending more output while nothing is visually bound.
-        host.Content = null;
-        await FlushPendingApply(view);
-        vm.Append("<div>while-detached</div>");
+            Assert.Null(view.RenderedDocument);
+            host.Content = view;
+            await FlushPendingApply(view);
 
-        // Switch back.
-        host.Content = view;
-        await FlushPendingApply(view);
+            Assert.Contains("while-detached", view.RenderedHtml);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
 
-        Assert.Contains("while-detached", view.RenderedHtml);
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AppendingATable_Should_PreserveThePreviousTableAndBothActions(bool previousTableSelected)
+    {
+        var (window, view) = await ShowFocusedAsync(BoxedTable);
+        try
+        {
+            var vm = (OutputHtmlViewModel)view.DataContext!;
+            var secondTable = BoxedTable.Replace("data-dp-node=\"a\"", "data-dp-node=\"b\"", StringComparison.Ordinal)
+                .Replace("Ann", "Ben", StringComparison.Ordinal);
+            if (previousTableSelected) view.SelectAllResults();
+
+            vm.Append(secondTable);
+            await FlushPendingApply(view);
+
+            var document = Assert.IsAssignableFrom<IDocument>(view.RenderedDocument);
+            Assert.Equal(new[] { "Ann", "Ben" }, document.QuerySelectorAll("td.dp-td").Select(cell => cell.TextContent));
+            Assert.NotNull(document.QuerySelector("a[href='invoklet-box:a']"));
+            Assert.NotNull(document.QuerySelector("a[href='invoklet-box:b']"));
+            if (previousTableSelected)
+                Assert.Contains("Ann", view.FindControl<HtmlLabel>("OutputHtml")!.SelectedText);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     // Live bug report: no auto-scroll during streaming output — worse than just "not
@@ -376,6 +416,31 @@ public class OutputHtmlViewTests
         {
             var scroll = view.FindControl<ScrollViewer>("OutputScroll")!;
             Assert.Equal(!wrap, scroll.Extent.Width > scroll.Viewport.Width);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task AppendingWideOutput_Should_KeepTheSelectionAndExtendHorizontalScrolling()
+    {
+        var css = HtmlThemeStylesheet.Generate(global::Avalonia.Styling.ThemeVariant.Dark, isDark: true, wrapLongLines: false);
+        var (window, view) = await ShowFocusedAsync("""<div class="out">Selected result</div>""", css);
+        try
+        {
+            view.SelectAllResults();
+            var model = (OutputHtmlViewModel)view.DataContext!;
+
+            model.Append($"""<div class="out">{new string('w', 180)}</div>""");
+            await FlushPendingApply(view);
+            window.UpdateLayout();
+
+            var output = view.FindControl<HtmlLabel>("OutputHtml")!;
+            Assert.Contains("Selected result", output.SelectedText);
+            var scroll = view.FindControl<ScrollViewer>("OutputScroll")!;
+            Assert.True(scroll.Extent.Width > scroll.Viewport.Width);
         }
         finally
         {

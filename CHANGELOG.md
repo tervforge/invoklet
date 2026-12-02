@@ -28,6 +28,8 @@ Notable changes in each Invoklet release. Downloads are on the
 - Offer the stable release to users of a preview of the same version.
 - Explain that a plugin needs a newer Invoklet when it fails to load because it uses an API this version lacks.
 - Keep the run indicator responsive while generating connection code or disassembling a large build.
+- Keep Results more responsive while displaying large tables or many lines of script output.
+- Reduce memory used by large Results, including output in tabs that have not been opened.
 - Declare the Fontconfig dependency in the Debian package so Results can render on a minimal install.
 
 ### Changed

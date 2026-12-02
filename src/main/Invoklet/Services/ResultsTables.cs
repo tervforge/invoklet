@@ -26,6 +26,8 @@ internal static class ResultsTables
     /// <summary>The same, with <paramref name="linkOf"/> giving the address of the button of each table by its number.</summary>
     public static string WithMenus(string html, Func<int, string> linkOf)
     {
+        if (!html.Contains("<table", StringComparison.OrdinalIgnoreCase)) return html;
+
         var result = new StringBuilder(html.Length + 128);
         var depth = 0;
         var count = 0;
