@@ -62,7 +62,7 @@ public partial class OutputHtmlView : UserControl
         OutputScroll.ScrollChanged += (_, _) =>
         {
             OutputHtml.MinHeight = OutputScroll.Viewport.Height;
-            if (_document is { } document) UpdateDocumentWidth(document);
+            if (_document is not null) UpdateDocumentWidth();
             PlaceFocusRing(false);
         };
 
@@ -164,6 +164,17 @@ public partial class OutputHtmlView : UserControl
                 cancellation.Token.ThrowIfCancellationRequested();
             }
 
+            // The whole page is laid out here rather than on the UI thread when it is shown: with a long output that took
+            // seconds, and a script writing all the time left the UI no time to respond.
+            var device = new DefaultRenderDevice
+            {
+                ViewPortWidth = Math.Max(1, (int)Math.Round(Math.Max(width, viewport.Width))),
+                ViewPortHeight = (int)viewport.Height,
+                FontSize = 16,
+            };
+            var prepared = await Task.Run(() => HtmlControl.PrepareDocument(result.Document, device), cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
+
             var previous = _document;
             var hasSelection = previous?.GetSelection().IsCollapsed == false;
             var offset = keepPosition || hasSelection ? OutputScroll.Offset : (Vector?)null;
@@ -174,7 +185,7 @@ public partial class OutputHtmlView : UserControl
             }
             else
             {
-                ReplaceDocument(document);
+                ReplaceDocument(document, prepared);
                 document = null;
             }
 
@@ -272,14 +283,14 @@ public partial class OutputHtmlView : UserControl
         _scrollToEndPending = false;
     }
 
-    private void ReplaceDocument(IDocument document)
+    private void ReplaceDocument(IDocument document, HtmlDocument prepared)
     {
         // Keep the old DOM alive until the replacement has been measured and shown.
         var previous = _document;
         var previousRendererDocument = OutputHtml.Document;
         try
         {
-            OutputHtml.Document = HtmlDocument.FromAngleSharp(document);
+            OutputHtml.Document = prepared;
         }
         catch
         {
@@ -300,11 +311,12 @@ public partial class OutputHtmlView : UserControl
             Math.Max(1, (int)viewport.Height));
     }
 
-    private void UpdateDocumentWidth(IDocument document)
+    private void UpdateDocumentWidth()
     {
         var viewport = DocumentViewport();
-        if (viewport.Width > 0 && _viewportWidth != viewport.Width)
-            SetDocumentWidth(viewport.Width, MeasureDocumentWidth(document, viewport));
+        // A prepared page keeps its layout: a new width takes a new one. A page being prepared checks the width itself.
+        if (viewport.Width > 0 && _viewportWidth != viewport.Width && _renderCancellation is null)
+            ShowAgainInPlace();
     }
 
     private void SetDocumentWidth(double viewportWidth, double measuredWidth)

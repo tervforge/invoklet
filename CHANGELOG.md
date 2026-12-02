@@ -3,6 +3,13 @@
 Notable changes in each Invoklet release. Downloads are on the
 [releases page](https://github.com/tervforge/invoklet/releases).
 
+## [Unreleased]
+
+### Fixed
+
+- Keep the interface and the run indicator responsive while a script writes many `Dump()`
+  results: Results lays out its page off the UI thread.
+
 ## [0.14.0] — 2026-12-02
 
 Manage plugin updates and rollbacks in Preferences. This release also reduces the memory used
