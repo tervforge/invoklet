@@ -665,14 +665,18 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
                 return;
             }
 
+            if (@event is HostExecutionEvent.Compiled compiled)
+            {
+                if (!ReferenceEquals(host, s.RunningHost) || !_run.IsCurrent(generation)) return;
+                UpdateIlOutput(compiled.BinaryPath, generation);
+                PostRun(RefreshIntelliSensePackages, host);
+                return;
+            }
+
             PostRun(() =>
             {
                 switch (@event)
                 {
-                    case HostExecutionEvent.Compiled compiled:
-                        UpdateIlOutput(compiled.BinaryPath, generation);
-                        RefreshIntelliSensePackages();
-                        break;
                     case HostExecutionEvent.Output output:
                         AppendOutput(output.Data, output.Kind);
                         break;
@@ -710,7 +714,6 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
                 await Task.Run(() => schemas.EnsureForScriptAsync(connections, scriptDirectory, ConnectionSchemaRefresh.Failed, secrets, token), token);
             }
             runCts.Token.ThrowIfCancellationRequested();
-            request = request with { Connections = GeneratedConnectionsFor(frontMatter, scriptDirectory) };
             // A selection runs as Statements whatever the script's own kind (see RunSelectionAsync).
             if (selection is not null) request = request with { Kind = MdRunKind.Statements };
             // Read on the UI thread; they name the host's source file once it exists (see below).
@@ -718,7 +721,9 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
 
             await Task.Run(async () =>
             {
-                await using var host = _registry.Create(language, request);
+                var generatedConnections = GeneratedConnectionsFor(frontMatter, scriptDirectory);
+                runCts.Token.ThrowIfCancellationRequested();
+                await using var host = _registry.Create(language, request with { Connections = generatedConnections });
                 runHost = host;
                 s.RunningHost = host;
                 // The file the host compiles and its debugger reports breakpoints in.
@@ -1406,7 +1411,6 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
             return;
         else
             State.Output.Append($"\n<div class=\"out\">{HttpUtility.HtmlEncode(data)}</div>");
-        UpdateOutputUi();
     }
 
     private static readonly System.Text.RegularExpressions.Regex DumpContainerIdRegex =
@@ -1440,8 +1444,6 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         {
             State.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(base64)}</div>");
         }
-
-        UpdateOutputUi();
     }
 
     private static string InvalidDocumentMessage(string parseError)
@@ -1498,6 +1500,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         };
         if (detail is not null && stage != RunStage.Running) text = text[..^1] + $" ({detail})…";
         SetStatus(text, "Invoklet.Status.RunningBrush");
+        UpdateOutputUi();
     }
 
     private void AppendError(Exception ex, string status = "Error")

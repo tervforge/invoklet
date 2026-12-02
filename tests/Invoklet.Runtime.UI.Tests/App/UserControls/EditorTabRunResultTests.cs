@@ -667,6 +667,48 @@ public class EditorTabRunResultTests
         Assert.True(request.BreakOnUncaughtExceptions);
     }
 
+    [AvaloniaFact]
+    public async Task RunAsync_GeneratingConnectionCode_UsesAWorker()
+    {
+        var driver = new Mock<IConnectionDriver>();
+        driver.SetupGet(d => d.Id).Returns("fixture");
+        driver.SetupGet(d => d.Packages).Returns(new Dictionary<string, string>());
+        driver.Setup(d => d.Validate(It.IsAny<MdRunConnection>())).Returns([]);
+        var threads = new List<int>();
+        driver.As<ICSharpClientSource>()
+            .Setup(d => d.CreateClient(It.IsAny<MdRunConnection>(), It.IsAny<ConnectionCodeContext>()))
+            .Returns((MdRunConnection _, ConnectionCodeContext context) =>
+            {
+                threads.Add(Environment.CurrentManagedThreadId);
+                return new ConnectionClientCode($"public sealed class {context.ClassName} {{ }}");
+            });
+        var drivers = new ConnectionDriverRegistry();
+        drivers.Register(driver.Object);
+
+        var ctrl = CreateControl(RunResult.Exited(0), connectionDrivers: drivers);
+        var window = (Window)TopLevel.GetTopLevel(ctrl)!;
+        try
+        {
+            ctrl.State.MdRunDocument = new MdRunDocument
+            {
+                FrontMatter = new MdRunFrontMatter
+                {
+                    Connections = [new MdRunConnection { Name = "Sample", Driver = "fixture" }],
+                },
+            };
+            var uiThread = Environment.CurrentManagedThreadId;
+
+            await RunAsync(ctrl);
+
+            Assert.NotEqual(uiThread, Assert.Single(threads));
+        }
+        finally
+        {
+            window.Close();
+            ctrl.Dispose();
+        }
+    }
+
     // A run that fails to compile or start has no build of its own: the IL of the last successful
     // build stays in the tab, and only the next successful build replaces it.
     [AvaloniaFact]

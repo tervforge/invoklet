@@ -27,6 +27,7 @@ Notable changes in each Invoklet release. Downloads are on the
 - Keep plugin inventory and verification work off the interface thread.
 - Offer the stable release to users of a preview of the same version.
 - Explain that a plugin needs a newer Invoklet when it fails to load because it uses an API this version lacks.
+- Keep the run indicator responsive while generating connection code or disassembling a large build.
 
 ### Changed
 
