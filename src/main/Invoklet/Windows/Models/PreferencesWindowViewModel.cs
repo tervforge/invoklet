@@ -62,6 +62,7 @@ public class PreferencesWindowViewModel : ViewModelBase, IDisposable
 
     public ObservableCollection<SettingsNode> Nodes { get; } = [];
     public PluginsPageViewModel PluginsPage { get; }
+    private bool _pluginsInitialized;
 
     public PreferencesWindowViewModel(
         IThemeService themeService, IPreferencesService prefs, ILanguageHostRegistry languageRegistry,
@@ -110,8 +111,6 @@ public class PreferencesWindowViewModel : ViewModelBase, IDisposable
         // on its pages (AddSearchKeys).
         AddSearchKeys("keyboard", () => KeyBindings.SelectMany(row => new[] { row.Category, row.Title, row.Key, row.DefaultKey }));
         AddSearchKeys(SystemNode.Id, () => SystemSettings.SelectMany(setting => new[] { setting.Title, setting.Description }));
-        // Filled now, so a search finds a plugin before its page was ever opened; opening the page reads the inventory again.
-        PluginsPage.Refresh();
         AddSearchKeys(PluginsNode.Id, () => PluginsPage.Rows.SelectMany(row => new[] { row.Name, row.Id, row.Status, row.Metadata }));
 
         RebuildNodes();
@@ -182,8 +181,9 @@ public class PreferencesWindowViewModel : ViewModelBase, IDisposable
         set
         {
             if (ReferenceEquals(_selectedNode, value)) return;
+            var wasPluginsSelected = IsPluginsSelected;
             this.RaiseAndSetIfChanged(ref _selectedNode, value);
-            if (IsPluginsSelected) PluginsPage.Refresh();
+            if (_pluginsInitialized && IsPluginsSelected && !wasPluginsSelected) _ = PluginsPage.RefreshAsync();
             this.RaisePropertyChanged(nameof(IsInterfaceSelected));
             this.RaisePropertyChanged(nameof(IsEditorSelected));
             this.RaisePropertyChanged(nameof(IsDotnetSelected));
@@ -280,11 +280,28 @@ public class PreferencesWindowViewModel : ViewModelBase, IDisposable
             : new SettingsNode(node.Id, node.Name, matchingChildren);
     }
 
+    // Start reading the inventory after the window has installed its UI synchronization context.
+    internal Task InitializePluginsAsync()
+    {
+        if (_pluginsInitialized) return Task.CompletedTask;
+        _pluginsInitialized = true;
+        PluginsPage.PropertyChanged += OnPluginRowsChanged;
+        return PluginsPage.RefreshAsync();
+    }
+
     public void Dispose()
     {
         _themeService.ThemeChanged -= OnThemeChanged;
         _viewScale.Changed -= OnViewScaleChanged;
+        PluginsPage.PropertyChanged -= OnPluginRowsChanged;
+        PluginsPage.Dispose();
         GC.SuppressFinalize(this);
+    }
+
+    private void OnPluginRowsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(PluginsPageViewModel.Rows) && !string.IsNullOrWhiteSpace(FilterText))
+            RebuildNodes();
     }
 
     private void OnThemeChanged(ActiveTheme theme) => RefreshThemeLists(theme);

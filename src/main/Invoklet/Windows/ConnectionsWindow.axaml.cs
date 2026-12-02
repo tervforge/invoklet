@@ -43,6 +43,43 @@ public partial class ConnectionsWindow : Window
         if (files.FirstOrDefault()?.TryGetLocalPath() is { } path) field.Text = path;
     }
 
+    private async void CreateDatabaseButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: ConnectionFieldViewModel { CanCreateFile: true, FileCreator: { } creator } field } button)
+            return;
+
+        button.IsEnabled = false;
+        try
+        {
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Create SQLite database",
+                SuggestedFileName = "database.db",
+                DefaultExtension = "db",
+                ShowOverwritePrompt = false,
+            });
+            if (file is null) return;
+            if (file.TryGetLocalPath() is not { } path)
+            {
+                await new ErrorDialog("Could not create database", "Choose a local file path.").ShowDialog(this);
+                return;
+            }
+
+            var result = await Task.Run(() => creator.CreateFileAsync(path, CancellationToken.None));
+            if (!IsVisible) return;
+            if (result.Succeeded)
+                field.Text = path;
+            else
+                await new ErrorDialog("Could not create database", result.Message).ShowDialog(this);
+        }
+        catch (Exception ex)
+        {
+            if (IsVisible)
+                await new ErrorDialog("Could not create database", ex.Message).ShowDialog(this);
+        }
+        finally { button.IsEnabled = true; }
+    }
+
     // Opens with a new connection of that driver selected, ready to be filled in.
     internal void StartNew(string driverId)
     {

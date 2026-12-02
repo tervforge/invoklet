@@ -1,6 +1,7 @@
 using Invoklet.Plugins;
 using Invoklet.Plugins.Hosting;
 using Invoklet.Shared;
+using NuGet.Versioning;
 using ReactiveUI;
 
 namespace Invoklet.Windows.Models;
@@ -12,6 +13,9 @@ public sealed record PluginStatusRow(string Name, string Id, string? Version, st
     public bool IsContentVerified { get; init; }
     public bool CanToggle { get; init; }
     public bool CanRemove { get; init; }
+    internal PluginInventoryEntry? RestoreFrom { get; init; }
+    public bool CanRestore => RestoreFrom is not null;
+    public string RestoreAutomationName => $"Restore the previous version of {Name}";
     public bool DesiredEnabled { get; init; }
     public string ToggleLabel => DesiredEnabled ? "Disable" : "Enable";
     public string ToggleAutomationName => $"{ToggleLabel} {Name}";
@@ -22,17 +26,23 @@ public sealed record PluginFeedRow(PluginFeedPackage Package, string State, bool
 {
     public string Name => Package.Title;
     public string Metadata => $"{Package.Id} · {Package.LatestVersion}";
-    public string InstallAutomationName => $"Install {Package.Title}";
+    public PluginInventoryEntry? UpdateFrom { get; init; }
+    public string ActionLabel => UpdateFrom is null ? "Install" : "Update";
+    public string InstallAutomationName => $"{ActionLabel} {Package.Title}";
 }
 
 /// <param name="startupError">What kept the host from applying its plugin arguments at this start, if anything; shown first.</param>
 public sealed class PluginsPageViewModel(PluginSession session, Func<PluginInventory> readInventory, Func<Task> restart,
     string? startupError = null, Func<string, bool>? directoryExists = null, Action<string, bool>? setEnabled = null,
-    Func<PluginPackageInstaller>? createInstaller = null, Func<PluginFeedResolver>? createFeed = null) : ViewModelBase
+    Func<PluginPackageInstaller>? createInstaller = null, Func<PluginFeedResolver>? createFeed = null) : ViewModelBase, IDisposable
 {
     private IReadOnlyList<PluginFeedRow> _feedPackages = [];
     private string? _feedStatus;
     private bool _isFeedBusy;
+    private bool _changingState;
+    private bool _disposed;
+    private int _refreshGeneration;
+    private readonly CancellationTokenSource _lifetime = new();
 
     private IReadOnlyList<PluginStatusRow> _rows = [];
     private IReadOnlyList<string> _diagnostics = [];
@@ -52,27 +62,43 @@ public sealed class PluginsPageViewModel(PluginSession session, Func<PluginInven
     /// <summary>Lists the feed's plugin packages; nothing is downloaded until one is installed.</summary>
     internal async Task BrowseAsync(CancellationToken cancellationToken = default)
     {
-        if (!CanBrowse || IsFeedBusy) return;
+        if (_disposed || !CanBrowse || IsFeedBusy || _changingState) return;
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
+        cancellationToken = lifetime.Token;
         SetFeed(busy: true, "Loading the plugin feed…");
         try
         {
             var packages = await createFeed!().ListAsync(cancellationToken);
-            this.RaiseAndSetIfChanged(ref _feedPackages, packages.Select(FeedRow).ToArray(), nameof(FeedPackages));
+            var inventory = await Task.Run(readInventory, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            ShowFeedRows(packages, inventory);
             SetFeed(busy: false, packages.Count == 0 ? "The plugin feed lists no plugins." : null);
         }
         catch (PluginFeedException ex)
         {
             SetFeed(busy: false, ex.Message);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            SetFeed(busy: false, null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            SetFeed(busy: false, PackageError);
+        }
     }
 
     /// <summary>
-    /// Downloads compatible packages and asks for approval of every new dependency before installing any of them.
+    /// Downloads compatible packages and asks for approval of every new dependency before installing any of them. An update also
+    /// brings its installed dependencies to their newest compatible feed version, all in one approval and one inventory change.
     /// </summary>
-    internal async Task InstallFromFeedAsync(PluginFeedRow row, Func<PluginManifest, string, Task<bool>> confirm,
+    /// <param name="confirm">Asks to approve a package from its manifest, its file and the version it updates, if any.</param>
+    internal async Task InstallFromFeedAsync(PluginFeedRow row, Func<PluginManifest, string, string?, Task<bool>> confirm,
         CancellationToken cancellationToken = default)
     {
-        if (!CanBrowse || IsFeedBusy || !row.CanInstall) return;
+        if (_disposed || !CanBrowse || IsFeedBusy || _changingState || !row.CanInstall) return;
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
+        cancellationToken = lifetime.Token;
         SetFeed(busy: true, $"Finding a version of {row.Name} for this Invoklet…");
         string? staging = null;
         var prepared = new List<PreparedPluginPackage>();
@@ -81,50 +107,71 @@ public sealed class PluginsPageViewModel(PluginSession session, Func<PluginInven
         {
             PluginPackageInstaller? installer = null;
             var feed = createFeed!();
-            var inventory = readInventory();
+            var inventory = await Task.Run(readInventory, cancellationToken);
             var pending = session.GetPendingRestart(inventory);
 
-            staging = Directory.CreateTempSubdirectory("invoklet-plugin-").FullName;
             var visiting = new HashSet<string>(StringComparer.Ordinal);
             var ready = new HashSet<string>(StringComparer.Ordinal);
             var installOrder = new List<(PreparedPluginPackage Package, string Path)>();
-            status = await PrepareAsync(row.Package.Id, row.Name);
+            var replacing = new Dictionary<string, PluginInventoryEntry>(StringComparer.Ordinal);
+            status = await PrepareAsync(row.Package.Id, row.Name, row.UpdateFrom?.Id, row.UpdateFrom);
             if (status is not null) return;
 
+            var packages = installOrder.Select(item => item.Package).ToArray();
+            await Task.Run(() => installer!.CheckFeedInstallation(packages, session, replacing.Values), cancellationToken);
             foreach (var (package, path) in installOrder)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!await confirm(package.Manifest, path)) return;
+                if (!await confirm(package.Manifest, path, replacing.GetValueOrDefault(package.Manifest.Id)?.Version)) return;
             }
             cancellationToken.ThrowIfCancellationRequested();
-            await Task.Run(() =>
-            {
-                foreach (var (package, _) in installOrder) installer!.Install(package);
-            });
-            PackageChanged(null);
+            await Task.Run(() => installer!.InstallFromFeed(packages, session, replacing.Values), cancellationToken);
+            await PackageChangedAsync(null);
 
-            async Task<string?> PrepareAsync(string id, string name)
+            async Task<string?> PrepareAsync(string id, string name, string? pluginId, PluginInventoryEntry? updating = null,
+                bool optional = false)
             {
                 if (ready.Contains(id)) return null;
                 if (!visiting.Add(id)) return $"Plugin '{id}' has a circular dependency.";
                 if (prepared.Count >= 16) return "This installation requires more than 16 plugin packages.";
                 var skipped = new List<string>();
-                if (await feed.ChooseAsync(id, skipped, cancellationToken) is not { } choice)
-                    return $"No version of {name} works with this Invoklet. Newest: {skipped[0]}";
+                Func<string, bool>? acceptVersion = updating is null ? null : version => IsNewerVersion(version, updating.Version);
+                var choice = await Task.Run(() => feed.ChooseAsync(id, skipped, cancellationToken, acceptVersion, pluginId), cancellationToken);
+                if (choice is null && optional)
+                {
+                    visiting.Remove(id);
+                    ready.Add(id);
+                    return null;
+                }
+                if (choice is null)
+                    return updating is null ? $"No version of {name} works with this Invoklet. Newest: {skipped[0]}"
+                        : $"No newer version of {name} works with this Invoklet. {skipped[0]}";
+                if (updating is not null) replacing[updating.Id] = updating;
 
+                staging ??= await Task.Run(() => Directory.CreateTempSubdirectory("invoklet-plugin-").FullName, cancellationToken);
                 var path = Path.Combine(staging, $"{choice.Id}.{choice.Version}.nupkg");
                 await File.WriteAllBytesAsync(path, choice.Package, cancellationToken);
-                installer ??= createInstaller!();
-                var package = await Task.Run(() => installer.PrepareArchive(path));
+                installer ??= await Task.Run(createInstaller!, cancellationToken);
+                var package = await Task.Run(() => installer.PrepareArchive(path), cancellationToken);
                 prepared.Add(package);
                 foreach (var dependency in package.Manifest.DependsOn)
                 {
-                    if (DependencyAvailable(inventory, pending, dependency)) continue;
-                    if (inventory.Entries.Any(entry => entry.Id == dependency) || session.Rejected.Any(plugin => plugin.Id == dependency))
-                        return $"Enable or repair required plugin '{dependency}' in Preferences → Plugins first.";
                     // The feed may publish the plugin under a prefixed package id; the listing says which.
                     var dependencyPackage = PluginFeedResolver.Find(_feedPackages.Select(item => item.Package), dependency);
-                    if (await PrepareAsync(dependencyPackage?.Id ?? dependency, dependencyPackage?.Title ?? dependency) is { } error) return error;
+                    if (DependencyAvailable(inventory, pending, dependency))
+                    {
+                        // Bundled and manually installed dependencies stay as they are; one with no newer version is skipped.
+                        if (row.UpdateFrom is not null && dependencyPackage is not null
+                            && inventory.Entries.FirstOrDefault(entry => entry.Id == dependency) is { } installed
+                            && PluginPackageInstaller.IsManaged(installed)
+                            && await PrepareAsync(dependencyPackage.Id, dependencyPackage.Title, dependency, installed, optional: true) is { } updateError)
+                            return updateError;
+                        continue;
+                    }
+                    if (inventory.Entries.Any(entry => entry.Id == dependency) || session.Rejected.Any(plugin => plugin.Id == dependency))
+                        return $"Enable or repair required plugin '{dependency}' in Preferences → Plugins first.";
+                    if (await PrepareAsync(dependencyPackage?.Id ?? dependency, dependencyPackage?.Title ?? dependency, dependency) is { } error)
+                        return error;
                 }
                 installOrder.Add((package, path));
                 visiting.Remove(id);
@@ -137,25 +184,32 @@ public sealed class PluginsPageViewModel(PluginSession session, Func<PluginInven
             status = ex.Message;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch (PluginRegistrationException ex)
+        {
+            status = ex.Message;
+            await PackageChangedAsync(status);
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException or ArgumentException)
         {
             status = PackageError;
-            PackageChanged(status);
+            await PackageChangedAsync(status);
         }
         finally
         {
-            foreach (var package in prepared)
+            await Task.Run(() =>
             {
-                try { package.Dispose(); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            }
-            if (staging is not null)
-            {
-                try { Directory.Delete(staging, recursive: true); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            }
+                foreach (var package in prepared)
+                {
+                    try { package.Dispose(); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                }
+                if (staging is not null)
+                {
+                    try { Directory.Delete(staging, recursive: true); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                }
+            });
             SetFeed(busy: false, status);
-            this.RaiseAndSetIfChanged(ref _feedPackages, _feedPackages.Select(item => FeedRow(item.Package)).ToArray(), nameof(FeedPackages));
         }
     }
 
@@ -165,21 +219,31 @@ public sealed class PluginsPageViewModel(PluginSession session, Func<PluginInven
                 && (!session.Rejected.Any(plugin => plugin.Id == id) || pending.Contains(id))
             : session.Find(id) is { Trust: PluginTrust.Bundled or PluginTrust.Development };
 
-    private PluginFeedRow FeedRow(PluginFeedPackage package)
+    private PluginFeedRow FeedRow(PluginFeedPackage package, PluginInventory inventory)
     {
         if (Rows.Any(row => PluginFeedResolver.Names(package.Id, row.Id) && row.Trust == nameof(PluginTrust.Bundled)))
             return new PluginFeedRow(package, "Included with Invoklet", CanInstall: false);
-        PluginInventoryEntry? entry;
-        try { entry = readInventory().Entries.Where(item => PluginFeedResolver.Names(package.Id, item.Id)).MaxBy(item => item.Id.Length); }
-        catch (InvalidOperationException) { entry = null; }
+        var entry = inventory.Entries.Where(item => PluginFeedResolver.Names(package.Id, item.Id)).MaxBy(item => item.Id.Length);
+        if (PluginPackageInstaller.IsManaged(entry) && IsNewerVersion(package.LatestVersion, entry.Version))
+            return new PluginFeedRow(package, $"Installed {entry.Version}; {package.LatestVersion} is available.", CanInstall: CanInstall)
+            {
+                UpdateFrom = entry,
+            };
         if (entry is { Source: not PluginInventoryStore.BundledSource })
-            return new PluginFeedRow(package, entry.Version == package.LatestVersion ? $"Installed {entry.Version}"
-                : $"Installed {entry.Version}; {package.LatestVersion} is available. To update, remove it and install again.", CanInstall: false);
+            return new PluginFeedRow(package, $"Installed {entry.Version}", CanInstall: false);
         return new PluginFeedRow(package, "", CanInstall: CanInstall);
     }
 
+    private static bool IsNewerVersion(string candidate, string installed) =>
+        NuGetVersion.TryParse(candidate, out var candidateVersion) && NuGetVersion.TryParse(installed, out var installedVersion)
+        && VersionComparer.VersionRelease.Compare(candidateVersion, installedVersion) > 0;
+
+    private void ShowFeedRows(IEnumerable<PluginFeedPackage> packages, PluginInventory inventory) =>
+        this.RaiseAndSetIfChanged(ref _feedPackages, packages.Select(package => FeedRow(package, inventory)).ToArray(), nameof(FeedPackages));
+
     private void SetFeed(bool busy, string? status)
     {
+        if (_disposed) return;
         this.RaiseAndSetIfChanged(ref _isFeedBusy, busy, nameof(IsFeedBusy));
         this.RaiseAndSetIfChanged(ref _feedStatus, status, nameof(FeedStatus));
     }
@@ -187,69 +251,101 @@ public sealed class PluginsPageViewModel(PluginSession session, Func<PluginInven
     /// <summary>Reviews a NuGet plugin package, asks <paramref name="confirm"/> to approve it and installs it for the next start.</summary>
     internal async Task InstallAsync(string path, Func<PluginManifest, Task<bool>> confirm)
     {
-        if (createInstaller is null) return;
+        if (_disposed || createInstaller is null) return;
+        var token = _lifetime.Token;
+        PreparedPluginPackage? package = null;
         try
         {
-            var installer = createInstaller();
-            using var package = await Task.Run(() => installer.PrepareArchive(path));
-            var inventory = readInventory();
+            var installer = await Task.Run(createInstaller, token);
+            package = await Task.Run(() => installer.PrepareArchive(path), token);
+            var inventory = await Task.Run(readInventory, token);
             var pending = session.GetPendingRestart(inventory);
             var unavailableDependencies = package.Manifest.DependsOn.Where(id => !DependencyAvailable(inventory, pending, id)).ToArray();
             if (unavailableDependencies.Length > 0)
             {
                 var message = $"Install or enable these required plugins in Preferences → Plugins first: {string.Join(", ", unavailableDependencies)}.";
-                PackageChanged(message);
+                await PackageChangedAsync(message);
                 SetFeed(busy: false, message);
                 return;
             }
-            if (!await confirm(package.Manifest)) return;
-            await Task.Run(() => installer.Install(package));
-            PackageChanged(null);
+            if (token.IsCancellationRequested || !await confirm(package.Manifest)) return;
+            await Task.Run(() => installer.Install(package), token);
+            await PackageChangedAsync(null);
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException or ArgumentException)
         {
-            PackageChanged(PackageError);
+            await PackageChangedAsync(PackageError);
+        }
+        finally
+        {
+            if (package is not null) await Task.Run(package.Dispose);
         }
     }
 
     internal async Task RemoveAsync(PluginStatusRow row, Func<Task<bool>> confirm)
     {
-        if (createInstaller is null || !row.CanRemove || !Rows.Contains(row)) return;
+        if (_disposed || createInstaller is null || !row.CanRemove || !Rows.Contains(row)) return;
+        var token = _lifetime.Token;
         try
         {
             if (!await confirm()) return;
-            var installer = createInstaller();
-            await Task.Run(() => installer.Remove(row.Id));
-            PackageChanged(null);
+            await Task.Run(() => createInstaller().Remove(row.Id), token);
+            await PackageChangedAsync(null);
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (PluginRegistrationException ex)
         {
-            PackageChanged(ex.Message);
+            await PackageChangedAsync(ex.Message);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
-            PackageChanged(PackageError);
+            await PackageChangedAsync(PackageError);
         }
     }
 
-    internal void ReportPackageError() => PackageChanged(PackageError);
+    internal async Task RestorePreviousAsync(PluginStatusRow row, Func<Task<bool>> confirm)
+    {
+        if (_disposed || createInstaller is null || row.RestoreFrom is not { } installed || !Rows.Contains(row)) return;
+        var token = _lifetime.Token;
+        try
+        {
+            if (!await confirm()) return;
+            await Task.Run(() => createInstaller().RestorePrevious(installed, session), token);
+            await PackageChangedAsync(null);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (PluginRegistrationException ex)
+        {
+            await PackageChangedAsync(ex.Message);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            await PackageChangedAsync(PackageError);
+        }
+    }
+
+    internal Task ReportPackageErrorAsync() => PackageChangedAsync(PackageError);
 
     private const string PackageError = "Could not update the plugin package. Check its manifest, ID and version, then try again.";
 
-    private void PackageChanged(string? error)
+    private Task PackageChangedAsync(string? error)
     {
         _writeError = error;
-        Refresh();
+        return RefreshAsync();
     }
 
-    public void Toggle(PluginStatusRow row)
+    public async Task ToggleAsync(PluginStatusRow row)
     {
-        if (setEnabled is null || !Rows.Contains(row) || !row.CanToggle) return;
+        if (_disposed || _changingState || IsFeedBusy || setEnabled is null || !Rows.Contains(row) || !row.CanToggle) return;
+        _changingState = true;
+        var token = _lifetime.Token;
         try
         {
-            setEnabled(row.Id, !row.DesiredEnabled);
+            await Task.Run(() => setEnabled(row.Id, !row.DesiredEnabled), token);
             _writeError = null;
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (PluginRegistrationException ex)
         {
             _writeError = ex.Message;
@@ -258,11 +354,51 @@ public sealed class PluginsPageViewModel(PluginSession session, Func<PluginInven
         {
             _writeError = "Could not change the plugin state. Refresh and try again.";
         }
-
-        Refresh();
+        finally
+        {
+            try { await RefreshAsync(); }
+            finally { _changingState = false; }
+        }
     }
 
-    public void Refresh()
+    public async Task RefreshAsync()
+    {
+        if (_disposed) return;
+        var token = _lifetime.Token;
+        var generation = ++_refreshGeneration;
+        try
+        {
+            var (inventory, entries, missing) = await Task.Run(() =>
+            {
+                var current = readInventory();
+                var entries = current.Entries.ToDictionary(entry => entry.Id, StringComparer.Ordinal);
+                HashSet<string> missing = directoryExists is null ? [] : session.Loaded
+                    .Where(plugin => plugin.Trust == PluginTrust.Trusted
+                        && entries.GetValueOrDefault(plugin.Id)?.Version == plugin.Manifest.Version && !directoryExists(plugin.Directory))
+                    .Select(plugin => plugin.Id).ToHashSet(StringComparer.Ordinal);
+                return (current, entries, missing);
+            }, token);
+            if (_disposed || generation != _refreshGeneration) return;
+            ApplyInventory(inventory, entries, missing);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            if (_disposed || generation != _refreshGeneration) return;
+            this.RaiseAndSetIfChanged(ref _diagnostics, ["The user plugin inventory could not be read."], nameof(Diagnostics));
+            this.RaisePropertyChanged(nameof(IsEmpty));
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+
+    private void ApplyInventory(PluginInventory inventory, IReadOnlyDictionary<string, PluginInventoryEntry> entries, HashSet<string> missing)
     {
         var rows = session.Loaded.Select(plugin => CurrentRow(plugin.Id, plugin.Manifest, plugin.Trust, "Loaded", plugin.Diagnostics))
             .Concat(session.Rejected.Select(plugin => CurrentRow(plugin.Id, plugin.Manifest, plugin.Trust,
@@ -275,7 +411,6 @@ public sealed class PluginsPageViewModel(PluginSession session, Func<PluginInven
         if (!string.IsNullOrWhiteSpace(startupError)) diagnostics.Insert(0, startupError);
         if (_writeError is not null) diagnostics.Insert(0, _writeError);
 
-        var inventory = readInventory();
         IReadOnlyList<string> pending;
         try { pending = session.GetPendingRestart(inventory); }
         catch (InvalidOperationException)
@@ -285,7 +420,6 @@ public sealed class PluginsPageViewModel(PluginSession session, Func<PluginInven
             if (!diagnostics.Contains(unreadable, StringComparer.Ordinal)) diagnostics.Add(unreadable);
         }
 
-        var entries = inventory.Entries.ToDictionary(entry => entry.Id, StringComparer.Ordinal);
         var unreadableInventory = diagnostics.Contains("The user plugin inventory could not be read.", StringComparer.Ordinal);
         for (var index = 0; index < rows.Count; index++)
         {
@@ -300,6 +434,7 @@ public sealed class PluginsPageViewModel(PluginSession session, Func<PluginInven
             {
                 CanToggle = setEnabled is not null && !unreadableInventory && manageable,
                 CanRemove = canRemove,
+                RestoreFrom = installed ? Restorable(entry) : null,
                 // Approval covers the exact package bytes, so changed contents are approved again by reinstalling the package.
                 Diagnostics = canRemove && row.Status == ContentChanged
                     ? [.. row.Diagnostics, "Remove the plugin and install its package again to approve the new contents."]
@@ -307,10 +442,6 @@ public sealed class PluginsPageViewModel(PluginSession session, Func<PluginInven
                 DesiredEnabled = bundled ? entry is not { Source: PluginInventoryStore.BundledSource, Enabled: false } : entry?.Enabled == true,
             };
         }
-        var missing = directoryExists is null ? [] : session.Loaded
-            .Where(plugin => plugin.Trust == PluginTrust.Trusted && entries.TryGetValue(plugin.Id, out var entry)
-                && entry.Version == plugin.Manifest.Version && !directoryExists(plugin.Directory))
-            .Select(plugin => plugin.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var id in pending.Union(missing, StringComparer.Ordinal))
         {
             var current = rows.Find(row => row.Id == id && row.Trust == nameof(PluginTrust.Bundled))
@@ -320,12 +451,28 @@ public sealed class PluginsPageViewModel(PluginSession session, Func<PluginInven
                 current?.Roles ?? (desired is null ? "" : string.Join(", ", desired.Roles)), current?.Trust ?? nameof(PluginTrust.Trusted), "Pending restart",
                 current?.Trust == nameof(PluginTrust.Bundled) ? [desired is null ? "Will be enabled." : "Will be disabled."]
                     : desired is null ? ["Removed from the plugin inventory."] : missing.Contains(id) ? ["The plugin folder is missing."]
-                    : [desired.Enabled ? "Will be enabled." : "Will be disabled."])
+                    : current?.Version is { } version && version != desired.Version
+                        ? [DescribeVersionChange(version, desired)]
+                        : [desired.Enabled ? "Will be enabled." : "Will be disabled."])
             {
-                CanToggle = setEnabled is not null && !unreadableInventory && current is null && desired is { Approved: true },
+                CanToggle = setEnabled is not null && !unreadableInventory && current?.Trust != nameof(PluginTrust.Bundled)
+                    && desired is { Approved: true, Source: not PluginInventoryStore.BundledSource }
+                    && !rows.Any(row => row.Id == id && row.CanToggle),
                 DesiredEnabled = desired?.Enabled == true,
                 CanRemove = CanInstall && !unreadableInventory && current is null
                     && PluginPackageInstaller.IsManaged(desired),
+                RestoreFrom = current?.Version != desired?.Version ? Restorable(desired) : null,
+            });
+        }
+
+        foreach (var entry in inventory.Entries)
+        {
+            if (Restorable(entry) is null || rows.Any(row => row.Id == entry.Id && row.Version == entry.Version
+                    && row.Trust == nameof(PluginTrust.Trusted))) continue;
+            rows.Add(new PluginStatusRow(entry.Id, entry.Id, entry.Version, string.Join(", ", entry.Roles),
+                nameof(PluginTrust.Trusted), "Unavailable", ["The selected plugin version could not be loaded."])
+            {
+                RestoreFrom = entry,
             });
         }
 
@@ -333,6 +480,18 @@ public sealed class PluginsPageViewModel(PluginSession session, Func<PluginInven
         this.RaiseAndSetIfChanged(ref _diagnostics, diagnostics.AsReadOnly(), nameof(Diagnostics));
         this.RaiseAndSetIfChanged(ref _hasPendingRestart, pending.Count > 0 || missing.Count > 0, nameof(HasPendingRestart));
         this.RaisePropertyChanged(nameof(IsEmpty));
+        ShowFeedRows(_feedPackages.Select(item => item.Package), inventory);
+
+        PluginInventoryEntry? Restorable(PluginInventoryEntry? entry) =>
+            CanInstall && !unreadableInventory && entry?.PreviousApproval is not null ? entry : null;
+    }
+
+    private static string DescribeVersionChange(string current, PluginInventoryEntry desired)
+    {
+        var change = IsNewerVersion(desired.Version, current)
+            ? $"Will update from {current} to {desired.Version}."
+            : $"Will restore version {desired.Version}.";
+        return desired.Enabled ? change : change + " The plugin will remain disabled.";
     }
 
     public Task RestartAsync() => HasPendingRestart ? restart() : Task.CompletedTask;

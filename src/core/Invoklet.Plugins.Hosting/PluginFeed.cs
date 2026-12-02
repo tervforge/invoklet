@@ -52,12 +52,12 @@ public sealed class PluginFeedResolver(IPluginFeed feed, Version applicationVers
     private const long MaxManifestBytes = 1024 * 1024;
 
     /// <summary>
-    /// Whether a package id names the plugin: the plugin id itself, or the plugin id under a publisher prefix, such as
+    /// Whether a package id names the plugin: the plugin id itself, or the plugin id under a one-segment publisher prefix, such as
     /// <c>tervforge.invoklet.connector.postgres</c> for <c>invoklet.connector.postgres</c>.
     /// </summary>
     public static bool Names(string packageId, string pluginId) =>
         packageId.Length >= pluginId.Length && packageId.EndsWith(pluginId, StringComparison.OrdinalIgnoreCase)
-        && (packageId.Length == pluginId.Length || packageId[packageId.Length - pluginId.Length - 1] == '.');
+        && (packageId.Length == pluginId.Length || packageId.IndexOf('.') is var dot && dot > 0 && dot == packageId.Length - pluginId.Length - 1);
 
     /// <summary>The listed package of a plugin: the one with the plugin's own id first, then the shortest prefixed one.</summary>
     public static PluginFeedPackage? Find(IEnumerable<PluginFeedPackage> packages, string pluginId) =>
@@ -69,7 +69,8 @@ public sealed class PluginFeedResolver(IPluginFeed feed, Version applicationVers
 
     /// <summary>The newest compatible version, or null with the reasons in <paramref name="skipped"/> when none of the candidates fits.</summary>
     /// <exception cref="PluginFeedException">The feed failed.</exception>
-    public async Task<PluginFeedChoice?> ChooseAsync(string id, List<string> skipped, CancellationToken cancellationToken)
+    public async Task<PluginFeedChoice?> ChooseAsync(string id, List<string> skipped, CancellationToken cancellationToken,
+        Func<string, bool>? acceptVersion = null, string? expectedPluginId = null)
     {
         if (bundled.Find(id) is not null)
         {
@@ -77,7 +78,8 @@ public sealed class PluginFeedResolver(IPluginFeed feed, Version applicationVers
             return null;
         }
 
-        foreach (var version in (await feed.GetVersionsAsync(id, cancellationToken)).Take(MaxCandidates))
+        var versions = await feed.GetVersionsAsync(id, cancellationToken);
+        foreach (var version in (acceptVersion is null ? versions : versions.Where(acceptVersion)).Take(MaxCandidates))
         {
             var package = await feed.DownloadAsync(id, version, cancellationToken);
             var manifest = ReadManifest(package);
@@ -87,11 +89,13 @@ public sealed class PluginFeedResolver(IPluginFeed feed, Version applicationVers
                 skipped.Add($"'{manifest.Id}' is included with Invoklet and is updated with it.");
                 return null;
             }
-            var reason = Check(manifest, id, version);
+            var reason = expectedPluginId is not null && manifest is not null && manifest.Id != expectedPluginId
+                ? "the manifest names a different plugin." : Check(manifest, id, version);
             if (reason is null) return new PluginFeedChoice(id, version, package, skipped.ToArray());
             skipped.Add($"{version}: {reason}");
         }
-        if (skipped.Count == 0) skipped.Add($"The feed has no versions of '{id}'.");
+        if (skipped.Count == 0)
+            skipped.Add(acceptVersion is null ? $"The feed has no versions of '{id}'." : $"The feed has no newer versions of '{id}'.");
         return null;
     }
 
@@ -102,11 +106,15 @@ public sealed class PluginFeedResolver(IPluginFeed feed, Version applicationVers
         if (!Names(id, manifest.Id)
             || !string.Equals(manifest.Version, version, StringComparison.OrdinalIgnoreCase))
             return "the manifest names a different package or version.";
+        return CheckCompatibility(manifest, applicationVersion);
+    }
+
+    internal static string? CheckCompatibility(PluginManifest manifest, Version applicationVersion, bool requireInstallableRole = true)
+    {
         if (manifest.MinAppVersion is { } minimum && minimum > applicationVersion)
             return $"needs Invoklet {minimum} or newer.";
-        // The roles PluginPackageInstaller accepts.
-        if (manifest.Roles.Count != 1 || !(manifest.HasRole(PluginRole.Theme) || manifest.HasRole(PluginRole.Connection)
-            || manifest.HasRole(PluginRole.Library)))
+        if (requireInstallableRole && (manifest.Roles.Count != 1 || !(manifest.HasRole(PluginRole.Theme)
+            || manifest.HasRole(PluginRole.Connection) || manifest.HasRole(PluginRole.Library))))
             return "only theme, connector and library packages can be installed.";
         foreach (var (role, contract) in manifest.Roles)
             if (!PluginContracts.SupportedVersions(role).Contains(contract))

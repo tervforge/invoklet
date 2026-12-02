@@ -20,6 +20,16 @@ namespace MarkView.Avalonia.Tests.Inlines;
 
 public class LinkTests : RenderTestBase
 {
+    [Theory]
+    [InlineData("https://example.com", true)]
+    [InlineData("http://example.com", true)]
+    [InlineData("file:///example.txt", false)]
+    [InlineData("relative.md", false)]
+    public void TryGetWebLink_OnlyAcceptsWebLinks(string url, bool allowed)
+    {
+        Assert.Equal(allowed, MarkdownViewer.TryGetWebLink(url, out _));
+    }
+
     [AvaloniaFact]
     public void Link_renders_as_MarkdownHyperlink_span()
     {

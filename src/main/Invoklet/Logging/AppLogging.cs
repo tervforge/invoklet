@@ -14,6 +14,6 @@ public static class AppLogging
         builder.AddConsole();
         builder.AddProvider(fileProvider);
         builder.SetMinimumLevel(LogLevel.Trace);
-        builder.AddFilter((LogLevel level) => levelSwitch.IsEnabled(level));
+        builder.AddFilter(levelSwitch.IsEnabled);
     }
 }

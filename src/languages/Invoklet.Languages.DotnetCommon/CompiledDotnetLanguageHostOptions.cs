@@ -58,6 +58,8 @@ public sealed class CompiledDotnetLanguageHostOptions : ILanguageHostOptions
     // back the same way by Invoklet.Runtime.Util.CurrentQueryPath.
     public string? CurrentQueryPath { get; init; }
 
+    public ScriptSecretContext? SecretContext { get; init; }
+
     /// <summary>
     /// The script's command-line arguments (<c>args</c>), resolved from declared arguments or the
     /// <c>Invoklet</c> command line. Passed to the script's process for a run and in the DAP launch
@@ -119,6 +121,7 @@ public sealed class CompiledDotnetLanguageHostOptions : ILanguageHostOptions
             ReferenceErrors = references.Errors,
             ReferenceWarnings = references.Warnings,
             CurrentQueryPath = request.CurrentQueryPath,
+            SecretContext = request.SecretContext,
             Arguments = request.Arguments,
             ArgumentContractJson = request.ArgumentContractJson,
             ArgumentContractErrors = request.ArgumentContractErrors,

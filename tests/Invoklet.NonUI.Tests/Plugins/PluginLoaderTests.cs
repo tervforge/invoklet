@@ -74,6 +74,20 @@ public sealed class PluginLoaderTests : IDisposable
         Assert.Equal("invoklet.fixture.sample", Assert.Single(_fixture.Connections.Registrations).Plugin!.Descriptor.Id);
     }
 
+    [Fact]
+    public void Load_PluginCallsAMissingContractMember_IsRejectedAsNeedingANewerInvoklet()
+    {
+        _fixture.AddPlugin("a-newer", PluginLoaderFixture.CodeManifest("invoklet.fixture.newer", $"{Sample}.NewerContractsPlugin"),
+            PluginLoaderFixture.SampleAssembly);
+
+        var session = Load();
+
+        var error = TheError(Assert.Single(session.Rejected));
+        Assert.Equal(PluginDiagnosticCode.RegistrationFailed, error.Code);
+        Assert.Contains("uses an Invoklet API this version lacks", error.Message);
+        Assert.Empty(session.Loaded);
+    }
+
     // Assemblies load from verified bytes, so the symbols must be handed over too, or a plugin's stack traces lose their lines.
     [Fact]
     public void Load_Should_LoadTheSymbolsBesideAnApprovedAssembly()

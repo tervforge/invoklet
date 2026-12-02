@@ -33,6 +33,7 @@ internal sealed class CompiledDotnetLanguageHostSecretRequestFixture : IAsyncDis
     public Func<string?> Paths { get; set; } = () => "/work/data";
     public bool HasSaver { get; set; } = true;
     public bool Allowed { get; set; } = true;
+    public ScriptSecretContext? SecretContext { get; set; }
 
     /// <summary>The script's request, as Util.GetSecret, Util.SetSecret or Util.GetPath writes it.</summary>
     public static string Request(string json) => "\x1f" + Convert.ToBase64String(Encoding.UTF8.GetBytes(json)) + "\n";
@@ -52,6 +53,7 @@ internal sealed class CompiledDotnetLanguageHostSecretRequestFixture : IAsyncDis
             OutputDirectory = _outputDir,
             RuntimeLibPath = "Invoklet.Runtime.dll",
             Kind = MdRunKind.Statements,
+            SecretContext = SecretContext,
         };
         var compiler = new FakeCompiler(new ProcessCompilerResult("out.dll", true, [], []));
         var process = Process;
@@ -74,7 +76,15 @@ internal sealed class CompiledDotnetLanguageHostSecretRequestFixture : IAsyncDis
                 return Task.FromResult(Allowed);
             },
         };
-        if (HasSaver) _host.SecretSaver = (name, value) => Saved.Add((name, value));
+        if (HasSaver)
+        {
+            _host.ScriptSecretSaver = (request, value, _) =>
+            {
+                Asked.Add(request);
+                if (Allowed) Saved.Add((request.Name, value));
+                return Task.FromResult(Allowed);
+            };
+        }
         _host.InputRequested += (_, _) => Prompted = true;
         return _host;
     }

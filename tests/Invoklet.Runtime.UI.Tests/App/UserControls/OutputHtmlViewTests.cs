@@ -1,4 +1,7 @@
 using System.Net;
+using AngleSharp;
+using AngleSharp.Dom;
+using AngleSharp.Io;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -9,6 +12,8 @@ using Avalonia.Threading;
 using Invoklet.Avalonia.Themes;
 using Invoklet.UserControls;
 using Invoklet.UserControls.Models;
+using TervForge.HtmlRenderer;
+using TervForge.HtmlRenderer.Avalonia;
 using Xunit;
 
 namespace Invoklet.Runtime.UI.Tests.App.UserControls;
@@ -30,7 +35,7 @@ public class OutputHtmlViewTests
         vm.Append("<div>hi</div>");
 
         view.DataContext = vm;
-        await FlushPendingApply();
+        await FlushPendingApply(view);
 
         Assert.Contains("<style>body { color: red; }</style>", view.RenderedHtml);
         Assert.Contains("<body><div>hi</div></body>", view.RenderedHtml);
@@ -46,7 +51,7 @@ public class OutputHtmlViewTests
         vm.Append(BoxedTable);
 
         view.DataContext = vm;
-        await FlushPendingApply();
+        await FlushPendingApply(view);
 
         Assert.Contains("href=\"invoklet-box:a\"", view.RenderedHtml);
         Assert.Contains(">Team<", view.RenderedHtml);
@@ -64,10 +69,11 @@ public class OutputHtmlViewTests
         vm.Append(html);
         view.ShowGeneratedLabels = true;
         view.DataContext = vm;
-        await FlushPendingApply();
+        await FlushPendingApply(view);
         Assert.Contains(">people<", view.RenderedHtml);
 
         view.ShowGeneratedLabels = false;
+        await view.Rendering;
 
         Assert.DoesNotContain(">people<", view.RenderedHtml);
         Assert.Contains(">Team<", view.RenderedHtml);
@@ -85,9 +91,9 @@ public class OutputHtmlViewTests
         view.DataContext = vm;
         var window = new Window { Width = 600, Height = 300, Content = view };
         window.Show();
-        await FlushPendingApply();
+        await FlushPendingApply(view);
         window.UpdateLayout();
-        view.FindControl<global::Invoklet.Avalonia.HtmlRenderer.HtmlPanel>("OutputHtml")!.Focus(NavigationMethod.Tab);
+        view.FocusResults(NavigationMethod.Tab);
         return (window, view);
     }
 
@@ -102,22 +108,23 @@ public class OutputHtmlViewTests
             $"<div id=\"sample\"><pre class=\"dp-code\" data-language=\"csharp\">{WebUtility.HtmlEncode(source)}</pre></div>", css);
         try
         {
-            var output = view.FindControl<global::Invoklet.Avalonia.HtmlRenderer.HtmlPanel>("OutputHtml")!;
-            var link = Assert.Single(output.Container.GetLinks());
-            var sample = output.GetElementRectangle("sample");
-            Assert.NotNull(sample);
-            Assert.InRange(link.Rectangle.X, sample.Value.Right - 26, sample.Value.Right - 20);
-            Assert.InRange(link.Rectangle.Y, sample.Value.Top, sample.Value.Top + 10);
+            var output = view.FindControl<HtmlLabel>("OutputHtml")!;
+            var document = Assert.IsAssignableFrom<IDocument>(view.RenderedDocument);
+            var link = Assert.Single(document.QuerySelectorAll("a[href]"));
+            var sample = document.GetElementById("sample")!.GetBoundingClientRect();
+            var bounds = link.GetBoundingClientRect();
+            Assert.InRange(bounds.X, sample.Right - 26, sample.Right - 20);
+            Assert.InRange(bounds.Y, sample.Top, sample.Top + 10);
 
             if (useKeyboard)
             {
                 window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
-                Assert.Equal(link.Href, view.KeyboardLinkForTests);
+                Assert.Equal(link.GetAttribute("href"), view.KeyboardLinkForTests);
                 window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
             }
             else
             {
-                var point = output.TranslatePoint(link.Rectangle.Center, window)!.Value;
+                var point = output.TranslatePoint(new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2), window)!.Value;
                 window.MouseDown(point, MouseButton.Left);
                 window.MouseUp(point, MouseButton.Left);
             }
@@ -155,6 +162,7 @@ public class OutputHtmlViewTests
         window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
 
         window.KeyPressQwerty(key, RawInputModifiers.None);
+        await view.Rendering;
         window.UpdateLayout();
 
         Assert.DoesNotContain(">Home<", view.RenderedHtml);
@@ -174,6 +182,7 @@ public class OutputHtmlViewTests
         Assert.Equal("invoklet-node:i", view.KeyboardLinkForTests);
 
         window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        await view.Rendering;
 
         Assert.Contains("Oslo", view.RenderedHtml);
         window.Close();
@@ -211,9 +220,10 @@ public class OutputHtmlViewTests
         vm.Append("""<div class="dp-dump"><div class="dp-label dp-label-generated">answer</div><span>42</span></div>""");
         view.ShowGeneratedLabels = true;
         view.DataContext = vm;
-        await FlushPendingApply();
+        await FlushPendingApply(view);
 
         view.ShowGeneratedLabels = false;
+        await view.Rendering;
 
         Assert.DoesNotContain("answer", view.RenderedHtml);
         Assert.DoesNotContain("class=\"dp-dump\"", view.RenderedHtml);
@@ -230,7 +240,7 @@ public class OutputHtmlViewTests
         vm.Append("<table><tr><td>1</td></tr></table>");
 
         view.DataContext = vm;
-        await FlushPendingApply();
+        await FlushPendingApply(view);
 
         Assert.Contains("href=\"invoklet-table:0\"", view.RenderedHtml);
         Assert.DoesNotContain("invoklet-table", vm.Content);
@@ -243,10 +253,10 @@ public class OutputHtmlViewTests
         var saved = 0;
         view.SaveHtmlRequested += () => saved++;
 
-        var (text, click) = Assert.Single(view.ContextMenuItemsForTests);
-        click();
-
-        Assert.Equal("Save results as HTML...", text);
+        var scroll = view.FindControl<ScrollViewer>("OutputScroll")!;
+        var item = Assert.Single(scroll.ContextMenu!.Items.OfType<MenuItem>(),
+            item => Equals(item.Header, "Save results as HTML..."));
+        item.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
         Assert.Equal(1, saved);
     }
 
@@ -260,11 +270,11 @@ public class OutputHtmlViewTests
         var view = new OutputHtmlView();
         var vm = new OutputHtmlViewModel();
         view.DataContext = vm;
-        await FlushPendingApply(); // let the initial bind's apply run before the burst below
+        await FlushPendingApply(view); // let the initial bind's apply run before the burst below
 
         for (var i = 0; i < 1000; i++)
             vm.Append($"<div>{i}</div>");
-        await FlushPendingApply();
+        await FlushPendingApply(view);
 
         Assert.Equal(2, view.ApplyCount); // one for the initial bind, one for the whole burst
         // Content accumulates (real AppendOutput usage) rather than being replaced each time — the
@@ -294,19 +304,19 @@ public class OutputHtmlViewTests
         window.Show();
 
         view.DataContext = vm;
-        await FlushPendingApply();
+        await FlushPendingApply(view);
         Assert.Contains("before", view.RenderedHtml);
 
         // Simulate switching tabs away: the ContentPresenter that was showing this control now
         // shows something else, detaching it from the visual tree — the script keeps running
         // regardless, appending more output while nothing is visually bound.
         host.Content = null;
-        await FlushPendingApply();
+        await FlushPendingApply(view);
         vm.Append("<div>while-detached</div>");
 
         // Switch back.
         host.Content = view;
-        await FlushPendingApply();
+        await FlushPendingApply(view);
 
         Assert.Contains("while-detached", view.RenderedHtml);
     }
@@ -329,10 +339,10 @@ public class OutputHtmlViewTests
         view.DataContext = vm;
         for (var i = 0; i < 50; i++)
             vm.Append($"""<div style="height:20px">{i}</div>""");
-        await FlushPendingApply();
+        await FlushPendingApply(view);
         window.UpdateLayout(); // force the layout pass LayoutUpdated (and so ScrollToEnd) waits for
 
-        Assert.True(view.ScrollOffsetForTests.Y < 0, $"expected to be scrolled down, was {view.ScrollOffsetForTests}");
+        Assert.True(view.ScrollOffsetForTests.Y > 0, $"expected to be scrolled down, was {view.ScrollOffsetForTests}");
     }
 
     // Regression guard for the guard itself: content that fits within the viewport has no scrollbar
@@ -349,15 +359,52 @@ public class OutputHtmlViewTests
 
         view.DataContext = vm;
         vm.Append("<div>short</div>");
-        await FlushPendingApply();
+        await FlushPendingApply(view);
         window.UpdateLayout();
 
         Assert.Equal(0, view.ScrollOffsetForTests.Y);
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LongOutput_Should_RespectTheWrapSetting(bool wrap)
+    {
+        var css = HtmlThemeStylesheet.Generate(global::Avalonia.Styling.ThemeVariant.Dark, isDark: true, wrapLongLines: wrap);
+        var (window, view) = await ShowFocusedAsync($"<div class=\"out\">{new string('x', 180)}</div>", css);
+        try
+        {
+            var scroll = view.FindControl<ScrollViewer>("OutputScroll")!;
+            Assert.Equal(!wrap, scroll.Extent.Width > scroll.Viewport.Width);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task ResultsDocument_Should_UseInlineContentWithoutAResourceLoader()
+    {
+        var (window, view) = await ShowFocusedAsync("<div id=\"first\" style=\"color:green\">Result</div>");
+        try
+        {
+            var document = Assert.IsAssignableFrom<IDocument>(view.RenderedDocument);
+            Assert.Equal("Result", document.GetElementById("first")!.TextContent);
+            Assert.Null(document.Context.GetService<IDocumentLoader>());
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     // The real apply runs at Background dispatcher priority — awaiting a no-op posted at the same
     // priority guarantees anything queued ahead of it (i.e. the pending apply) has already run,
     // without depending on a specific "flush the queue" API.
-    private static async Task FlushPendingApply()
-        => await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+    internal static async Task FlushPendingApply(OutputHtmlView view)
+    {
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        await view.Rendering;
+    }
 }

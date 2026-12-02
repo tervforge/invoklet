@@ -56,6 +56,21 @@ public sealed class UpdateCheckServiceTests
         Assert.Null(result.Available);
     }
 
+    [Theory]
+    [InlineData("0.14.0-preview.2+abc", true)]
+    [InlineData("0.14.0+abc", false)]
+    public async Task CheckNowAsync_StableReleaseOfTheRunningVersion_IsOfferedOnlyToAPreview(string running, bool offered)
+    {
+        var fixture = new UpdateCheckServiceFixture();
+        fixture.LatestTag("v0.14.0");
+        var sut = fixture.CreateSut(running);
+
+        var result = await sut.CheckNowAsync(new Version(0, 14, 0, 0), TestContext.Current.CancellationToken);
+
+        Assert.True(result.Checked);
+        Assert.Equal(offered ? new Version(0, 14, 0) : null, result.Available?.Version);
+    }
+
     [Fact]
     public async Task CheckAsync_ReleaseMetadataIsMalformed_ReturnsUnchecked()
     {

@@ -13,7 +13,7 @@ public sealed class PluginPackageInstallerTests
     public void PrepareArchive_NotANuGetPackage_IsRejectedBeforeItIsOpened(string path)
     {
         // Arrange: nothing at these paths exists; a rejected path is never opened.
-        var sut = new PluginPackageInstaller("plugins", new PluginInventoryStore("plugins.json"), BundledPluginCatalog.Empty);
+        var sut = new PluginPackageInstaller("plugins", new PluginInventoryStore("plugins.json"), BundledPluginCatalog.Empty, new Version(1, 0));
 
         // Act
         var error = Assert.Throws<InvalidOperationException>(() => sut.PrepareArchive(path));

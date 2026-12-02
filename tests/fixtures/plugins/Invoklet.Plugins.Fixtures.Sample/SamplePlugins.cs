@@ -32,6 +32,14 @@ public sealed class ThrowingPlugin : IInvokletPlugin
     public void Initialize(PluginContext context) => throw new InvalidOperationException("This plugin always fails to initialize.");
 }
 
+/// <summary>Fails as a plugin built against newer contracts does when it first calls an API this Invoklet lacks.</summary>
+public sealed class NewerContractsPlugin : IInvokletPlugin
+{
+    public PluginDescriptor Descriptor { get; } = new("invoklet.fixture.newer", "1.0.0");
+
+    public void Initialize(PluginContext context) => throw new MissingMethodException("Invoklet.Contracts.ConnectionSchema", "Refresh");
+}
+
 /// <summary>Describes itself as a plugin other than the one its manifest names.</summary>
 public sealed class MismatchedPlugin : IInvokletPlugin
 {

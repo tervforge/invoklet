@@ -272,12 +272,7 @@ public class CodeFixMargin : AbstractMargin
     // separator at either end.
     internal IReadOnlyList<Control> BuildMenuItems(IReadOnlyList<CodeFixEntry> candidates)
     {
-        var items = new List<Control>();
-        var diagnosticIds = candidates
-            .Where(f => f.DiagnosticId is not null)
-            .Select(f => f.DiagnosticId!)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        var items = BuildDiagnosticItems(candidates);
         foreach (var category in MenuGroupOrder)
         {
             var inGroup = candidates
@@ -322,39 +317,70 @@ public class CodeFixMargin : AbstractMargin
             }
         }
 
-        foreach (var diagnosticId in diagnosticIds)
+        return items;
+    }
+
+    private List<Control> BuildDiagnosticItems(IReadOnlyList<CodeFixEntry> candidates)
+    {
+        var firstActions = new List<Control>();
+        var groups = new List<Control>();
+        var diagnostics = candidates.Where(f => f.DiagnosticId is not null)
+            .GroupBy(f => f.DiagnosticId!, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(group => group.Max(f => f.Severity));
+        foreach (var diagnostic in diagnostics)
         {
-            var diagnosticFixes = candidates
-                .Where(f => string.Equals(f.DiagnosticId, diagnosticId, StringComparison.OrdinalIgnoreCase))
-                .OrderBy(f => Categorize(f) != CodeFixCategory.UsingDirective)
+            var diagnosticId = diagnostic.Key;
+            var diagnosticFixes = diagnostic.OrderByDescending(f => f.Severity)
+                .ThenBy(f => Categorize(f) != CodeFixCategory.UsingDirective)
                 .ToList();
+            var first = diagnosticFixes[0];
+            var isError = first.Severity == CodeFixSeverity.Error;
+            var message = $"{diagnosticId}: {first.DiagnosticMessage ?? first.Title}";
+            if (isError)
+            {
+                var action = BuildMenuItem(first);
+                ToolTip.SetTip(action, message);
+                firstActions.Add(action);
+            }
+
             var diagnosticMenu = new MenuItem
             {
-                Header = $"{diagnosticId}: {diagnosticFixes[0].DiagnosticMessage ?? diagnosticFixes[0].Title}",
+                Header = isError ? $"More fixes ({diagnosticId})" : new TextBlock
+                {
+                    Text = message,
+                    MaxWidth = 320,
+                    MaxLines = 2,
+                    TextWrapping = TextWrapping.Wrap,
+                    TextTrimming = TextTrimming.WordEllipsis,
+                },
                 FontFamily = MonospaceFont.Default,
             };
+            ToolTip.SetTip(diagnosticMenu, message);
             var lightbulbGeo = LoadResource<StreamGeometry>("Icon.Lightbulb");
             if (lightbulbGeo is not null)
                 diagnosticMenu.Icon = new PathIcon { Data = lightbulbGeo, Width = 16, Height = 16 };
-            foreach (var fix in diagnosticFixes)
+            foreach (var fix in diagnosticFixes.Skip(isError ? 1 : 0))
                 diagnosticMenu.Items.Add(BuildMenuItem(fix));
 
             foreach (var fix in diagnosticFixes.Where(f => f.SupportsFixAll && f.HasMultipleDiagnosticOccurrences))
             {
-                diagnosticMenu.Items.Add(new Separator());
+                if (diagnosticMenu.Items.Count > 0)
+                    diagnosticMenu.Items.Add(new Separator());
                 foreach (var item in BuildFixAllMenuItems(fix, includeActionTitle: diagnosticFixes.Count > 1))
                     diagnosticMenu.Items.Add(item);
             }
-            if (diagnosticFixes.All(fix => fix.Severity != CodeFixSeverity.Error))
+            if (!isError)
             {
                 diagnosticMenu.Items.Add(new Separator());
-                foreach (var item in BuildSuppressMenuItems(diagnosticId, diagnosticFixes[0].Line))
+                foreach (var item in BuildSuppressMenuItems(diagnosticId, first.Line))
                     diagnosticMenu.Items.Add(item);
             }
-            items.Add(diagnosticMenu);
+            if (diagnosticMenu.Items.Count > 0)
+                groups.Add(diagnosticMenu);
         }
 
-        return items;
+        firstActions.AddRange(groups);
+        return firstActions;
     }
 
     // See this file's own CodeFixCategory doc comment for the full reasoning. Roslyn's

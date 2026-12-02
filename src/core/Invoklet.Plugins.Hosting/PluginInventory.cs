@@ -3,6 +3,10 @@ using System.Text.Json.Serialization;
 
 namespace Invoklet.Plugins.Hosting;
 
+public sealed record PluginVersionApproval(
+    [property: JsonRequired] string Version,
+    [property: JsonRequired] string ContentHash);
+
 public sealed record PluginInventoryEntry(
     [property: JsonRequired] string Id,
     [property: JsonRequired] string Version,
@@ -12,7 +16,14 @@ public sealed record PluginInventoryEntry(
     [property: JsonRequired] string ContentHash,
     [property: JsonRequired] string SignatureStatus,
     [property: JsonRequired] bool Enabled,
-    [property: JsonRequired] bool Approved);
+    [property: JsonRequired] bool Approved)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? RetainedVersions { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PluginVersionApproval? PreviousApproval { get; init; }
+}
 
 /// <summary>The desired user plugin configuration. One selected version per id.</summary>
 public sealed class PluginInventory
@@ -30,12 +41,22 @@ public sealed class PluginInventory
             if (entry is null || !PluginCatalogJson.IsValid(entry.Id, entry.Version, entry.ContentHash)
                 || entry.Roles is not { Count: > 0 } || entry.Roles.Any(role => role is null || PluginRoles.Parse(role) is null)
                 || entry.Roles.Distinct(StringComparer.Ordinal).Count() != entry.Roles.Count
-                || string.IsNullOrWhiteSpace(entry.Source) || entry.SignatureStatus != "none")
+                || string.IsNullOrWhiteSpace(entry.Source) || entry.SignatureStatus != "none"
+                || entry.RetainedVersions is { } retained && (!PluginPackageInstaller.IsManaged(entry)
+                    || retained.Any(version => version is null || !PluginManifestReader.IsValidVersion(version)
+                        || string.Equals(version, entry.Version, StringComparison.OrdinalIgnoreCase))
+                    || retained.Distinct(StringComparer.OrdinalIgnoreCase).Count() != retained.Count)
+                || entry.PreviousApproval is { } previous && (!PluginCatalogJson.IsValid(entry.Id, previous.Version, previous.ContentHash)
+                    || entry.RetainedVersions?.Contains(previous.Version, StringComparer.OrdinalIgnoreCase) != true))
                 throw new ArgumentException("Invalid plugin inventory entry.", nameof(entries));
             var snapshot = entry with
             {
                 Roles = Array.AsReadOnly(entry.Roles.Order(StringComparer.Ordinal).ToArray()),
                 ContentHash = entry.ContentHash.ToLowerInvariant(),
+                RetainedVersions = entry.RetainedVersions is { Count: > 0 } versions
+                    ? Array.AsReadOnly(versions.ToArray()) : null,
+                PreviousApproval = entry.PreviousApproval is { } approval
+                    ? approval with { ContentHash = approval.ContentHash.ToLowerInvariant() } : null,
             };
             if (!indexed.TryAdd(entry.Id, snapshot)) throw new ArgumentException("Duplicate plugin id in the inventory.", nameof(entries));
         }
@@ -59,7 +80,12 @@ public sealed class PluginInventory
         var before = Find(id);
         var after = other.Find(id);
         if (before is null || after is null) return before == after;
-        return before == (after with { Roles = before.Roles }) && before.Roles.SequenceEqual(after.Roles);
+        return before == (after with
+        {
+            Roles = before.Roles,
+            RetainedVersions = before.RetainedVersions,
+            PreviousApproval = before.PreviousApproval,
+        }) && before.Roles.SequenceEqual(after.Roles);
     }
 }
 

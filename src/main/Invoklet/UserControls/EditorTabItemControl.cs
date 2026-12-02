@@ -690,28 +690,35 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         try
         {
             var workDir = EnsureWorkDirectory();
+            var filePath = _vm.FilePath;
+            var scriptDirectory = ScriptDirectory;
+            var language = ResolveLanguageId();
+            var script = selection ?? s.Editor.Text;
+            var frontMatter = s.MdRunDocument?.CaptureSnapshot().FrontMatter;
+            // Selection execution skips the save, so its approval applies only to this execution.
+            var fingerprint = selection is null && !_vm.IsDirty && !_vm.RequiresBaselineConfirmation && _vm.DiskState?.Hash is { } hash
+                ? Convert.ToHexString(hash) : null;
+            var secrets = new ScriptSecretContext(filePath, fingerprint);
+            var request = BuildRunRequest(platform, workDir, frontMatter) with { SecretContext = secrets };
             // A gRPC server's classes are part of the build: read the ones not read yet, and try
             // again those that failed (the server may be up now).
-            if (_connectionSchemas is { } schemas && s.MdRunDocument?.FrontMatter.Connections is { Count: > 0 } connections)
+            if (_connectionSchemas is { } schemas && frontMatter?.Connections is { Count: > 0 } connections)
             {
-                // Off the UI thread: a driver may read the whole schema synchronously (SQLite does).
-                List<MdRunConnection> list = [.. connections];
-                var scriptDirectory = ScriptDirectory;
                 var token = runCts.Token;
                 ReachStage(generation, RunStage.ReadingConnectionSchemas);
-                ShowRunStage(RunStage.ReadingConnectionSchemas, string.Join(", ", list.Select(c => c.Name)));
-                await Task.Run(() => schemas.EnsureAsync(list, scriptDirectory, ConnectionSchemaRefresh.Failed, token), token);
+                ShowRunStage(RunStage.ReadingConnectionSchemas, string.Join(", ", connections.Select(c => c.Name)));
+                await Task.Run(() => schemas.EnsureForScriptAsync(connections, scriptDirectory, ConnectionSchemaRefresh.Failed, secrets, token), token);
             }
-            var request = BuildRunRequest(platform, workDir);
+            runCts.Token.ThrowIfCancellationRequested();
+            request = request with { Connections = GeneratedConnectionsFor(frontMatter, scriptDirectory) };
             // A selection runs as Statements whatever the script's own kind (see RunSelectionAsync).
             if (selection is not null) request = request with { Kind = MdRunKind.Statements };
-            var script = selection ?? s.Editor.Text;
             // Read on the UI thread; they name the host's source file once it exists (see below).
             var enabledBreakpoints = _breakpoints.StartRun();
 
             await Task.Run(async () =>
             {
-                await using var host = _registry.Create(ResolveLanguageId(), request);
+                await using var host = _registry.Create(language, request);
                 runHost = host;
                 s.RunningHost = host;
                 // The file the host compiles and its debugger reports breakpoints in.
@@ -2632,31 +2639,29 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
     }
 
     // What this tab's run asks for; its language's backend builds the host's own options from it.
-    private ExecutionRequest BuildRunRequest(DotnetSdk platform, string workDir)
+    private ExecutionRequest BuildRunRequest(DotnetSdk platform, string workDir, MdRunFrontMatter? frontMatter)
     {
-        var rpad = State.MdRunDocument;
 
         // Reused across runs of this tab (allocated once, normally already set by SetDocumentContent
         // at file-open time) so the process compiler can detect an unchanged project/source and skip
         // NuGet restore or the whole build — see its Compilation() for the actual checks. Untitled
         // tabs (no FilePath) have no stable identity to persist against, so they just get a
         // session-only random directory, same as before.
-        if (_vm.FilePath is not null)
+        if (_vm.FilePath is { } filePath)
         {
-            State.OutputDirectory ??= _buildCache.EnsureOutputDirectory(_vm.FilePath, workDir);
-            _buildCache.Touch(_vm.FilePath);
+            State.OutputDirectory ??= _buildCache.EnsureOutputDirectory(filePath, workDir);
+            _buildCache.Touch(filePath);
         }
         else
         {
             State.OutputDirectory ??= Path.Combine(workDir, Path.GetRandomFileName());
         }
 
-        // rpad is null for an untitled tab that's never been saved (see SetDocumentContent): the
+        // Front matter is null for an untitled tab that's never been saved (see SetDocumentContent): the
         // request then has the defaults a fresh document has. The references are passed as written —
         // the backend resolves them relative to the script's folder with macros, as the CLI's and
         // IntelliSense's are.
-        return ExecutionRequestBuilder.Build(rpad?.FrontMatter, _vm.FilePath,
-            GeneratedConnectionsFor(rpad?.FrontMatter), _vm.ReferenceAnchorPath, platform,
+        return ExecutionRequestBuilder.Build(frontMatter, _vm.FilePath, null, _vm.ReferenceAnchorPath, platform,
             State.OutputDirectory, workDir, _prefs.Debugger.ResolvedDotnetPath, _prefs.Debugger.DebuggerPath,
             _vm.DebugPanel.BreakOnAllExceptions, _vm.DebugPanel.BreakOnUncaughtExceptions);
     }
@@ -2666,10 +2671,10 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
     // script's own folder, as the running script reads them through Util.CurrentQueryPath.
     private string? ScriptDirectory => _vm.FilePath is { } path ? Path.GetDirectoryName(path) : null;
 
-    private GeneratedConnections? GeneratedConnectionsFor(MdRunFrontMatter? frontMatter) =>
+    private GeneratedConnections? GeneratedConnectionsFor(MdRunFrontMatter? frontMatter, string? scriptDirectory) =>
         frontMatter is null ? null
             : GeneratedConnections.For(frontMatter.Connections, frontMatter.Language, frontMatter.Packages.Keys, _connectionDrivers,
-                _connectionSchemas?.Cache, ScriptDirectory, readSchemaFromDisk: false);
+                _connectionSchemas?.Cache, scriptDirectory, readSchemaFromDisk: false);
 }
 
 /// <summary>How <see cref="EditorsTabItemControl.ReloadFromDisk"/> ended.</summary>

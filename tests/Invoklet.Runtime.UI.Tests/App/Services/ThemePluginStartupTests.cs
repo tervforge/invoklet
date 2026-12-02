@@ -39,7 +39,7 @@ public sealed class ThemePluginStartupTests
                 writer.Write("outside the package");
 
             var store = new PluginInventoryStore(Path.Combine(temp, PluginInventory.FileName));
-            var installer = new PluginPackageInstaller(Path.Combine(temp, "plugins"), store, BundledPluginCatalog.Empty);
+            var installer = new PluginPackageInstaller(Path.Combine(temp, "plugins"), store, BundledPluginCatalog.Empty, new Version(1, 0));
 
             Assert.Throws<IOException>(() => installer.PrepareArchive(archivePath));
             Assert.False(File.Exists(Path.Combine(temp, "outside.txt")));
@@ -67,7 +67,7 @@ public sealed class ThemePluginStartupTests
             System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(directoryOffset + 24), 8192);
             File.WriteAllBytes(path, bytes);
             var inventory = new PluginInventoryStore(Path.Combine(temp.FullName, PluginInventory.FileName));
-            var installer = new PluginPackageInstaller(Path.Combine(temp.FullName, "plugins"), inventory, BundledPluginCatalog.Empty);
+            var installer = new PluginPackageInstaller(Path.Combine(temp.FullName, "plugins"), inventory, BundledPluginCatalog.Empty, new Version(1, 0));
 
             Assert.Throws<InvalidDataException>(() => installer.PrepareArchive(path));
             Assert.Empty(temp.EnumerateDirectories());
@@ -86,7 +86,7 @@ public sealed class ThemePluginStartupTests
         {
             var user = Path.Combine(temp, "plugins");
             var store = new PluginInventoryStore(Path.Combine(temp, PluginInventory.FileName));
-            var installer = new PluginPackageInstaller(user, store, BundledPluginCatalog.Empty);
+            var installer = new PluginPackageInstaller(user, store, BundledPluginCatalog.Empty, new Version(1, 0));
             var archive = Path.Combine(temp, "ocean.nupkg");
             using (var packageArchive = ZipFile.Open(archive, ZipArchiveMode.Create))
             {

@@ -17,7 +17,7 @@ public sealed class SampleConnectorLoadingTests
     {
         const string id = "example.connector.http";
         using var package = new SampleConnectorPackage();
-        var installer = new PluginPackageInstaller(package.UserDirectory, package.Inventory, BundledPluginCatalog.Empty);
+        var installer = new PluginPackageInstaller(package.UserDirectory, package.Inventory, BundledPluginCatalog.Empty, new Version(1, 0));
         var path = package.CreatePackage();
         PreparedPluginPackage Prepare() => installer.PrepareArchive(path);
 
@@ -47,7 +47,7 @@ public sealed class SampleConnectorLoadingTests
         using var package = new SampleConnectorPackage();
         var marker = Path.Combine(package.UserDirectory + "-marker", "registered");
         Directory.CreateDirectory(Path.GetDirectoryName(marker)!);
-        var installer = new PluginPackageInstaller(package.UserDirectory, package.Inventory, BundledPluginCatalog.Empty);
+        var installer = new PluginPackageInstaller(package.UserDirectory, package.Inventory, BundledPluginCatalog.Empty, new Version(1, 0));
         AppContext.SetData("SampleHttpConnector.RegisterMarker", marker);
         try
         {

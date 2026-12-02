@@ -39,7 +39,7 @@ internal sealed class SecretAccessGateFixture
     public string ScriptPath { get; } = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "report.inv"));
     private readonly object _run = new();
 
-    // What the script's file holds, as its SHA-256: changed by the test as another program would; nothing is read from the disk.
+    // The fingerprint a new execution captures from the version it prepared.
     public string? FileContents { get; set; } = "AAAA";
 
     public SecretAccessGateFixture()
@@ -49,7 +49,11 @@ internal sealed class SecretAccessGateFixture
     }
 
     public SecretAccess Request(string secret = "billing", bool isSave = false, bool unsaved = false, SecretChange change = SecretChange.None) =>
-        new(unsaved ? null : ScriptPath, secret, isSave, change) { RunIdentity = _run };
+        new(unsaved ? null : ScriptPath, secret, isSave, change)
+        {
+            RunIdentity = _run,
+            ScriptFingerprint = unsaved ? null : FileContents,
+        };
 
     public SecretAccessGate CreateSut() => new(Preferences.Object, (script, secret, isSave, token) =>
     {
@@ -58,7 +62,7 @@ internal sealed class SecretAccessGateFixture
         StoppedWhileAsking?.Cancel();
         if (OpenQuestion is { } open) return open.Task;
         return Task.FromResult(token.IsCancellationRequested ? SecretAccessChoice.Deny : Answer);
-    }, _ => FileContents, (script, secret, remove, _) =>
+    }, (script, secret, remove, _) =>
     {
         ChangesAsked.Add((script, secret, remove));
         return Task.FromResult(AllowChange);

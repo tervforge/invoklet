@@ -64,6 +64,9 @@ public sealed class LanguageHostRegistry : ILanguageHostRegistry
     /// <summary>Given to every host this registry creates (see <see cref="LanguageHostBase.SecretSaver"/>).</summary>
     public Action<string, string?>? SecretSaver { get; set; }
 
+    /// <summary>Given to every host this registry creates (see <see cref="LanguageHostBase.ScriptSecretSaver"/>).</summary>
+    public Func<SecretAccess, string?, CancellationToken, Task<bool>>? ScriptSecretSaver { get; set; }
+
     /// <summary>Given to every host this registry creates (see <see cref="LanguageHostBase.SecretReader"/>).</summary>
     public Func<string, string?>? SecretReader { get; set; }
 
@@ -74,16 +77,17 @@ public sealed class LanguageHostRegistry : ILanguageHostRegistry
     public Func<string, string?>? PathReader { get; set; }
 
     public ILanguageHost Create(string language, ILanguageHostOptions? options = null) =>
-        WithSecretSaver(GetFactory(language).Create(options));
+        ConfigureStoreAccess(GetFactory(language).Create(options));
 
     public ILanguageHost Create(string language, ExecutionRequest request) =>
-        WithSecretSaver(GetFactory(language).Create(request));
+        ConfigureStoreAccess(GetFactory(language).Create(request));
 
-    private ILanguageHost WithSecretSaver(ILanguageHost host)
+    private ILanguageHost ConfigureStoreAccess(ILanguageHost host)
     {
         if (host is LanguageHostBase hostBase)
         {
             hostBase.SecretSaver = SecretSaver;
+            hostBase.ScriptSecretSaver = ScriptSecretSaver;
             hostBase.SecretReader = SecretReader;
             hostBase.SecretAccessApprover = SecretAccessApprover;
             hostBase.PathReader = PathReader;

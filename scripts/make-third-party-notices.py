@@ -34,15 +34,6 @@ SOURCE_COMPONENTS = [
      "MIT", "Copyright (c) 2017 Eli Arbel; based on AvalonEdit, "
             "Copyright (c) 2014 AlphaSierraPapa for the SharpDevelop Team",
      "https://github.com/AvaloniaUI/AvaloniaEdit", "src/controls/AvaloniaEdit/LICENSE"),
-    ("HTML Renderer", "src/controls/Invoklet.Avalonia.HtmlRenderer/External",
-     "BSD-3-Clause", "Copyright (c) 2009 José Manuel Menéndez Poo; "
-                     "Copyright (c) 2013-2026 Arthur Teplitzki",
-     "https://github.com/ArthurHub/HTML-Renderer",
-     "src/controls/Invoklet.Avalonia.HtmlRenderer/External/LICENSE"),
-    ("Avalonia.HtmlRenderer", "src/controls/Invoklet.Avalonia.HtmlRenderer",
-     "MIT", "Copyright (c) 2014 Steven Kirk",
-     "https://github.com/AvaloniaUI/Avalonia.HtmlRenderer",
-     "src/controls/Invoklet.Avalonia.HtmlRenderer/LICENSE"),
     ("MarkView.Avalonia and MarkView.Avalonia.SyntaxHighlighting",
      "src/controls/MarkView.Avalonia, src/controls/MarkView.Avalonia.SyntaxHighlighting, "
      "tests/MarkView.Avalonia.Tests, tests/MarkView.Avalonia.SyntaxHighlighting.Tests",
@@ -57,6 +48,8 @@ SOURCE_COMPONENTS = [
 LICENSE_OVERRIDES = {
     "System.Data.DataSetExtensions": "MIT",          # licenseUrl: dotnet/corefx LICENSE.TXT (MIT)
     "Avalonia.Angle.Windows.Natives": "BSD-3-Clause",  # LICENSE file: ANGLE Project Authors
+    "TervForge.HtmlRenderer": "MIT",
+    "TervForge.HtmlRenderer.Avalonia": "MIT",
 }
 
 
@@ -73,7 +66,7 @@ def packages() -> dict[str, str]:
     return found
 
 
-def nuspec_info(package: str, version: str) -> tuple[str, str, str, Path]:
+def nuspec_info(package: str, version: str) -> tuple[str, str, str, str, Path]:
     folder = NUGET / package.lower() / version.lower()
     text = (folder / f"{package.lower()}.nuspec").read_text(encoding="utf-8-sig")
 
@@ -82,7 +75,8 @@ def nuspec_info(package: str, version: str) -> tuple[str, str, str, Path]:
         return html.unescape(m.group(1).strip()) if m else ""
 
     license = LICENSE_OVERRIDES.get(package) or tag(r'<license type="expression">([^<]+)</license>') or "see package"
-    return license, tag(r"<copyright>([^<]*)</copyright>"), tag(r"<projectUrl>([^<]+)</projectUrl>"), folder
+    return (license, tag(r"<copyright>([^<]*)</copyright>"), tag(r"<projectUrl>([^<]+)</projectUrl>"),
+            tag(r'<license type="file">([^<]+)</license>'), folder)
 
 
 def normalized(text: str) -> str:
@@ -120,21 +114,25 @@ def main() -> int:
     notice_files: dict[str, tuple[str, list[str]]] = {}
     bsd_files: dict[str, str] = {}
     for package, version in sorted(pkgs.items(), key=lambda kv: kv[0].lower()):
-        lic, copyright_, url, folder = nuspec_info(package, version)
+        lic, copyright_, url, license_file, folder = nuspec_info(package, version)
         w("")
         w(f"{package} {version} — {lic}")
         if copyright_:
             w(f"  {copyright_}")
         if url:
             w(f"  {url}")
-        for f in sorted(folder.iterdir()):
-            upper = f.name.upper()
-            if f.is_file() and "THIRD" in upper and upper.endswith((".TXT", ".MD")):
-                body = normalized(f.read_text(encoding="utf-8-sig", errors="replace"))
-                key = hashlib.sha1(body.encode()).hexdigest()
-                notice_files.setdefault(key, (body, []))[1].append(package)
-        if lic.startswith("BSD") and (folder / "LICENSE").exists():
-            bsd_files[package] = normalized((folder / "LICENSE").read_text(encoding="utf-8-sig"))
+        notices = [f for f in sorted(folder.iterdir())
+                   if f.is_file() and "THIRD" in f.name.upper() and f.suffix.lower() in (".txt", ".md")]
+        notices.extend(sorted((folder / "licenses").glob("*.txt")))
+        if license_file and not lic.startswith("BSD"):
+            notices.append(folder / license_file)
+        for f in notices:
+            body = normalized(f.read_text(encoding="utf-8-sig", errors="replace"))
+            key = hashlib.sha1(body.encode()).hexdigest()
+            notice_files.setdefault(key, (body, []))[1].append(package)
+        bsd_license = folder / (license_file or "LICENSE")
+        if lic.startswith("BSD") and bsd_license.is_file():
+            bsd_files[package] = normalized(bsd_license.read_text(encoding="utf-8-sig"))
 
     runtime = sorted(NUGET.glob("microsoft.netcore.app.runtime.*/10.*/THIRD-PARTY-NOTICES.TXT"))
     w("")
@@ -162,10 +160,6 @@ def main() -> int:
     w("Apache License 2.0 — applies to every component above marked Apache-2.0:")
     w("")
     lines.extend(normalized((LICENSES / "Apache-2.0.txt").read_text(encoding="utf-8")).splitlines())
-    w("")
-    w("BSD-3-Clause — HTML Renderer:")
-    w("")
-    lines.extend(normalized((ROOT / SOURCE_COMPONENTS[1][5]).read_text(encoding="utf-8-sig")).splitlines())
     for package, body in sorted(bsd_files.items()):
         w("")
         w(f"BSD-3-Clause — {package}:")

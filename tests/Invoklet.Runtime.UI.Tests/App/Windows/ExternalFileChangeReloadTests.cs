@@ -228,13 +228,13 @@ public class ExternalFileChangeReloadTests
         var (vm, ctrl) = await h.OpenAsync();
         var answer = SecretAccessChoice.Always;
         var gate = new SecretAccessGate(h.Preferences.Object, (_, _, _, _) => Task.FromResult(answer));
-        var request = new SecretAccess(h.Path, "billing", IsSave: false);
+        SecretAccess Request() => new ScriptSecretContext(h.Path, Convert.ToHexString(vm.DiskState!.Hash!)).Request("billing");
         void Report(string path, string baseline, string saved)
         {
             if (path == h.Path) gate.ScriptWritten(path, baseline, saved);
         }
 
-        Assert.True(await gate.MayAccessAsync(request, CancellationToken.None));
+        Assert.True(await gate.MayAccessAsync(Request(), CancellationToken.None));
         answer = SecretAccessChoice.Deny;
         ScriptFileWrites.Written += Report;
         try
@@ -251,7 +251,7 @@ public class ExternalFileChangeReloadTests
 
             Assert.False(vm.IsDirty);
             Assert.Equal(EditedHere, MdRunParser.TryParse(File.ReadAllText(h.Path))!.RunCode.Trim());
-            Assert.Equal(!reloadExternalVersion, await gate.MayAccessAsync(request, CancellationToken.None));
+            Assert.Equal(!reloadExternalVersion, await gate.MayAccessAsync(Request(), CancellationToken.None));
         }
         finally
         {

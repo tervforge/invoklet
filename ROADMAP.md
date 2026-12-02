@@ -8,13 +8,12 @@ Planned work for Invoklet. Missing something? [Open an issue](https://github.com
   target-typed preselection and full fuzzy matching.
 - CodeLens and a syntax tree viewer.
 
-## Scripts and results
+## Connections
 
-- Database connections for querying data from scripts.
+- Explicit OpenAPI document URLs and local JSON/YAML files for saved connections.
 
 ## Plugins
 
-- **Plugin system** — extensions loaded at runtime instead of being compiled into Invoklet.
 - **Languages as plugins** — support for other languages delivered as plugins, on the same host
   interface that C# and Visual Basic already use.
 - **Visual Basic editor intelligence** — completion, signature help, live diagnostics and quick fixes

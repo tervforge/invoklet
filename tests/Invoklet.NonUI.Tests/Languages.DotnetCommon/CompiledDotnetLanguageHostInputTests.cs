@@ -222,7 +222,7 @@ public class CompiledDotnetLanguageHostInputTests
     }
 
     // Util.GetSecret found no such secret and asked for it: the answer is kept in the Secret Store
-    // (through SecretSaver) before the script gets it; an ordinary ReadLine answer is not.
+    // through the guarded writer before the script gets it; an ordinary ReadLine answer is not.
     [Theory]
     [InlineData("api-token", true)]
     [InlineData(null, false)]
@@ -232,7 +232,12 @@ public class CompiledDotnetLanguageHostInputTests
         var process = new FakeChildProcess(new TextThenBlockingStream(line));
         var (host, outputDir) = CreateHost(process);
         var saved = new List<(string Name, string? Value, string StdinAtSave)>();
-        host.SecretSaver = (name, value) => saved.Add((name, value, Encoding.UTF8.GetString(process.InputStream.ToArray())));
+        host.ScriptSecretSaver = (access, value, _) =>
+        {
+            if (!access.IsSave)
+                saved.Add((access.Name, value, Encoding.UTF8.GetString(process.InputStream.ToArray())));
+            return Task.FromResult(!access.IsSave);
+        };
         var asked = new TaskCompletionSource();
         host.InputRequested += (_, _) => asked.TrySetResult();
         try

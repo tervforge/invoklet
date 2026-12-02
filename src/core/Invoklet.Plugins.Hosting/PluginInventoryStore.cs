@@ -79,23 +79,28 @@ public sealed class PluginInventoryStore(string path)
     {
         if (userDirectory is null) yield break;
         var knownIds = known.Select(manifest => manifest.Id).ToHashSet(StringComparer.Ordinal);
-        var source = new PluginSource(userDirectory, PluginTrust.Trusted);
         foreach (var entry in inventory.Entries.Where(entry => PluginPackageInstaller.IsManaged(entry) && !knownIds.Contains(entry.Id)))
         {
-            var directory = Path.Combine(userDirectory, entry.Id, entry.Version);
-            PluginManifest? manifest;
-            try
-            {
-                PluginFiles.RejectLinksBetween(userDirectory, directory);
-                if (!string.Equals(PluginContent.ComputeHash(directory), entry.ContentHash, StringComparison.OrdinalIgnoreCase)) continue;
-                manifest = PluginDiscovery.ReadFolder(directory, source).Manifest;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-            if (manifest is not null && manifest.Id == entry.Id && manifest.Version == entry.Version)
+            if (ReadApprovedManifest(entry, userDirectory, Path.Combine(userDirectory, entry.Id, entry.Version)) is { } manifest)
                 yield return manifest;
+        }
+    }
+
+    internal static PluginManifest? ReadApprovedManifest(PluginInventoryEntry entry, string userDirectory, string directory)
+    {
+        if (!PluginFiles.IsInside(userDirectory, directory)) return null;
+        try
+        {
+            PluginFiles.RejectLinksBetween(userDirectory, directory);
+            var files = PluginFiles.Read(directory, nativeCacheDirectory: null);
+            if (!string.Equals(files.ContentHash, entry.ContentHash, StringComparison.OrdinalIgnoreCase)) return null;
+            using var reader = new StreamReader(files.ReadVerified(Path.Combine(directory, PluginContracts.ManifestFileName)));
+            var manifest = PluginManifestReader.Read(reader.ReadToEnd(), entry.Id).Manifest;
+            return manifest is not null && manifest.Id == entry.Id && manifest.Version == entry.Version ? manifest : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 

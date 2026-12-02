@@ -4,10 +4,12 @@
        only add. A plugin that uses something a minor release added sets the manifest's minAppVersion to the first Invoklet with it.
        The host always supplies its own copy of these assemblies, so a plugin package leaves them out. -->
   <PropertyGroup>
-    <InvokletContractsVersion>1.0.0</InvokletContractsVersion>
+    <InvokletContractsVersion>1.1.0</InvokletContractsVersion>
     <IsPackable>true</IsPackable>
     <PackageId>$(MSBuildProjectName)</PackageId>
     <Version>$(InvokletContractsVersion)</Version>
+    <!-- Additions keep the assembly identity so plugins using the older surface still load on either host. -->
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <Authors>Tervforge</Authors>
     <Description>Contracts for Invoklet plugins.</Description>
     <PackageTags>invoklet plugin contracts</PackageTags>

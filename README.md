@@ -128,6 +128,7 @@ Store, the Microsoft Store) — the application with its icon and other resource
 of the GPL-3.0 ([`APP-STORE-EXCEPTION.txt`](APP-STORE-EXCEPTION.txt)). The source code stays GPL-3.0.
 
 Third-party code keeps its own license: the [AvaloniaEdit fork](#avaloniaedit-fork) (MIT), the
-[MarkView.Avalonia fork](#markviewavalonia-fork) (MIT) and the HTML renderer in [`src/controls/Invoklet.Avalonia.HtmlRenderer`](src/controls/Invoklet.Avalonia.HtmlRenderer)
-(BSD-3-Clause and MIT), with license files next to the code. Every third-party component Invoklet ships,
-with its license text, is listed in [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt).
+[MarkView.Avalonia fork](#markviewavalonia-fork) (MIT) and the
+[TervForge HTML renderer](https://github.com/tervforge/html-renderer) (MIT). Every third-party
+component Invoklet ships, with its license text, is listed in
+[`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt).

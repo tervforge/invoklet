@@ -45,6 +45,9 @@ public sealed record ExecutionRequest
     /// <summary>The script's own file; null for one never saved.</summary>
     public string? CurrentQueryPath { get; init; }
 
+    /// <summary>The permission scope captured by the caller before preparing or executing the script.</summary>
+    public ScriptSecretContext? SecretContext { get; init; }
+
     /// <summary>
     /// The file the <c>references:</c> are relative to, when that isn't <see cref="CurrentQueryPath"/>:
     /// an untitled copy of a file keeps resolving them (and <c>$(CurrentQueryPath)</c> in them) from

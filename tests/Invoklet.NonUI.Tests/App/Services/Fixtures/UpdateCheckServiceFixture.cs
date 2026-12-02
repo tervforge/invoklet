@@ -20,5 +20,5 @@ internal sealed class UpdateCheckServiceFixture
         .Setup(m => m.ReadStringAsync(It.IsAny<Uri>(), "tag_name", It.IsAny<CancellationToken>()))
         .ReturnsAsync(tag);
 
-    public UpdateCheckService CreateSut() => new(Preferences.Object, Metadata.Object);
+    public UpdateCheckService CreateSut(string informationalVersion = "0.11.6") => new(Preferences.Object, Metadata.Object, informationalVersion);
 }

@@ -3,6 +3,35 @@
 Notable changes in each Invoklet release. Downloads are on the
 [releases page](https://github.com/tervforge/invoklet/releases).
 
+## [Unreleased]
+
+### Added
+
+- Create a new SQLite database file directly from the Connections window with a supporting SQLite plugin.
+- Update installed plugins from the feed in Preferences. Invoklet checks compatibility and
+  dependencies, asks for approval again, and applies the selected version and enabled state
+  on restart. Installed dependencies with a newer compatible version in the feed are updated
+  in the same approval.
+- Restore the previous approved plugin version from Preferences after an update. Subsequent
+  failed updates keep the earlier working approval available for restoration.
+
+### Fixed
+
+- Show the primary compiler-error fix, including missing imports, before refactorings in the
+  lightbulb menu. Keep the full diagnostic available as a tooltip.
+- Use the active interface theme for the background of plugin confirmation dialogs.
+- Check the running script version before granting Secret Store access, including when preparing a connection schema.
+- Keep concurrent script writes from replacing a secret without permission.
+- Preserve the installed debugger when an update fails, and use a new file name when another instance creates a script at the same time.
+- Open HTTP and HTTPS links from Markdown preview. Local anchors still navigate inside the preview.
+- Keep plugin inventory and verification work off the interface thread.
+- Offer the stable release to users of a preview of the same version.
+- Explain that a plugin needs a newer Invoklet when it fails to load because it uses an API this version lacks.
+
+### Changed
+
+- Render the Results pane with TervForge.HtmlRenderer.Avalonia.
+
 ## [0.13.0] — 2026-11-23
 
 Install connectors and themes on demand from **Preferences → Plugins**. If an existing script

@@ -23,6 +23,9 @@ public sealed class PluginFeedResolverFixture
             Feed.Setup(feed => feed.DownloadAsync(packageId, version, It.IsAny<CancellationToken>())).ReturnsAsync(Package(manifest(version)));
     }
 
+    public void OfferForUpdate(string packageId) => Offer(["2.0.0", "1.0.0"],
+        version => version == "2.0.0" ? Theme(version).Replace(Id, packageId, StringComparison.Ordinal) : Theme(version), packageId);
+
     public static string Theme(string version, string extra = "") =>
         $$"""{"id":"{{Id}}","version":"{{version}}","displayName":"Ocean","roles":{"theme":1},"assets":{"themes":["t.json"]}{{extra}}}""";
 

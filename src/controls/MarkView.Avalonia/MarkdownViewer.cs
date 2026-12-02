@@ -661,11 +661,14 @@ public partial class MarkdownViewer : ContentControl
         // No subscriber intercepted the link (e.g. to render a local document in-place) —
         // the platform launcher is the only cross-platform way to open an external URI
         // (desktop shell, mobile intent, or browser new-tab).
-        if (!Uri.TryCreate(e.Url, UriKind.Absolute, out var uri)) return;
+        if (!TryGetWebLink(e.Url, out var uri)) return;
         var launcher = TopLevel.GetTopLevel(this)?.Launcher;
         if (launcher is not null)
             await launcher.LaunchUriAsync(uri);
     }
+
+    internal static bool TryGetWebLink(string url, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri) =>
+        Uri.TryCreate(url, UriKind.Absolute, out uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {
