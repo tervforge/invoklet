@@ -3,13 +3,14 @@
 Notable changes in each Invoklet release. Downloads are on the
 [releases page](https://github.com/tervforge/invoklet/releases).
 
-## [Unreleased]
+## [0.14.1] — 2026-12-04
 
-### Fixed
+### Changed
 
-- Show long Results faster: new `Dump()` results are parsed and laid out on their own and added to
-  the page shown, instead of parsing the whole page and laying it out twice on every update. The
-  app also collects garbage on all cores.
+- Keep Results responsive as scripts add tables or other output to a long page. When possible,
+  Invoklet lays out only the new output.
+- Make large Results smoother to scroll and reduce the memory they use.
+- Use all CPU cores for garbage collection to reduce pauses during memory-intensive runs.
 
 ## [0.14.0] — 2026-12-02
 
@@ -1409,3 +1410,4 @@ better choice. RunPad began as DotPad two days after the last commit to the fork
 [0.12.2]: https://github.com/tervforge/invoklet/releases/tag/v0.12.2
 [0.14.0]: https://github.com/tervforge/invoklet/releases/tag/v0.14.0
 [0.13.0]: https://github.com/tervforge/invoklet/releases/tag/v0.13.0
+[0.14.1]: https://github.com/tervforge/invoklet/releases/tag/v0.14.1
