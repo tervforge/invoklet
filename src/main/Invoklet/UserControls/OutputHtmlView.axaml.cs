@@ -26,6 +26,7 @@ public partial class OutputHtmlView : UserControl
 {
     private OutputHtmlViewModel? _boundModel;
     private bool _applyScheduled;
+    private bool _resizePending;
     private bool _modelChangedWhileRendering;
     private bool _scrollToEndPending;
     private IDocument? _document;
@@ -62,7 +63,11 @@ public partial class OutputHtmlView : UserControl
         OutputScroll.ScrollChanged += (_, _) =>
         {
             OutputHtml.MinHeight = OutputScroll.Viewport.Height;
-            if (_document is { } document) UpdateDocumentWidth(document);
+            if (_document is not null && _renderCancellation is null && DocumentViewport().Width != _viewportWidth)
+            {
+                _resizePending = true;
+                ScheduleApply();
+            }
             PlaceFocusRing(false);
         };
 
@@ -111,7 +116,11 @@ public partial class OutputHtmlView : UserControl
         _boundModel = null;
     }
 
-    private void OnModelPropertyChanged(object? sender, PropertyChangedEventArgs e) => ScheduleApply();
+    private void OnModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        _resizePending = false;
+        ScheduleApply();
+    }
 
     // Read the accumulated markup once per burst of script output.
     private void ScheduleApply()
@@ -124,6 +133,8 @@ public partial class OutputHtmlView : UserControl
     private void ApplyPendingContent()
     {
         _applyScheduled = false;
+        var keepPosition = _resizePending;
+        _resizePending = false;
         if (_boundModel is not { } vm) return;
 
         // Release the old renderer state before preparing the empty page.
@@ -131,7 +142,7 @@ public partial class OutputHtmlView : UserControl
         if (_renderCancellation is not null)
             _modelChangedWhileRendering = true;
         else
-            Render(vm, keepPosition: false);
+            Render(vm, keepPosition);
     }
 
     private void Render(OutputHtmlViewModel vm, bool keepPosition)
@@ -142,25 +153,26 @@ public partial class OutputHtmlView : UserControl
         _modelChangedWhileRendering = false;
         var page = new ResultsPage(vm.Content, vm.Css, _toggledBoxes.ToHashSet(), ShowGeneratedLabels,
             ActualThemeVariant, _editorTheme);
-        Rendering = RenderAsync(page, DocumentViewport(), keepPosition, cancellation);
+        var withSelection = _document?.GetSelection().IsCollapsed == false;
+        Rendering = RenderAsync(page, DocumentViewport(), keepPosition, withSelection, cancellation);
     }
 
-    private async Task RenderAsync(ResultsPage page, Size viewport, bool keepPosition, CancellationTokenSource cancellation)
+    private async Task RenderAsync(ResultsPage page, Size viewport, bool keepPosition, bool withSelection, CancellationTokenSource cancellation)
     {
         IDocument? document = null;
         try
         {
             var result = await Task.Run(() =>
-                ParseAndMeasureDocumentAsync(PageOf(page), viewport, cancellation.Token), cancellation.Token);
+                ParseAndPrepareDocumentAsync(PageOf(page), viewport, withSelection, cancellation.Token), cancellation.Token);
             document = result.Document;
             cancellation.Token.ThrowIfCancellationRequested();
 
-            var width = result.Width;
+            var (prepared, width) = (result.Prepared, result.Width);
             // A resize or an initial layout can change the viewport while this document is being built.
             for (var current = DocumentViewport(); current.Width != viewport.Width; current = DocumentViewport())
             {
                 viewport = current;
-                width = await Task.Run(() => MeasureDocumentWidth(result.Document, viewport), cancellation.Token);
+                (prepared, width) = await Task.Run(() => PrepareDocument(result.Document, viewport, withSelection), cancellation.Token);
                 cancellation.Token.ThrowIfCancellationRequested();
             }
 
@@ -168,15 +180,9 @@ public partial class OutputHtmlView : UserControl
             var hasSelection = previous?.GetSelection().IsCollapsed == false;
             var offset = keepPosition || hasSelection ? OutputScroll.Offset : (Vector?)null;
             SetDocumentWidth(viewport.Width, width);
-            if (hasSelection && TryAppendToDocument(previous!, document))
-            {
-                OutputHtml.RefreshDocument();
-            }
-            else
-            {
-                ReplaceDocument(document);
-                document = null;
-            }
+            if (hasSelection) PreserveSelection(previous!, document);
+            ReplaceDocument(document, prepared);
+            document = null;
 
             _scrollToRestore = offset;
             _scrollToEndPending = offset is null;
@@ -201,8 +207,8 @@ public partial class OutputHtmlView : UserControl
         }
     }
 
-    private static async Task<(IDocument Document, double Width)> ParseAndMeasureDocumentAsync(
-        string html, Size viewport, CancellationToken cancellationToken)
+    private static async Task<(IDocument Document, HtmlDocument Prepared, double Width)> ParseAndPrepareDocumentAsync(
+        string html, Size viewport, bool withSelection, CancellationToken cancellationToken)
     {
         // Results can be restored from disk. Load only markup and inline assets from the document itself.
         var context = BrowsingContext.New(Configuration.Default.WithCss().WithRenderDevice(new DefaultRenderDevice()));
@@ -224,9 +230,8 @@ public partial class OutputHtmlView : UserControl
                 value.AppendChild(quote.Clone(true));
             }
             cancellationToken.ThrowIfCancellationRequested();
-            // Width and the first paint need no text-selection geometry.
-            document.Context.GetDomHarness().IsTextSelectionEnabled = false;
-            return (document, MeasureDocumentWidth(document, viewport));
+            var (prepared, width) = PrepareDocument(document, viewport, withSelection);
+            return (document, prepared, width);
         }
         catch
         {
@@ -235,28 +240,53 @@ public partial class OutputHtmlView : UserControl
         }
     }
 
-    private static bool TryAppendToDocument(IDocument previous, IDocument next)
+    private static void PreserveSelection(IDocument previous, IDocument next)
     {
         if (previous.Body is not { } body || next.Body is not { } nextBody ||
             next.Head is not { } head || previous.Head?.Equals(head) != true)
-            return false;
+            return;
 
         var count = body.ChildNodes.Length;
-        var newNodes = nextBody.ChildNodes;
-        if (newNodes.Length <= count) return false;
+        if (nextBody.ChildNodes.Length < count) return;
         for (var i = 0; i < count; i++)
-        {
-            if (!body.ChildNodes[i]!.Equals(newNodes[i])) return false;
-        }
+            if (!body.ChildNodes[i]!.Equals(nextBody.ChildNodes[i])) return;
 
         var selection = previous.GetSelection();
-        var allSelected = ReferenceEquals(selection.AnchorNode, body) && selection.AnchorOffset == 0 &&
-                          ReferenceEquals(selection.FocusNode, body) && selection.FocusOffset == count;
-        // Keep the selected DOM nodes alive during streaming output.
-        for (var i = count; i < newNodes.Length; i++)
-            body.AppendChild(previous.Import(newNodes[i]!, true));
-        if (allSelected) selection.SelectAllChildren(body);
-        return true;
+        var nextSelection = next.GetSelection();
+        if (ReferenceEquals(selection.AnchorNode, body) && selection.AnchorOffset == 0 &&
+            ReferenceEquals(selection.FocusNode, body) && selection.FocusOffset == count)
+        {
+            nextSelection.SelectAllChildren(nextBody);
+        }
+        else if (CorrespondingNode(selection.AnchorNode, body, nextBody) is { } anchor &&
+                 CorrespondingNode(selection.FocusNode, body, nextBody) is { } focus)
+        {
+            nextSelection.SetBaseAndExtent(anchor, selection.AnchorOffset, focus, selection.FocusOffset);
+        }
+    }
+
+    private static INode? CorrespondingNode(INode? node, INode root, INode nextRoot)
+    {
+        var path = new Stack<int>();
+        while (!ReferenceEquals(node, root))
+        {
+            if (node?.Parent is not { } parent) return null;
+            var index = 0;
+            foreach (var child in parent.ChildNodes)
+            {
+                if (ReferenceEquals(child, node)) break;
+                index++;
+            }
+
+            path.Push(index);
+            node = parent;
+        }
+
+        INode? next = nextRoot;
+        while (path.TryPop(out var index))
+            next = next?.ChildNodes[index];
+
+        return next;
     }
 
     private void ClearDocument()
@@ -272,14 +302,14 @@ public partial class OutputHtmlView : UserControl
         _scrollToEndPending = false;
     }
 
-    private void ReplaceDocument(IDocument document)
+    private void ReplaceDocument(IDocument document, HtmlDocument prepared)
     {
         // Keep the old DOM alive until the replacement has been measured and shown.
         var previous = _document;
         var previousRendererDocument = OutputHtml.Document;
         try
         {
-            OutputHtml.Document = HtmlDocument.FromAngleSharp(document);
+            OutputHtml.Document = prepared;
         }
         catch
         {
@@ -287,8 +317,6 @@ public partial class OutputHtmlView : UserControl
             throw;
         }
 
-        // Re-enabling selection discards the sizing layout so interaction can build its own on demand.
-        document.Context.GetDomHarness().IsTextSelectionEnabled = true;
         _document = document;
         previous?.Context.Dispose();
     }
@@ -300,27 +328,34 @@ public partial class OutputHtmlView : UserControl
             Math.Max(1, (int)viewport.Height));
     }
 
-    private void UpdateDocumentWidth(IDocument document)
-    {
-        var viewport = DocumentViewport();
-        if (viewport.Width > 0 && _viewportWidth != viewport.Width)
-            SetDocumentWidth(viewport.Width, MeasureDocumentWidth(document, viewport));
-    }
-
     private void SetDocumentWidth(double viewportWidth, double measuredWidth)
     {
         _viewportWidth = viewportWidth;
         if (viewportWidth > 0) OutputHtml.Width = measuredWidth;
     }
 
-    private static double MeasureDocumentWidth(IDocument document, Size viewport)
+    private static (HtmlDocument Prepared, double Width) PrepareDocument(IDocument document, Size viewport, bool withSelection)
     {
-        if (viewport.Width <= 0) return 0;
-
         var device = (DefaultRenderDevice)document.Context.GetService<IRenderDevice>()!;
-        device.ViewPortWidth = (int)viewport.Width;
+        device.ViewPortWidth = Math.Max(1, (int)viewport.Width);
         device.ViewPortHeight = (int)viewport.Height;
-        return Math.Max(viewport.Width, document.DocumentElement?.GetScrollWidth() ?? 0);
+        var harness = document.Context.GetDomHarness();
+        harness.IsTextSelectionEnabled = false;
+        var width = Math.Max(viewport.Width, document.DocumentElement?.GetScrollWidth() ?? 0);
+        harness.IsTextSelectionEnabled = withSelection;
+        try
+        {
+            return (HtmlLabel.PrepareDocument(document, new DefaultRenderDevice
+            {
+                ViewPortWidth = Math.Max(1, (int)Math.Ceiling(width)),
+                ViewPortHeight = device.ViewPortHeight,
+                FontSize = 16,
+            }), width);
+        }
+        finally
+        {
+            harness.IsTextSelectionEnabled = true;
+        }
     }
 
     // Older output, kept from a version before the boxes, has tables without them.
@@ -542,7 +577,7 @@ public partial class OutputHtmlView : UserControl
         var harness = _document!.Context.GetDomHarness();
         harness.BeginTextSelection(point.X, point.Y, e.ClickCount, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
         e.Handled = true;
-        OutputHtml.RefreshDocument();
+        OutputHtml.RefreshSelection();
     }
 
     private void ExtendSelectionAtPageEdge(object? sender, PointerEventArgs e)
@@ -555,7 +590,7 @@ public partial class OutputHtmlView : UserControl
         point = edge ?? point;
         harness.ExtendTextSelection(point.X, point.Y);
         e.Handled = true;
-        OutputHtml.RefreshDocument();
+        OutputHtml.RefreshSelection();
     }
 
     private void EndSelectionAtPageEdge(object? sender, PointerReleasedEventArgs e)

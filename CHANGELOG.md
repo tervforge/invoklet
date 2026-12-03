@@ -33,6 +33,7 @@ by large Results and keeps the run indicator responsive during build preparation
 - Keep the run indicator responsive while generating connection code or disassembling a large build.
 - Keep Results more responsive while displaying large tables or many lines of script output.
 - Reduce memory used by large Results, including output in tabs that have not been opened.
+- Keep the editor responsive while Results prepares newly appended tables.
 - Declare the Fontconfig dependency in the Debian package so Results can render on a minimal install.
 
 ### Changed
