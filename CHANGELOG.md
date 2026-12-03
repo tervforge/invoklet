@@ -3,6 +3,14 @@
 Notable changes in each Invoklet release. Downloads are on the
 [releases page](https://github.com/tervforge/invoklet/releases).
 
+## [Unreleased]
+
+### Fixed
+
+- Show long Results faster: new `Dump()` results are parsed and laid out on their own and added to
+  the page shown, instead of parsing the whole page and laying it out twice on every update. The
+  app also collects garbage on all cores.
+
 ## [0.14.0] — 2026-12-02
 
 Manage plugin updates and rollbacks in Preferences. This release also reduces the memory used

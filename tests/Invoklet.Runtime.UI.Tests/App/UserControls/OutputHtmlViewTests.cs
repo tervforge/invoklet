@@ -472,6 +472,53 @@ public class OutputHtmlViewTests
         }
     }
 
+    // A script writing many results grows the page: the new results are appended to the page shown
+    // and laid out without the ones before them, instead of laying out the whole page again.
+    [AvaloniaFact]
+    public async Task AppendedOutput_Should_GrowThePageShown()
+    {
+        var (window, view) = await ShowFocusedAsync("""<div class="out">first</div>""");
+        try
+        {
+            var document = view.RenderedDocument;
+            var scroll = view.FindControl<ScrollViewer>("OutputScroll")!;
+            var height = scroll.Extent.Height;
+            var model = (OutputHtmlViewModel)view.DataContext!;
+
+            model.Append(string.Concat(Enumerable.Range(0, 100).Select(i => $"""<div class="out">line {i}</div>""")));
+            await FlushPendingApply(view);
+            window.UpdateLayout();
+
+            Assert.Same(document, view.RenderedDocument);
+            Assert.Contains("line 99", view.RenderedHtml);
+            Assert.True(scroll.Extent.Height > height + 500);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    // Output appended after markup left open goes inside it, as it would in the whole page parsed at once.
+    [AvaloniaTheory]
+    [InlineData("""<div class="out">closed</div>""", "<body><div class=\"out\">closed</div><p>next</p></body>")]
+    [InlineData("""<div class="out">open""", "<body><div class=\"out\">open<p>next</p></div></body>")]
+    public async Task AppendedOutput_Should_ParseAsPartOfTheWholePage(string first, string expected)
+    {
+        var (window, view) = await ShowFocusedAsync(first);
+        try
+        {
+            ((OutputHtmlViewModel)view.DataContext!).Append("<p>next</p>");
+            await FlushPendingApply(view);
+
+            Assert.Contains(expected, view.RenderedHtml);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     [AvaloniaFact]
     public async Task ResultsDocument_Should_UseInlineContentWithoutAResourceLoader()
     {
