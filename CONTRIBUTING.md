@@ -35,8 +35,6 @@ library) are plugins in the [invoklet-plugins](https://github.com/tervforge/invo
 their unit and integration tests. Build and release CI for Invoklet run independently of those packages.
 Install connector packages through Preferences → Plugins to try them in the application.
 
-Release builds restore the same packages from GitHub Packages instead.
-
 The plugins compile against the contract packages `Invoklet.Plugins`, `Invoklet.Contracts` and
 `Invoklet.Format.MdRun`, packed from this repository (`build/ContractPackage.props` holds their version):
 

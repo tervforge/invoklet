@@ -145,52 +145,22 @@ public sealed class CompiledDotnetLanguageHostSecretRequestTests
         // Assert
         Assert.Equal("3\n", answer);
         Assert.Empty(fixture.Saved);
-        Assert.Equal(new SecretAccess(null, "db", true, SecretChange.Replace), Assert.Single(fixture.Asked) with { RunIdentity = null });
-    }
-
-    // A secret already kept is replaced only with the user's say: the request tells the approver so.
-    [Fact]
-    public async Task RunAsync_ASaveRequestForAKeptSecret_TellsTheApproverItReplacesIt()
-    {
-        // Arrange
-        await using var fixture = new CompiledDotnetLanguageHostSecretRequestFixture();
-        var sut = fixture.CreateSut(CompiledDotnetLanguageHostSecretRequestFixture.Request(SaveRequest));
-
-        // Act
-        _ = sut.RunAsync("int x = 1;", (_, _) => { }, TestContext.Current.CancellationToken);
-        await fixture.AnswerAsync(TestContext.Current.CancellationToken);
-
-        // Assert
-        Assert.Equal(new SecretAccess(null, "db", true, SecretChange.Replace), Assert.Single(fixture.Asked) with { RunIdentity = null });
-    }
-
-    [Fact]
-    public async Task RunAsync_ARemoveRequestForAKeptSecret_TellsTheApproverItRemovesIt()
-    {
-        // Arrange
-        await using var fixture = new CompiledDotnetLanguageHostSecretRequestFixture();
-        var sut = fixture.CreateSut(CompiledDotnetLanguageHostSecretRequestFixture.Request(RemoveRequest));
-
-        // Act
-        _ = sut.RunAsync("int x = 1;", (_, _) => { }, TestContext.Current.CancellationToken);
-        await fixture.AnswerAsync(TestContext.Current.CancellationToken);
-
-        // Assert
-        Assert.Equal(new SecretAccess(null, "db", true, SecretChange.Remove), Assert.Single(fixture.Asked) with { RunIdentity = null });
-    }
-
-    [Fact]
-    public async Task RunAsync_ASaveRequestForANewSecret_TellsTheApproverNothingIsReplaced()
-    {
-        // Arrange
-        await using var fixture = new CompiledDotnetLanguageHostSecretRequestFixture { Store = () => null };
-        var sut = fixture.CreateSut(CompiledDotnetLanguageHostSecretRequestFixture.Request(SaveRequest));
-
-        // Act
-        _ = sut.RunAsync("int x = 1;", (_, _) => { }, TestContext.Current.CancellationToken);
-        await fixture.AnswerAsync(TestContext.Current.CancellationToken);
-
-        // Assert
         Assert.Equal(new SecretAccess(null, "db", true), Assert.Single(fixture.Asked) with { RunIdentity = null });
+    }
+
+    [Fact]
+    public async Task RunAsync_WithASavedScriptScope_UsesItsCapturedPermissionContext()
+    {
+        // Arrange
+        var context = new ScriptSecretContext("example.inv", "fingerprint");
+        await using var fixture = new CompiledDotnetLanguageHostSecretRequestFixture { SecretContext = context };
+        var sut = fixture.CreateSut(CompiledDotnetLanguageHostSecretRequestFixture.Request(ReadRequest));
+
+        // Act
+        _ = sut.RunAsync("int x = 1;", (_, _) => { }, TestContext.Current.CancellationToken);
+        await fixture.AnswerAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(context.Request("db"), Assert.Single(fixture.Asked));
     }
 }

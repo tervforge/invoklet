@@ -46,6 +46,11 @@ public sealed class PluginSession
 
     public bool IsLoaded(string id) => Find(id) is not null;
 
+    internal bool LoadedWithApproval(PluginInventoryEntry approval) =>
+        Find(approval.Id) is { Trust: PluginTrust.Trusted } loaded && loaded.Manifest.Version == approval.Version
+        && _startupInventory.Find(approval.Id) is { Approved: true } started
+        && started.Version == approval.Version && started.ContentHash == approval.ContentHash;
+
     /// <summary>Plugin ids whose desired inventory entry changed since this session started.</summary>
     public IReadOnlyList<string> GetPendingRestart(PluginInventory currentInventory)
     {

@@ -182,6 +182,8 @@ public sealed class ConnectionFieldViewModel : ReactiveObject
     }
     public bool IsEndpoint => Param.Type is ConnectionParamType.Endpoint;
     public bool CanBrowse => Param.Type is ConnectionParamType.File;
+    internal IConnectionDriver? FileCreator { get; init; }
+    public bool CanCreateFile => CanBrowse && FileCreator?.CreatableFileParameterKey == Param.Key;
     public bool CanInsertSecret => Param.Type is ConnectionParamType.Text or ConnectionParamType.ConnectionString or ConnectionParamType.File && SecretNames.Count > 0;
     public bool IsBoolean => Param.Type is ConnectionParamType.Boolean;
     public bool IsMap => Param.Type is ConnectionParamType.Map;
@@ -451,7 +453,10 @@ public sealed class ConnectionItemViewModel : ReactiveObject
             .ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
         foreach (var param in schema.Where(p => !p.Advanced).Concat(schema.Where(p => p.Advanced)))
         {
-            var field = new ConnectionFieldViewModel(param, connection.Params.GetValueOrDefault(param.Key), secretNames);
+            var field = new ConnectionFieldViewModel(param, connection.Params.GetValueOrDefault(param.Key), secretNames)
+            {
+                FileCreator = driver,
+            };
             field.Edited += OnChanged;
             Fields.Add(field);
         }

@@ -288,9 +288,14 @@ public sealed class ConnectionSchemaCache(string folder, ConnectionDriverRegistr
     /// being read for another caller isn't read a second time: this call waits for that read.
     /// Cancelling stops the wait, not the read, which still records its schema or error.
     /// </summary>
-    public async Task<bool> EnsureAsync(IEnumerable<MdRunConnection> connections, string? scriptDirectory,
+    public Task<bool> EnsureAsync(IEnumerable<MdRunConnection> connections, string? scriptDirectory,
         ConnectionDriverRegistry drivers, Func<string, string?> secret, ConnectionTools tools, ConnectionSchemaRefresh refresh,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        EnsureAsync(connections, scriptDirectory, drivers, secret, tools, refresh, cancellationToken, null);
+
+    internal async Task<bool> EnsureAsync(IEnumerable<MdRunConnection> connections, string? scriptDirectory,
+        ConnectionDriverRegistry drivers, Func<string, string?> secret, ConnectionTools tools, ConnectionSchemaRefresh refresh,
+        CancellationToken cancellationToken, Func<string, CancellationToken, Task<bool>>? canReadSecret)
     {
         var changed = false;
         tools = tools with { ScriptDirectory = scriptDirectory };
@@ -299,11 +304,13 @@ public sealed class ConnectionSchemaCache(string folder, ConnectionDriverRegistr
             if (drivers.Find(connection.Driver) is not IConnectionSchemaDriver driver || driver.Validate(connection).Count > 0) continue;
             if (refresh != ConnectionSchemaRefresh.All && Get(connection, scriptDirectory) is not null) continue;
             if (refresh == ConnectionSchemaRefresh.Missing && ErrorFor(connection, scriptDirectory) is not null) continue;
-            // What the editor reads on its own, as a script is opened, must not send a secret or a variable to the server the file names: that
-            // waits for a run or a Refresh, which the user asked for.
             if (refresh == ConnectionSchemaRefresh.Missing && UsesPlaceholders(connection)) continue;
+            cancellationToken.ThrowIfCancellationRequested();
             var key = KeyOf(connection, scriptDirectory);
-            var resolved = ConnectionPlaceholderResolver.Resolve(connection.Params, secret, Environment.GetEnvironmentVariable);
+            var resolved = canReadSecret is null
+                ? ConnectionPlaceholderResolver.Resolve(connection.Params, secret, Environment.GetEnvironmentVariable)
+                : await ConnectionPlaceholderResolver.ResolveForScriptAsync(connection.Params,
+                    secret, Environment.GetEnvironmentVariable, canReadSecret, cancellationToken).ConfigureAwait(false);
             if (resolved.Errors.Count > 0)
             {
                 bool superseded;
@@ -399,15 +406,39 @@ public sealed class ConnectionSchemaCache(string folder, ConnectionDriverRegistr
 /// Everything Invoklet needs to read connection schemas: the drivers, the cache, the tools and where
 /// secrets come from (the Secret Store in the app, the same file through the runtime in the CLI).
 /// </summary>
-public sealed class ConnectionSchemas(ConnectionDriverRegistry drivers, string cacheFolder, ConnectionTools tools,
-    Func<string, string?> secret)
+public sealed class ConnectionSchemas
 {
-    public ConnectionDriverRegistry Drivers { get; } = drivers;
+    private readonly Func<string, string?> _secret;
+    private readonly ConnectionTools _tools;
+    private readonly Func<SecretAccess, CancellationToken, Task<bool>>? _authorize;
 
-    public ConnectionSchemaCache Cache { get; } = new(cacheFolder, drivers);
+    public ConnectionSchemas(ConnectionDriverRegistry drivers, string cacheFolder, ConnectionTools tools, Func<string, string?> secret)
+        : this(drivers, cacheFolder, tools, secret, null)
+    {
+    }
+
+    public ConnectionSchemas(ConnectionDriverRegistry drivers, string cacheFolder, ConnectionTools tools, Func<string, string?> secret,
+        Func<SecretAccess, CancellationToken, Task<bool>>? authorize)
+    {
+        Drivers = drivers;
+        Cache = new ConnectionSchemaCache(cacheFolder, drivers);
+        _tools = tools;
+        _secret = secret;
+        _authorize = authorize;
+    }
+
+    public ConnectionDriverRegistry Drivers { get; }
+
+    public ConnectionSchemaCache Cache { get; }
 
     /// <param name="scriptDirectory">The script's folder, for relative file paths; null outside a saved script.</param>
     public Task<bool> EnsureAsync(IEnumerable<MdRunConnection> connections, string? scriptDirectory, ConnectionSchemaRefresh refresh,
         CancellationToken cancellationToken) =>
-        Cache.EnsureAsync(connections, scriptDirectory, Drivers, secret, tools, refresh, cancellationToken);
+        Cache.EnsureAsync(connections, scriptDirectory, Drivers, _secret, _tools, refresh, cancellationToken);
+
+    /// <summary>Prepares a script's connections, asking for permission before loading credentials from the Secret Store.</summary>
+    public Task<bool> EnsureForScriptAsync(IEnumerable<MdRunConnection> connections, string? scriptDirectory, ConnectionSchemaRefresh refresh,
+        ScriptSecretContext context, CancellationToken cancellationToken) =>
+        Cache.EnsureAsync(connections, scriptDirectory, Drivers, _secret, _tools, refresh, cancellationToken,
+            (name, token) => _authorize?.Invoke(context.Request(name), token) ?? Task.FromResult(false));
 }

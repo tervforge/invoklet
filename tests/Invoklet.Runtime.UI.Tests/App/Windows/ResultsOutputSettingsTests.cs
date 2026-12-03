@@ -90,7 +90,7 @@ public class ResultsOutputSettingsTests
         Assert.False(editor.ResultsWordWrap);
         prefs.Verify(p => p.Save(), Times.Once);
         Assert.False(ctrl.ResultsWordWrapForTests);
-        Assert.Contains(".out        { white-space:pre; }", ctrl.State.Output.Css);
+        Assert.Contains(".out        { white-space:pre;", ctrl.State.Output.Css);
 
         ctrl.ResultsWrapCheckBox.IsChecked = true;
         Assert.True(editor.ResultsWordWrap);

@@ -119,6 +119,25 @@ public sealed class PluginFeedResolverTests
     }
 
     [Fact]
+    public async Task ChooseAsync_AnIneligibleVersionOrDifferentPlugin_IsNeverChosenForTheUpdate()
+    {
+        // Arrange
+        const string packageId = "tervforge." + PluginFeedResolverFixture.Id;
+        _fixture.OfferForUpdate(packageId);
+        var sut = _fixture.CreateSut();
+        var skipped = new List<string>();
+
+        // Act
+        var choice = await sut.ChooseAsync(packageId, skipped, TestContext.Current.CancellationToken,
+            acceptVersion: version => version != "1.0.0", expectedPluginId: PluginFeedResolverFixture.Id);
+
+        // Assert
+        Assert.Null(choice);
+        Assert.Equal(["2.0.0: the manifest names a different plugin."], skipped);
+        _fixture.Feed.Verify(feed => feed.DownloadAsync(packageId, "1.0.0", It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task ChooseAsync_APrefixedPackageOfABundledPlugin_IsRefused()
     {
         // Arrange
@@ -141,6 +160,9 @@ public sealed class PluginFeedResolverTests
     [InlineData("tervforgeexample.theme.ocean", "example.theme.ocean", false)]
     [InlineData("example.theme.ocean.extra", "example.theme.ocean", false)]
     [InlineData("ocean", "example.theme.ocean", false)]
+    [InlineData("invoklet.connector.postgres", "postgres", false)]
+    [InlineData("tervforge.example.theme.ocean", "theme.ocean", false)]
+    [InlineData(".example.theme.ocean", "example.theme.ocean", false)]
     public void Names_PackageAndPluginIds_MatchOnlyTheIdOrAPrefixedId(string packageId, string pluginId, bool expected)
     {
         // Act

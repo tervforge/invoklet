@@ -1,17 +1,28 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:htmlRenderer="clr-namespace:Invoklet.Avalonia.HtmlRenderer;assembly=Invoklet.Avalonia.HtmlRenderer"
+             xmlns:htmlRenderer="clr-namespace:TervForge.HtmlRenderer.Avalonia;assembly=TervForge.HtmlRenderer.Avalonia"
              x:Class="Invoklet.UserControls.OutputHtmlView">
 
-    <Panel>
-        <htmlRenderer:HtmlPanel x:Name="OutputHtml"
-                                Background="{DynamicResource Invoklet.Output.BackgroundBrush}">
-            <ToolTip.Tip>
-                <ToolTip BorderBrush="Transparent" Padding="0" ShowDelay="5000">
-                    <htmlRenderer:HtmlLabel x:Name="HtmlTooltipLabel"/>
-                </ToolTip>
-            </ToolTip.Tip>
-        </htmlRenderer:HtmlPanel>
+    <Panel ClipToBounds="True" Background="{DynamicResource Invoklet.Output.BackgroundBrush}">
+        <ScrollViewer x:Name="OutputScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer.ContextMenu>
+                <ContextMenu>
+                    <MenuItem x:Name="CopyResultsItem" Header="Copy" Click="CopyResults"/>
+                    <MenuItem Header="Select all" Click="SelectAllResults"/>
+                    <Separator/>
+                    <MenuItem Header="Save results as HTML..." Click="SaveResults"/>
+                </ContextMenu>
+            </ScrollViewer.ContextMenu>
+            <htmlRenderer:HtmlLabel x:Name="OutputHtml"
+                                    HorizontalAlignment="Left" VerticalAlignment="Top"
+                                    Background="Transparent">
+                <htmlRenderer:HtmlLabel.Styles>
+                    <Style Selector="htmlRenderer|AvaloniaHtmlRenderer">
+                        <Setter Property="VerticalAlignment" Value="Top"/>
+                    </Style>
+                </htmlRenderer:HtmlLabel.Styles>
+            </htmlRenderer:HtmlLabel>
+        </ScrollViewer>
         <!-- Where the keyboard is among a table's arrow and "…": over the page, which would otherwise have to be laid out again at each key. -->
         <Border x:Name="KeyboardFocusRing"
                 IsVisible="False" IsHitTestVisible="False"

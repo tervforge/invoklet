@@ -53,11 +53,15 @@ internal static partial class ResultsBoxes
     /// always does. A dump that loses its label loses the accent bar beside it too. An outermost box with no title has no strip: it is open, with its "…" in the header of its table.</summary>
     public static string Show(string html, IReadOnlySet<string> toggled, bool generatedLabels)
     {
-        var page = new StringBuilder(html.Length + 256);
-        Append(page, html, 0, html.Length, toggled, nested: false);
-        if (generatedLabels) return page.ToString();
+        if (AnyIn(html))
+        {
+            var page = new StringBuilder(html.Length + 256);
+            Append(page, html, 0, html.Length, toggled, nested: false);
+            html = page.ToString();
+        }
+        if (generatedLabels) return html;
         // The accent bar beside a dump goes with its generated heading; a dump with a heading of its own, or with none, keeps it.
-        return GeneratedLabel().Replace(GeneratedDump().Replace(page.ToString(), PlainDumpBlock), "");
+        return GeneratedLabel().Replace(GeneratedDump().Replace(html, PlainDumpBlock), "");
     }
 
     private static void Append(StringBuilder page, string html, int start, int end, IReadOnlySet<string> toggled, bool nested)

@@ -197,16 +197,13 @@ public sealed class FileSystemService : IFileSystemService
     // language's template for the kind), so the file is a well-formed .inv document at once.
     public string CreateNewFile(string parentDir, MdRunLanguage language, MdRunKind kind, string code)
     {
-        int i = 1;
-        string path;
-        do
+        var bytes = System.Text.Encoding.UTF8.GetBytes(MdRunWriter.NewFile(code, language: language, kind: kind));
+        for (var i = 1; ; i++)
         {
-            path = Path.Combine(parentDir, $"Query {i++}{FileExtension}");
-        } while (File.Exists(path) || Directory.Exists(path));
-
-        File.WriteAllText(path, MdRunWriter.NewFile(
-            code, language: language, kind: kind));
-        return path;
+            var path = Path.Combine(parentDir, $"Query {i}{FileExtension}");
+            if (File.Exists(path) || Directory.Exists(path)) continue;
+            if (AtomicFile.TryCreate(path, bytes)) return path;
+        }
     }
 
     // Same "probe for a free name" pattern as CreateNewFile, but for a directory —

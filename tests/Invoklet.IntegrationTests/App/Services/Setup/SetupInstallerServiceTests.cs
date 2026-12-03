@@ -138,6 +138,26 @@ public sealed class SetupInstallerServiceTests
         // Assert
         await Assert.ThrowsAsync<InvalidOperationException>(install);
         Assert.Equal("working", await File.ReadAllTextAsync(installed, TestContext.Current.CancellationToken));
-        Assert.False(Directory.Exists(fixture.NetcoredbgFolder + ".new"));
+        var folder = Path.GetDirectoryName(fixture.NetcoredbgFolder)!;
+        Assert.Empty(Directory.EnumerateDirectories(folder, "*.new"));
+    }
+
+    [Fact]
+    public async Task InstallNetcoredbgAsync_WithAnExistingInstall_KeepsItsPathUsable()
+    {
+        // Arrange
+        using var fixture = new SetupInstallerServiceFixture();
+        var installed = fixture.InstallWorkingDebugger();
+        fixture.NetworkAnswers(SetupInstallerServiceFixture.WriteNetcoredbgArchive);
+        var sut = fixture.CreateSut();
+        var token = TestContext.Current.CancellationToken;
+
+        // Act
+        var selected = await sut.InstallNetcoredbgAsync(fixture.DebuggerPlan(null), new Progress<SetupProgress>(), token);
+
+        // Assert
+        Assert.NotEqual(installed, selected);
+        Assert.Equal("working", await File.ReadAllTextAsync(installed, token));
+        Assert.Equal("fake netcoredbg binary", await File.ReadAllTextAsync(selected, token));
     }
 }

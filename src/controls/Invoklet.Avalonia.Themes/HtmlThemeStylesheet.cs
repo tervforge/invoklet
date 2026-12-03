@@ -40,13 +40,14 @@ public static class HtmlThemeStylesheet
         var highlightBg = GetColor("Invoklet.Dump.HighlightBrush", variant, isDark ? "#E6C84A" : "#FFE066");
         var highlightFg = GetColor("Invoklet.Dump.HighlightForegroundBrush", variant, "#000000");
 
-        // The HTML renderer has no overflow-wrap, so break-all is what lets a single long token fit.
-        var preWrap = wrapLongLines ? " white-space:pre-wrap; word-break:break-all;" : "";
-        var lines = wrapLongLines ? "white-space:pre-wrap; word-break:break-all;" : "white-space:pre;";
+        const string naturalWidth = "width:max-content; min-width:100%; box-sizing:border-box;";
+        const string wrap = "white-space:pre-wrap; word-break:break-all;";
+        var preLayout = wrapLongLines ? wrap : naturalWidth;
+        var lines = wrapLongLines ? wrap : $"white-space:pre; {naturalWidth}";
 
         return $$"""
             body        { background-color:{{bg}}; color:{{fg}}; font-family:Menlo,Cascadia Mono,Consolas,DejaVu Sans Mono,Liberation Mono,Noto Sans Mono,monospace; font-size:13px; margin:8px; }
-            pre         { background-color:{{panel}}; color:{{fg}}; padding:4px 8px; margin:4px 0;{{preWrap}} }
+            pre         { background-color:{{panel}}; color:{{fg}}; padding:4px 8px; margin:4px 0; {{preLayout}} }
             .out        { {{lines}} }
             .secondary  { color:{{fgSec}}; }
             .diagnostic { color:{{fgSec}}; {{lines}} }

@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
 using Avalonia.Threading;
 using Invoklet.Contracts;
 using Invoklet.Services.Preferences;
@@ -14,14 +13,11 @@ namespace Invoklet.Services.Secrets;
 /// for a script without a readable file. A refusal is never remembered.
 /// </summary>
 /// <param name="confirmChange">Whether an allowed script may replace (or, <c>true</c>, remove) a secret already kept: script name, secret,
-/// removes. Without it, an allowed script changes secrets unasked.</param>
-/// <param name="fingerprint">The SHA-256 (hex) of a file, or null when it can't be read; by default read from the disk.</param>
+/// removes. Without it, read-only permission cannot be upgraded to replace an existing secret.</param>
 /// <param name="dispatcher">The UI thread's dispatcher; by default Avalonia's.</param>
 public sealed class SecretAccessGate(IPreferencesService preferences, Func<string, string, bool, CancellationToken, Task<SecretAccessChoice>> ask,
-    Func<string, string?>? fingerprint = null, Func<string, string, bool, CancellationToken, Task<bool>>? confirmChange = null,
-    IDispatcher? dispatcher = null)
+    Func<string, string, bool, CancellationToken, Task<bool>>? confirmChange = null, IDispatcher? dispatcher = null)
 {
-    private readonly Func<string, string?> _fingerprint = fingerprint ?? FileFingerprint;
 
     // Paths are compared as the file system does: letter case aside on Windows and macOS.
     private static readonly StringComparer PathComparer = OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
@@ -44,14 +40,24 @@ public sealed class SecretAccessGate(IPreferencesService preferences, Func<strin
     /// <see cref="MayAccessAsync"/> on the UI thread, from the thread a script's request arrives on: the question is a dialog, and saving
     /// the settings tells the windows, which update themselves on the thread that owns them.
     /// </summary>
-    public Task<bool> MayAccessOnUiThreadAsync(SecretAccess access, CancellationToken cancellationToken)
+    public Task<bool> MayAccessOnUiThreadAsync(SecretAccess access, CancellationToken cancellationToken) =>
+        OnUiThreadAsync(() => MayAccessAsync(access, cancellationToken));
+
+    internal Task SecretCreatedOnUiThreadAsync(SecretAccess access) =>
+        OnUiThreadAsync(() =>
+        {
+            SecretCreated(access);
+            return Task.FromResult(true);
+        });
+
+    private Task<bool> OnUiThreadAsync(Func<Task<bool>> action)
     {
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         _dispatcher.Post(async () =>
         {
             try
             {
-                answer.TrySetResult(await MayAccessAsync(access, cancellationToken));
+                answer.TrySetResult(await action());
             }
             catch (OperationCanceledException ex)
             {
@@ -67,31 +73,23 @@ public sealed class SecretAccessGate(IPreferencesService preferences, Func<strin
 
     public async Task<bool> MayAccessAsync(SecretAccess access, CancellationToken cancellationToken)
     {
-        var script = access.ScriptPath is { Length: > 0 } path ? Path.GetFullPath(path) : Unsaved;
-        var changes = access.IsSave && access.Change != SecretChange.None && confirmChange is not null;
-        var contents = script == Unsaved ? null : _fingerprint(script);
-        var session = FindSessionGrant(script, contents, access.RunIdentity);
-        var persisted = PersistedPermissionKey(script, contents);
-        if (!changes && (session is not null || persisted is not null)
-            && (!access.IsSave || CanWrite(session, persisted))) return true;
+        var script = FullPath(access);
+        var changes = access.IsSave && access.Change != SecretChange.None;
+        var contents = script == Unsaved ? null : access.ScriptFingerprint;
         await _asking.WaitAsync(cancellationToken);
         try
         {
-            contents = script == Unsaved ? null : _fingerprint(script);
-            session = FindSessionGrant(script, contents, access.RunIdentity);
-            persisted = PersistedPermissionKey(script, contents);
+            cancellationToken.ThrowIfCancellationRequested();
+            var session = FindSessionGrant(script, contents, access.RunIdentity);
+            var persisted = PersistedPermissionKey(script, contents);
             var name = script == Unsaved ? "an unsaved script" : Path.GetFileName(script);
             // An allowed script replacing or removing a kept secret is asked about that one change. A script asked about just now was told
             // it wants to change the secret, and isn't asked twice.
             if (session is not null || persisted is not null)
             {
-                if (!changes)
-                {
-                    if (access.IsSave) GrantWrite(script, contents, access.RunIdentity, persisted);
-                    return true;
-                }
-                if (CanWrite(session, persisted)) return true;
-                var changeAllowed = await confirmChange!(name, access.Name, access.Change == SecretChange.Remove, cancellationToken)
+                if (!changes || CanWrite(session, persisted)) return true;
+                if (confirmChange is null) return false;
+                var changeAllowed = await confirmChange(name, access.Name, access.Change == SecretChange.Remove, cancellationToken)
                     && !cancellationToken.IsCancellationRequested;
                 if (changeAllowed) GrantWrite(script, contents, access.RunIdentity, persisted);
                 return changeAllowed;
@@ -105,12 +103,12 @@ public sealed class SecretAccessGate(IPreferencesService preferences, Func<strin
                 if (!settings.AllowedScripts.Contains(script, PathComparer)) settings.AllowedScripts.Add(script);
                 var key = Stored(settings, script) ?? script;
                 settings.AllowedScriptHashes[key] = contents;
-                SetWritable(settings, key, access.IsSave);
+                SetWritable(settings, key, changes);
                 preferences.Save();
             }
             else
             {
-                RememberSessionGrant(script, contents, access.RunIdentity, access.IsSave);
+                RememberSessionGrant(script, contents, access.RunIdentity, changes);
             }
             return true;
         }
@@ -133,6 +131,18 @@ public sealed class SecretAccessGate(IPreferencesService preferences, Func<strin
         preferences.Secrets.AllowedScriptHashes[key] = savedFingerprint;
         preferences.Save();
     }
+
+    internal void SecretCreated(SecretAccess access)
+    {
+        var script = FullPath(access);
+        var contents = script == Unsaved ? null : access.ScriptFingerprint;
+        var persisted = PersistedPermissionKey(script, contents);
+        if (persisted is not null || FindSessionGrant(script, contents, access.RunIdentity) is not null)
+            GrantWrite(script, contents, access.RunIdentity, persisted);
+    }
+
+    private static string FullPath(SecretAccess access) =>
+        access.ScriptPath is { Length: > 0 } path ? Path.GetFullPath(path) : Unsaved;
 
     private SessionGrant? FindSessionGrant(string script, string? contents, object? run)
     {
@@ -192,9 +202,4 @@ public sealed class SecretAccessGate(IPreferencesService preferences, Func<strin
     private static string? Stored(SecretsSettings settings, string path) =>
         settings.AllowedScriptHashes.Keys.FirstOrDefault(k => PathComparer.Equals(k, path)) ?? (settings.AllowedScripts.Contains(path, PathComparer) ? path : null);
 
-    private static string? FileFingerprint(string path)
-    {
-        try { return Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-    }
 }

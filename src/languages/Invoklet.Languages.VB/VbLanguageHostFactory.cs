@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Invoklet.Languages.VB;
 
-public sealed class VbLanguageHostFactory : ILanguageHostFactory
+public sealed class VbLanguageHostFactory : ILanguageHostFactory, IDotnetLanguage
 {
     private readonly ILoggerFactory _loggerFactory;
     private readonly IRuntimeReferenceLocator _runtimeReferences;
@@ -19,6 +19,7 @@ public sealed class VbLanguageHostFactory : ILanguageHostFactory
 
     public string Language => "vb";
     public string DisplayName => "Visual Basic";
+    public string PlatformId => DotnetPlatform.PlatformId;
 
     // See VbLanguageHost.SupportedCapabilities — single source of truth.
     public LanguageHostCapabilities Capabilities => VbLanguageHost.SupportedCapabilities;
@@ -71,6 +72,9 @@ public sealed class VbLanguageHostFactory : ILanguageHostFactory
         var opts = options as CompiledDotnetLanguageHostOptions
             ?? throw new ArgumentException(
                 $"Expected {nameof(CompiledDotnetLanguageHostOptions)}.", nameof(options));
-        return new VbLanguageHost(opts, _loggerFactory);
+        return CreateHost(opts, _loggerFactory);
     }
+
+    public ILanguageHost CreateHost(CompiledDotnetLanguageHostOptions options, ILoggerFactory loggerFactory) =>
+        new VbLanguageHost(options, loggerFactory);
 }

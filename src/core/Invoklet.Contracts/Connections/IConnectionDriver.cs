@@ -111,6 +111,13 @@ public interface IConnectionDriver
     /// unreachable or refusing endpoint: that is a failed result with the reason.
     /// </summary>
     Task<ConnectionTestResult> TestAsync(IReadOnlyDictionary<string, MdRunValue> resolvedParams, CancellationToken cancellationToken);
+
+    /// <summary>The key of the file parameter that can create a new file, or null when unsupported.</summary>
+    string? CreatableFileParameterKey => null;
+
+    /// <summary>Creates a file at the absolute local path, or reports a failure. Never overwrites an existing file.</summary>
+    Task<ConnectionTestResult> CreateFileAsync(string path, CancellationToken cancellationToken) =>
+        Task.FromResult(new ConnectionTestResult(false, "This driver does not create files."));
 }
 
 /// <summary>A driver capability for generating the client class of a C# script.</summary>

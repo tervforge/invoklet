@@ -18,6 +18,7 @@ using Invoklet.Services;
 using Invoklet.Services.BuildCache;
 using Invoklet.Services.Connections;
 using Invoklet.Services.Desktop;
+using Invoklet.Services.Plugins;
 using Invoklet.Services.Preferences;
 using Invoklet.Services.Recovery;
 using Invoklet.Services.Scaling;
@@ -32,6 +33,7 @@ using Invoklet.Windows.Healpers;
 using Invoklet.Windows.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using TervForge.HtmlRenderer.Avalonia;
 using Windows_AboutWindow = Invoklet.Windows.AboutWindow;
 using Windows_ConnectionsWindow = Invoklet.Windows.ConnectionsWindow;
 using Windows_DependenciesWindow = Invoklet.Windows.DependenciesWindow;
@@ -59,6 +61,7 @@ public class App : Application
 
     public override void Initialize()
     {
+        AvaloniaRendererComposition.Configure();
         AvaloniaXamlLoader.Load(this);
 
         // Avalonia.Native creates its application-menu
@@ -332,12 +335,14 @@ public class App : Application
             // A secret a script asked the user for (Util.GetSecret) is kept in the Secret Store.
             var secrets = sp.GetRequiredService<ISecretStore>();
             var paths = sp.GetRequiredService<IPathStore>();
+            var gate = sp.GetRequiredService<SecretAccessGate>();
+            var writer = new ScriptSecretWriter(secrets, gate.MayAccessOnUiThreadAsync, gate.SecretCreatedOnUiThreadAsync);
             // A script asks for the value of a secret and gets only that: the store's key stays here. The keychain, which may ask the user
             // to unlock it, is opened only then, and a store still in plain text is encrypted at that point.
             LanguageHostRegistry registry = new()
             {
-                SecretSaver = secrets.Put,
-                SecretAccessApprover = sp.GetRequiredService<SecretAccessGate>().MayAccessOnUiThreadAsync,
+                ScriptSecretSaver = writer.SaveAsync,
+                SecretAccessApprover = gate.MayAccessOnUiThreadAsync,
                 SecretReader = name =>
                 {
                     (secrets as FileSecretStore)?.EncryptIfPlain();
@@ -364,7 +369,7 @@ public class App : Application
             () => sp.GetService<ApplicationRestart>()?.RequestAsync() ?? Task.CompletedTask,
             pluginArgumentError is null ? null : "Plugin development mode could not be enabled. Check --plugins-dev or INVOKLET_PLUGINS_DEV.",
             Directory.Exists, (id, enabled) => PluginStartup.SetPluginEnabled(id, enabled, sp.GetRequiredService<PluginSession>()),
-            PluginStartup.CreatePluginInstaller, PluginStartup.CreatePluginFeed));
+            PluginManagement.CreatePluginInstaller, PluginManagement.CreatePluginFeed));
         services.AddTransient<PreferencesWindowViewModel>();
         services.AddTransient<DependenciesWindowViewModel>();
         services.AddTransient<Windows_PreferencesWindow>();
@@ -379,8 +384,8 @@ public class App : Application
         // What some drivers read from the endpoint before a build (a gRPC server's services), kept
         // on disk; secrets for reading it come from the Secret Store.
         services.AddSingleton(sp => new ConnectionSchemas(sp.GetRequiredService<ConnectionDriverRegistry>(),
-            ConnectionSchemaCache.DefaultFolder, DotnetConnectionTools.Default,
-            sp.GetRequiredService<ISecretStore>().Find));
+            ConnectionSchemaCache.DefaultFolder, DotnetConnectionTools.Default, sp.GetRequiredService<ISecretStore>().Find,
+            sp.GetRequiredService<SecretAccessGate>().MayAccessOnUiThreadAsync));
         services.AddSingleton<IConnectionStore>(_ => new FileConnectionStore());
         // Navigation rows and attached/collapsed state belong to one main-window session.
         services.AddTransient(sp => new ConnectionNavigationViewModel(

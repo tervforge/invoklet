@@ -12,14 +12,14 @@ public sealed class PluginsPageViewModelTests
     private const string ReinstallHint = "Remove the plugin and install its package again to approve the new contents.";
 
     [Fact]
-    public void Refresh_ChangedContentsOfAPreferencesPackage_ShowsContentChangedWithTheReinstallHint()
+    public async Task Refresh_ChangedContentsOfAPreferencesPackage_ShowsContentChangedWithTheReinstallHint()
     {
         // Arrange
         var fixture = new PluginsPageViewModelFixture();
         var sut = fixture.CreateSut(PluginTrust.Trusted, PluginPackageInstaller.InstalledSource);
 
         // Act
-        sut.Refresh();
+        await sut.RefreshAsync();
 
         // Assert
         var row = Assert.Single(sut.Rows, item => item.Status == "Content changed");
@@ -30,14 +30,14 @@ public sealed class PluginsPageViewModelTests
     [Theory]
     [InlineData(PluginTrust.Trusted, "manual")]
     [InlineData(PluginTrust.Bundled, null)]
-    public void Refresh_ChangedContentsThatCannotBeRemovedHere_ShowsContentChangedWithoutTheReinstallHint(PluginTrust trust, string? source)
+    public async Task Refresh_ChangedContentsThatCannotBeRemovedHere_ShowsContentChangedWithoutTheReinstallHint(PluginTrust trust, string? source)
     {
         // Arrange
         var fixture = new PluginsPageViewModelFixture();
         var sut = fixture.CreateSut(trust, source);
 
         // Act
-        sut.Refresh();
+        await sut.RefreshAsync();
 
         // Assert
         var row = Assert.Single(sut.Rows, item => item.Status == "Content changed");
@@ -51,7 +51,7 @@ public sealed class PluginsPageViewModelTests
         // Arrange
         var fixture = new PluginsPageViewModelFixture();
         var sut = fixture.CreateSut(PluginTrust.Trusted, PluginPackageInstaller.InstalledSource);
-        sut.Refresh();
+        await sut.RefreshAsync();
 
         // Act
         await sut.RemoveAsync(sut.Rows.Single(row => row.CanRemove), () => Task.FromResult(false));
@@ -69,6 +69,7 @@ public sealed class PluginsPageViewModelTests
         fixture.Feed.Setup(feed => feed.ListAsync(It.IsAny<CancellationToken>()))
             .ThrowsAsync(new PluginFeedException(PluginFeedError.Unauthorized));
         var sut = fixture.CreateFeedSut();
+        await sut.RefreshAsync();
 
         // Act
         await sut.BrowseAsync(TestContext.Current.CancellationToken);
@@ -80,15 +81,16 @@ public sealed class PluginsPageViewModelTests
     }
 
     [Fact]
-    public async Task BrowseAsync_ListedPackages_OfferOnlyThoseNeitherBundledNorInstalled()
+    public async Task BrowseAsync_ListedPackages_OfferInstallOrUpdateWhereAvailable()
     {
         // Arrange
         var fixture = new PluginsPageViewModelFixture();
-        fixture.Feed.Setup(feed => feed.ListAsync(It.IsAny<CancellationToken>())).ReturnsAsync([
+        fixture.Offer(
             PluginsPageViewModelFixture.Package("example.theme.bundled"),
             PluginsPageViewModelFixture.Package("example.theme.installed", "1.1.0"),
-            PluginsPageViewModelFixture.Package("example.theme.new")]);
+            PluginsPageViewModelFixture.Package("example.theme.new"));
         var sut = fixture.CreateFeedSut();
+        await sut.RefreshAsync();
 
         // Act
         await sut.BrowseAsync(TestContext.Current.CancellationToken);
@@ -97,9 +99,33 @@ public sealed class PluginsPageViewModelTests
         Assert.Null(sut.FeedStatus);
         Assert.Equal(
             [("example.theme.bundled", "Included with Invoklet", false),
-             ("example.theme.installed", "Installed 1.0.0; 1.1.0 is available. To update, remove it and install again.", false),
+             ("example.theme.installed", "Installed 1.0.0; 1.1.0 is available.", true),
              ("example.theme.new", "", true)],
             sut.FeedPackages.Select(row => (row.Package.Id, row.State, row.CanInstall)));
+        Assert.Equal("Update", sut.FeedPackages[1].ActionLabel);
+        Assert.Equal("Install", sut.FeedPackages[2].ActionLabel);
+        fixture.ReadInventory.Verify(read => read(), Times.Exactly(2));
+    }
+
+    [Theory]
+    [InlineData("0.99.0")]
+    [InlineData("1.0.0-preview.2")]
+    [InlineData("1.0.0+build.2")]
+    public async Task BrowseAsync_NoNewerVersionListed_DoesNotOfferAnUpdate(string version)
+    {
+        // Arrange
+        var fixture = new PluginsPageViewModelFixture();
+        fixture.Offer(PluginsPageViewModelFixture.Package("example.theme.installed", version));
+        var sut = fixture.CreateFeedSut();
+        await sut.RefreshAsync();
+
+        // Act
+        await sut.BrowseAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        var row = Assert.Single(sut.FeedPackages);
+        Assert.False(row.CanInstall);
+        Assert.Null(row.UpdateFrom);
     }
 
     [Fact]
@@ -111,6 +137,7 @@ public sealed class PluginsPageViewModelTests
             PluginsPageViewModelFixture.Package("tervforge.example.theme.bundled"),
             PluginsPageViewModelFixture.Package("tervforge.example.theme.installed")]);
         var sut = fixture.CreateFeedSut();
+        await sut.RefreshAsync();
 
         // Act
         await sut.BrowseAsync(TestContext.Current.CancellationToken);
@@ -131,8 +158,9 @@ public sealed class PluginsPageViewModelTests
         fixture.Feed.Setup(feed => feed.GetVersionsAsync("example.theme.new", It.IsAny<CancellationToken>())).ReturnsAsync(["1.0.0"]);
         fixture.Feed.Setup(feed => feed.DownloadAsync("example.theme.new", "1.0.0", It.IsAny<CancellationToken>())).ReturnsAsync([1, 2, 3]);
         var sut = fixture.CreateFeedSut();
+        await sut.RefreshAsync();
         await sut.BrowseAsync(TestContext.Current.CancellationToken);
-        var confirm = new Mock<Func<PluginManifest, string, Task<bool>>>();
+        var confirm = new Mock<Func<PluginManifest, string, string?, Task<bool>>>();
 
         // Act
         await sut.InstallFromFeedAsync(sut.FeedPackages.Single(), confirm.Object, TestContext.Current.CancellationToken);
@@ -140,7 +168,7 @@ public sealed class PluginsPageViewModelTests
         // Assert
         Assert.Equal("No version of example.theme.new works with this Invoklet. Newest: 1.0.0: the package has no valid plugin/invoklet-plugin.json.",
             sut.FeedStatus);
-        confirm.Verify(ask => ask(It.IsAny<PluginManifest>(), It.IsAny<string>()), Times.Never);
+        confirm.Verify(ask => ask(It.IsAny<PluginManifest>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
         fixture.CreateInstaller.Verify(create => create(), Times.Never);
     }
 }

@@ -30,7 +30,7 @@ public partial class MarkdownViewer : ContentControl
     [GeneratedRegex(@"(`+)[\s\S]*?\1|(\!\[[^\]]*\]\()([^\s\)]+)\s+=(\d+x\d+)(\))")]
     private static partial Regex ImageSizePreprocessorRegex();
 
-    private static readonly Cursor HandCursor = new(StandardCursorType.Hand);
+    private static readonly Lazy<Cursor> HandCursor = new(() => new Cursor(StandardCursorType.Hand));
 
     private Dictionary<string, Control> _anchors = new(StringComparer.OrdinalIgnoreCase);
     private List<(int Level, string Text, string Slug)> _headingEntries = [];
@@ -600,7 +600,7 @@ public partial class MarkdownViewer : ContentControl
         // never changes the tracked element; only setting Cursor on mstb itself refreshes it.
         var origin = mstb.TranslatePoint(new Point(0, 0), _selectionLayer) ?? default;
         var hyperlink = mstb.HitTestHyperlink(posInLayer - origin);
-        mstb.Cursor = hyperlink != null ? HandCursor : Cursor.Default;
+        mstb.Cursor = hyperlink != null ? HandCursor.Value : Cursor.Default;
     }
 
     private void TryFireHyperlinkClick(Point posInLayer)
@@ -661,11 +661,14 @@ public partial class MarkdownViewer : ContentControl
         // No subscriber intercepted the link (e.g. to render a local document in-place) —
         // the platform launcher is the only cross-platform way to open an external URI
         // (desktop shell, mobile intent, or browser new-tab).
-        if (!Uri.TryCreate(e.Url, UriKind.Absolute, out var uri)) return;
+        if (!TryGetWebLink(e.Url, out var uri)) return;
         var launcher = TopLevel.GetTopLevel(this)?.Launcher;
         if (launcher is not null)
             await launcher.LaunchUriAsync(uri);
     }
+
+    internal static bool TryGetWebLink(string url, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri) =>
+        Uri.TryCreate(url, UriKind.Absolute, out uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {

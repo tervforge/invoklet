@@ -51,11 +51,16 @@ public abstract class LanguageHostBase : ILanguageHost
     public abstract Task SendInputAsync(string text, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Keeps a secret the script asked the user for (<c>Util.GetSecret</c> with no such secret yet),
-    /// by name and value, before the answer reaches the script, and what <c>Util.SetSecret</c> saves; a null value
-    /// (<c>Util.SetSecret(name, null)</c>) removes the secret. Null: answers aren't kept.
+    /// Saves secrets in an unattended host that has no secret access approver.
     /// </summary>
     public Action<string, string?>? SecretSaver { get; set; }
+
+    /// <summary>
+    /// Authorizes and saves a script's secret against the same store version. False means access was denied.
+    /// An explicit write has <see cref="SecretAccess.IsSave"/> set and removes the secret for a null value.
+    /// An answer to a missing secret may create it with read permission, without granting write access.
+    /// </summary>
+    public Func<SecretAccess, string?, CancellationToken, Task<bool>>? ScriptSecretSaver { get; set; }
 
     /// <summary>
     /// Reads a secret a running script asks for (<c>Util.GetSecret</c>), by name in any letter case; null when the store has none. It throws
@@ -65,8 +70,8 @@ public abstract class LanguageHostBase : ILanguageHost
     public Func<string, string?>? SecretReader { get; set; }
 
     /// <summary>
-    /// Asked before a running script reads a secret (<c>Util.GetSecret</c>) or saves one (<c>Util.SetSecret</c>): whether the script may.
-    /// Given the script's file (null for one not saved), the secret's name and whether it is a save. A script that may not gets
+    /// Asked before a running script reads a secret (<c>Util.GetSecret</c>). Writes are authorized by <see cref="ScriptSecretSaver"/>.
+    /// A script that may not read gets
     /// <see cref="UnauthorizedAccessException"/>. Null: every script may.
     /// </summary>
     public Func<SecretAccess, CancellationToken, Task<bool>>? SecretAccessApprover { get; set; }

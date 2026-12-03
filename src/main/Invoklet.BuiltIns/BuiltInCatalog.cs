@@ -12,8 +12,9 @@ public static class BuiltInCatalog
 {
     public static void RegisterLanguages(LanguageHostRegistry registry, ILoggerFactory loggerFactory, IRuntimeReferenceLocator runtimeReferences)
     {
-        registry.Register(new CSharpLanguageHostFactory(loggerFactory, runtimeReferences));
-        registry.Register(new VbLanguageHostFactory(loggerFactory, runtimeReferences));
+        registry.Register(new DotnetPlatform(loggerFactory, runtimeReferences));
+        registry.Register((ILanguage)new CSharpLanguageHostFactory(loggerFactory, runtimeReferences));
+        registry.Register((ILanguage)new VbLanguageHostFactory(loggerFactory, runtimeReferences));
     }
 
     public static ConnectionDriverRegistry CreateConnectionDrivers() =>

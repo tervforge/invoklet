@@ -12,6 +12,20 @@ public static class ConnectionPlaceholderResolver
 {
     public sealed record Result(IReadOnlyDictionary<string, MdRunValue> Params, IReadOnlyList<string> Errors);
 
+    /// <summary>Checks permission for every requested secret before reading any credentials.</summary>
+    public static async Task<Result> ResolveForScriptAsync(IReadOnlyDictionary<string, MdRunValue> parameters,
+        Func<string, string?> secret, Func<string, string?> environment,
+        Func<string, CancellationToken, Task<bool>> authorize, CancellationToken cancellationToken)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Resolve(parameters, name => { names.Add(name); return ""; }, _ => "");
+        foreach (var name in names)
+            if (!await authorize(name, cancellationToken).ConfigureAwait(false))
+                throw new UnauthorizedAccessException($"Secret Store access was denied for '{name}'.");
+        cancellationToken.ThrowIfCancellationRequested();
+        return Resolve(parameters, secret, environment);
+    }
+
     /// <param name="secret">The Secret Store value for a name, or null when there is none.</param>
     /// <param name="environment">An environment variable's value, or null when it isn't set.</param>
     public static Result Resolve(IReadOnlyDictionary<string, MdRunValue> parameters,

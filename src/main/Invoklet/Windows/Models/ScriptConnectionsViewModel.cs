@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Reactive;
 using System.Text.Json;
+using Invoklet.Contracts;
 using Invoklet.Contracts.Connections;
 using Invoklet.Format.MdRun;
 using Invoklet.Secrets;
@@ -59,6 +60,7 @@ public sealed class ScriptConnectionsViewModel : ReactiveObject, IDisposable
     private ConnectionSchemaCache? _schemas => _connectionSchemas?.Cache;
     // The script's folder, which a database file's relative path is read from.
     private string? _scriptDirectory;
+    private string? _scriptPath;
     private IReadOnlyList<MdRunConnection> _original = [];
     private List<MdRunConnection> _mine = [];
     private string? _version;
@@ -265,6 +267,7 @@ public sealed class ScriptConnectionsViewModel : ReactiveObject, IDisposable
 
     public void SetScriptPath(string? path)
     {
+        _scriptPath = path;
         _scriptDirectory = path is null ? null : Path.GetDirectoryName(path);
         Refresh();
     }
@@ -502,13 +505,17 @@ public sealed class ScriptConnectionsViewModel : ReactiveObject, IDisposable
         RefreshMessage = $"Reading the description of '{item.Name}'…";
         try
         {
-            await schemas.EnsureAsync([connection], _scriptDirectory, ConnectionSchemaRefresh.All, token);
+            await schemas.EnsureForScriptAsync([connection], _scriptDirectory, ConnectionSchemaRefresh.All, new ScriptSecretContext(_scriptPath), token);
             if (token.IsCancellationRequested || !ReferenceEquals(SelectedItem, item)) return;
             RefreshMessage = schemas.Cache.ErrorFor(connection, _scriptDirectory) is { } error
                 ? $"The description of '{item.Name}' couldn't be read: {error}"
                 : $"'{item.Name}' read again: {schemas.Cache.Get(connection, _scriptDirectory)?.Summary}";
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (UnauthorizedAccessException ex)
+        {
+            if (!token.IsCancellationRequested && ReferenceEquals(SelectedItem, item)) RefreshMessage = ex.Message;
+        }
         finally
         {
             if (ReferenceEquals(_refreshCancellation, refreshCancellation))

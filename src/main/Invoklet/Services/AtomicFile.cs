@@ -16,6 +16,14 @@ internal static class AtomicFile
     {
         var target = Resolve(path);
         RefuseReadOnly(target);
+        WriteAndMove(target, bytes, overwrite: true, whileTempIsOpen);
+    }
+
+    internal static bool TryCreate(string path, byte[] bytes) =>
+        WriteAndMove(Path.GetFullPath(path), bytes, overwrite: false, whileTempIsOpen: null);
+
+    private static bool WriteAndMove(string target, byte[] bytes, bool overwrite, Action<string>? whileTempIsOpen)
+    {
         var temp = TempFor(target);
         try
         {
@@ -26,7 +34,15 @@ internal static class AtomicFile
                 // Without it a crash just after the replacement can leave a file of zero bytes on some file systems.
                 stream.Flush(flushToDisk: true);
             }
-            Replace(temp, target);
+            try
+            {
+                Replace(temp, target, overwrite);
+                return true;
+            }
+            catch (IOException) when (!overwrite && (File.Exists(target) || Directory.Exists(target) || new FileInfo(target).LinkTarget is not null))
+            {
+                return false;
+            }
         }
         finally
         {
@@ -89,12 +105,12 @@ internal static class AtomicFile
     private static string TempFor(string target) =>
         Path.Combine(Path.GetDirectoryName(target)!, $".{Path.GetFileName(target)}.{Guid.NewGuid():N}.tmp");
 
-    private static void Replace(string temp, string target)
+    private static void Replace(string temp, string target, bool overwrite = true)
     {
         // Only now, when the bytes are written, does the file get its permissions: the target's, or what a new file gets here.
         if (!OperatingSystem.IsWindows())
-            File.SetUnixFileMode(temp, File.Exists(target) ? File.GetUnixFileMode(target) : DefaultMode(Path.GetDirectoryName(target)!));
-        File.Move(temp, target, overwrite: true);
+            File.SetUnixFileMode(temp, overwrite && File.Exists(target) ? File.GetUnixFileMode(target) : DefaultMode(Path.GetDirectoryName(target)!));
+        File.Move(temp, target, overwrite);
     }
 
     // The permissions a new file gets in the folder (the user's umask applied), found by making an empty one.

@@ -6,6 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Invoklet.Plugins.Hosting;
 using Invoklet.UserControls;
 using Invoklet.Windows.Models;
 
@@ -23,15 +24,21 @@ public partial class PreferencesWindow : Window
 
     public PreferencesWindow() => InitializeComponent();
 
-    private void RefreshPlugins_Click(object? sender, RoutedEventArgs e)
+    protected override void OnOpened(EventArgs e)
     {
-        if (DataContext is PreferencesWindowViewModel viewModel) viewModel.PluginsPage.Refresh();
+        base.OnOpened(e);
+        if (DataContext is PreferencesWindowViewModel viewModel) _ = viewModel.InitializePluginsAsync();
     }
 
-    private void TogglePlugin_Click(object? sender, RoutedEventArgs e)
+    private async void RefreshPlugins_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is PreferencesWindowViewModel viewModel) await viewModel.PluginsPage.RefreshAsync();
+    }
+
+    private async void TogglePlugin_Click(object? sender, RoutedEventArgs e)
     {
         if (DataContext is PreferencesWindowViewModel viewModel && sender is Button { DataContext: PluginStatusRow row })
-            viewModel.PluginsPage.Toggle(row);
+            await viewModel.PluginsPage.ToggleAsync(row);
     }
 
     private async void InstallPlugin_Click(object? sender, RoutedEventArgs e)
@@ -48,7 +55,7 @@ public partial class PreferencesWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
-            model.PluginsPage.ReportPackageError();
+            await model.PluginsPage.ReportPackageErrorAsync();
             return;
         }
         if (path is null) return;
@@ -64,9 +71,13 @@ public partial class PreferencesWindow : Window
     private async void InstallFeedPlugin_Click(object? sender, RoutedEventArgs e)
     {
         if (DataContext is PreferencesWindowViewModel model && sender is Button { DataContext: PluginFeedRow row })
-            await model.PluginsPage.InstallFromFeedAsync(row,
-                (manifest, path) => PluginPackageConfirmationDialog.ForInstall(manifest, path,
-                    manifest.Id == row.Package.Id ? null : row.Name).ShowDialog<bool>(this));
+        {
+            await model.PluginsPage.InstallFromFeedAsync(row, (manifest, path, updatingFrom) =>
+            {
+                var isRoot = row.UpdateFrom is { } installed ? manifest.Id == installed.Id : PluginFeedResolver.Names(row.Package.Id, manifest.Id);
+                return PluginPackageConfirmationDialog.ForInstall(manifest, path, isRoot ? null : row.Name, updatingFrom).ShowDialog<bool>(this);
+            });
+        }
     }
 
     private async void RemovePlugin_Click(object? sender, RoutedEventArgs e)
@@ -74,6 +85,15 @@ public partial class PreferencesWindow : Window
         if (DataContext is PreferencesWindowViewModel model && sender is Button { DataContext: PluginStatusRow row })
             await model.PluginsPage.RemoveAsync(row, () => new PluginPackageConfirmationDialog("Remove plugin?",
                 $"Remove {row.Name}? The change will take effect after restarting Invoklet.", "Remove").ShowDialog<bool>(this));
+    }
+
+    private async void RestorePreviousPlugin_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not PreferencesWindowViewModel model
+            || sender is not Button { DataContext: PluginStatusRow { RestoreFrom.PreviousApproval: { } previous } row }) return;
+
+        await model.PluginsPage.RestorePreviousAsync(row, () => new PluginPackageConfirmationDialog("Restore previous version?",
+            $"Restore {row.Name} {previous.Version}? This version will be used the next time Invoklet starts.", "Restore").ShowDialog<bool>(this));
     }
 
     private async void RestartForPlugins_Click(object? sender, RoutedEventArgs e)

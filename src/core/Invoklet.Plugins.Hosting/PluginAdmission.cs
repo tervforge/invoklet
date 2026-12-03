@@ -9,6 +9,12 @@ internal sealed class PluginAdmission(PluginLoaderOptions options)
         if (options.DevelopmentDirectory is { } development) yield return new PluginSource(development, PluginTrust.Development);
     }
 
+    internal bool IsRetainedVersion(DiscoveredPlugin plugin) =>
+        plugin.Source.Trust == PluginTrust.Trusted && options.UserDirectory is { } userDirectory
+        && SameDirectory(userDirectory, plugin.Source.Directory)
+        && Path.GetRelativePath(userDirectory, plugin.Directory).Split(Path.DirectorySeparatorChar) is [var id, var version]
+        && options.Inventory.Find(id)?.RetainedVersions?.Contains(version, StringComparer.OrdinalIgnoreCase) == true;
+
     internal PluginDiagnostic? Check(DiscoveredPlugin plugin, out PluginFiles? files, out PluginManifest? manifest)
     {
         files = null;

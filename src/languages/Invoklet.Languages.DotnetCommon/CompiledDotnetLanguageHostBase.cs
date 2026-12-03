@@ -508,11 +508,11 @@ public abstract class CompiledDotnetLanguageHostBase : LanguageHostBase
         if (_currentInputStream is not { } stream) return;
         // The answer to a missing secret is kept before the script gets it, so it is there next time.
         // An empty answer is no secret (the script reports it missing), so nothing is kept.
-        if (Interlocked.Exchange(ref _pendingSecret, null) is { } secret && text.Length > 0 && SecretSaver is { } save)
+        if (Interlocked.Exchange(ref _pendingSecret, null) is { } secret && text.Length > 0)
         {
             try
             {
-                await Task.Run(() => save(secret, text), cancellationToken);
+                await SaveSecretAsync(secret, text, isSave: false, cancellationToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -571,7 +571,7 @@ public abstract class CompiledDotnetLanguageHostBase : LanguageHostBase
                     }
                     if (request is { Secret: { } name } && (request.Value is not null || request.Remove))
                     {
-                        _ = KeepSecretAsync(name, request.Value); // Util.SetSecret: nobody is asked
+                        _ = KeepSecretAsync(name, request.Value); // Util.SetSecret
                         break;
                     }
                     _pendingSecret = request.Secret;
@@ -622,7 +622,7 @@ public abstract class CompiledDotnetLanguageHostBase : LanguageHostBase
         string answer;
         try
         {
-            answer = !await MayAccessAsync(name, isSave: false) ? "3"
+            answer = !await MayReadSecretAsync(name) ? "3"
                 : await Task.Run(() => SecretReader?.Invoke(name)) is { } value
                 ? "1" + Convert.ToBase64String(Encoding.UTF8.GetBytes(value))
                 : "0";
@@ -643,15 +643,16 @@ public abstract class CompiledDotnetLanguageHostBase : LanguageHostBase
         }
     }
 
-    // Whether the user lets this script reach the secret; a failing question is a no.
-    private async Task<bool> MayAccessAsync(string name, bool isSave, SecretChange change = SecretChange.None)
+    private SecretAccess RequestSecretAccess(string name, bool isSave) =>
+        _options.SecretContext?.Request(name, isSave)
+        ?? new SecretAccess(_options.CurrentQueryPath, name, isSave) { RunIdentity = _runCts };
+
+    private async Task<bool> MayReadSecretAsync(string name)
     {
         if (SecretAccessApprover is not { } approve) return true;
         try
         {
-            var run = _runCts;
-            return await approve(new SecretAccess(_options.CurrentQueryPath, name, isSave, change) { RunIdentity = run },
-                run?.Token ?? CancellationToken.None);
+            return await approve(RequestSecretAccess(name, isSave: false), _runCts?.Token ?? CancellationToken.None);
         }
         catch (Exception ex)
         {
@@ -661,42 +662,40 @@ public abstract class CompiledDotnetLanguageHostBase : LanguageHostBase
         }
     }
 
-    // Util.SetSecret: kept (removed, for null) through SecretSaver, then the script is told 1 (done), 0 (not kept) or 3 (not allowed) on its stdin.
+    private async Task<bool?> SaveSecretAsync(string name, string? value, bool isSave, CancellationToken cancellationToken)
+    {
+        if (ScriptSecretSaver is { } saveScriptSecret)
+            return await saveScriptSecret(RequestSecretAccess(name, isSave), value, cancellationToken);
+        if (SecretSaver is not { } save) return null;
+        if (SecretAccessApprover is not null) return false;
+        await Task.Run(() => save(name, value), cancellationToken);
+        return true;
+    }
+
+    // Util.SetSecret: 1 for saved, 0 for unavailable or a store error, 3 for denied.
     private async Task KeepSecretAsync(string name, string? value)
     {
         if (_currentInputStream is not { } stream) return;
-        var kept = false;
-        // A secret already kept is replaced or removed only with the user's say: a script must not wipe what another one needs.
-        var change = await Task.Run(() => Exists(name)) ? value is null ? SecretChange.Remove : SecretChange.Replace : SecretChange.None;
-        var allowed = await MayAccessAsync(name, isSave: true, change);
-        if (allowed && SecretSaver is { } save)
-        {
-            try
-            {
-                await Task.Run(() => save(name, value));
-                kept = true;
-            }
-            catch (Exception ex)
-            {
-                _loggerFactory.CreateLogger<CompiledDotnetLanguageHostBase>().LogWarning(ex, "Could not keep the secret '{Name}' in the Secret Store", name);
-            }
-        }
+        bool? kept = null;
         try
         {
-            await stream.WriteAsync(Encoding.UTF8.GetBytes(!allowed ? "3\n" : kept ? "1\n" : "0\n"));
+            kept = await SaveSecretAsync(name, value, isSave: true, _runCts?.Token ?? CancellationToken.None);
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception ex)
+        {
+            _loggerFactory.CreateLogger<CompiledDotnetLanguageHostBase>().LogWarning(ex, "Could not keep the secret '{Name}' in the Secret Store", name);
+        }
+
+        try
+        {
+            await stream.WriteAsync(Encoding.UTF8.GetBytes(kept is true ? "1\n" : kept is false ? "3\n" : "0\n"));
             await stream.FlushAsync();
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
         {
             // The script ended meanwhile.
         }
-    }
-
-    // Whether the store holds the name; a store that can't be read holds nothing as far as the question goes (the save fails on it anyway).
-    private bool Exists(string name)
-    {
-        try { return SecretReader?.Invoke(name) is not null; }
-        catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
     }
 
     // Util.GetPath: 1 and the path, 0 for none, 2 and why the store can't be read, or 4 and why the name isn't valid (Base64 after the

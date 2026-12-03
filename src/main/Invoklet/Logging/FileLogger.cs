@@ -4,7 +4,7 @@ namespace Invoklet.Logging;
 
 internal sealed class FileLogger(string outDir, string category) : ILogger
 {
-    private static readonly object _lock = new();
+    private static readonly Lock _lock = new();
 
     // Keep the active day-file bounded; one ".1" backup is kept alongside it, so worst case is
     // roughly 2x this per day rather than an unbounded, ever-growing file.

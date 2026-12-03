@@ -388,8 +388,8 @@ public class CodeFixMarginTests
         Assert.Equal(2, items.Count);
         var first = Assert.IsType<MenuItem>(items[0]);
         var second = Assert.IsType<MenuItem>(items[1]);
-        Assert.Equal("CS0001: Fix first", first.Header);
-        Assert.Equal("CS0002: Fix second", second.Header);
+        Assert.Equal("CS0001: Fix first", Assert.IsType<TextBlock>(first.Header).Text);
+        Assert.Equal("CS0002: Fix second", Assert.IsType<TextBlock>(second.Header).Text);
         Assert.Equal(8, first.Items.Count); // one fix + three scopes + two suppress actions, separated
         Assert.Equal(4, second.Items.Count); // one fix + two suppress actions, separated; no fix-all
     }
@@ -415,7 +415,7 @@ public class CodeFixMarginTests
     }
 
     [AvaloniaFact]
-    public void BuildMenuItems_Should_ShowTheCompilerMessage_WithoutSuppressionForAnError()
+    public void BuildMenuItems_Should_ShowASingleErrorFixDirectly_WithTheCompilerMessageInATooltip()
     {
         var (_, _, margin) = CreateEditor("Missing value;\n");
         var fix = new CodeFixEntry(1, "Generate class 'Missing'", CodeFixSeverity.Error, "generate", "CS0246")
@@ -423,10 +423,11 @@ public class CodeFixMarginTests
             DiagnosticMessage = "The type or namespace name 'Missing' could not be found",
         };
 
-        var diagnostic = Assert.IsType<MenuItem>(Assert.Single(margin.BuildMenuItems([fix])));
+        var action = Assert.IsType<MenuItem>(Assert.Single(margin.BuildMenuItems([fix])));
 
-        Assert.Equal($"CS0246: {fix.DiagnosticMessage}", diagnostic.Header);
-        Assert.Equal(fix.Title, Assert.IsType<MenuItem>(Assert.Single(diagnostic.Items)).Header);
+        Assert.Equal(fix.Title, action.Header);
+        Assert.Equal($"CS0246: {fix.DiagnosticMessage}", ToolTip.GetTip(action));
+        Assert.Empty(action.Items);
     }
 
     [AvaloniaFact]
@@ -447,18 +448,39 @@ public class CodeFixMarginTests
     }
 
     [AvaloniaFact]
-    public void BuildMenuItems_Should_PrioritizeImportsOverTypeGenerationForTheSameDiagnostic()
+    public void BuildMenuItems_Should_ShowErrorImportBeforeWarningsAndRefactoring()
     {
-        var (_, _, margin) = CreateEditor("Regex regex;\n");
+        var (_, editor, margin) = CreateEditor("var client = new SshClient();\n");
+        var import = new CodeFixEntry(1, "using Renci.SshNet;", CodeFixSeverity.Error, "import", "CS0246")
+        {
+            DiagnosticMessage = "The type or namespace name 'SshClient' could not be found (are you missing a using directive or an assembly reference?)",
+        };
+        CodeFixEntry? applied = null;
+        editor.FixApplyRequested += fix => applied = fix;
         var items = margin.BuildMenuItems(
         [
-            new CodeFixEntry(1, "Generate class 'Regex'", CodeFixSeverity.Error, "generate", "CS0246"),
-            new CodeFixEntry(1, "using System.Text.RegularExpressions;", CodeFixSeverity.Error, "import", "CS0246"),
+            new CodeFixEntry(1, "Extract method", CodeFixSeverity.Info, "refactor"),
+            new CodeFixEntry(1, "Remove unnecessary cast", CodeFixSeverity.Warning, "warning", "IDE0004"),
+            new CodeFixEntry(1, "Generate class 'SshClient'", CodeFixSeverity.Error, "generate", "CS0246"),
+            import,
         ]);
 
-        var diagnostic = Assert.IsType<MenuItem>(Assert.Single(items));
-        Assert.Equal("using System.Text.RegularExpressions;", Assert.IsType<MenuItem>(diagnostic.Items[0]).Header);
-        Assert.Equal("Generate class 'Regex'", Assert.IsType<MenuItem>(diagnostic.Items[1]).Header);
+        Assert.Collection(items,
+            item =>
+            {
+                var action = Assert.IsType<MenuItem>(item);
+                Assert.Equal(import.Title, action.Header);
+                action.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            },
+            item =>
+            {
+                var moreFixes = Assert.IsType<MenuItem>(item);
+                Assert.Equal("More fixes (CS0246)", moreFixes.Header);
+                Assert.Equal("Generate class 'SshClient'", Assert.IsType<MenuItem>(Assert.Single(moreFixes.Items)).Header);
+            },
+            item => Assert.Equal("IDE0004: Remove unnecessary cast", Assert.IsType<TextBlock>(Assert.IsType<MenuItem>(item).Header).Text),
+            item => Assert.Equal("Extract method", Assert.IsType<MenuItem>(item).Header));
+        Assert.Equal(import, applied);
     }
 
     [AvaloniaFact]

@@ -1,6 +1,7 @@
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 
 namespace Invoklet.Services.Setup;
@@ -146,56 +147,54 @@ public sealed partial class SetupInstallerService(
             progress.Report(new SetupProgress(downloadingMessage, percent)));
         await downloader.DownloadFileAsync(downloadUrl, archivePath, downloadPercent, ct);
 
-        // Unpacked beside the install and moved over it only when it holds a debugger, so a failed update leaves the one that works.
+        // Each validated archive gets its own directory. Settings switch to it only after a successful install.
         var installDir = _netcoredbgInstallDir;
-        var stagingDir = installDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + ".new";
-        if (Directory.Exists(stagingDir))
-            Directory.Delete(stagingDir, recursive: true);
+        var stagingDir = installDir + $".{Guid.NewGuid():N}.new";
         Directory.CreateDirectory(stagingDir);
-
-        // Extraction is local and fast enough that a byte-counted percentage isn't worth tracking
-        // entry-by-entry — the progress bar stays indeterminate for this step.
-        progress.Report(new SetupProgress("Extracting..."));
-        if (assetName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-            ZipFile.ExtractToDirectory(archivePath, stagingDir);
-        else
+        try
         {
-            // TarFile.ExtractToDirectoryAsync(string, ...) does NOT auto-decompress gzip — the
-            // netcoredbg-{linux,osx}-*.tar.gz assets are gzip-compressed, so this needs the
-            // Stream-accepting overload wrapped in a GZipStream, not the plain path overload
-            // (verified the hard way — a first attempt using the path overload directly threw
-            // EndOfStreamException, caught by SetupInstallerServiceTests before this ever shipped).
-            await using var fileStream = File.OpenRead(archivePath);
-            await using var gzipStream = new GZipStream(fileStream, CompressionMode.Decompress);
-            await TarFile.ExtractToDirectoryAsync(gzipStream, stagingDir, overwriteFiles: true, ct);
+            progress.Report(new SetupProgress("Extracting..."));
+            await using var archive = File.OpenRead(archivePath);
+            var digest = Convert.ToHexString(await SHA256.HashDataAsync(archive, ct));
+            archive.Position = 0;
+            if (assetName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                ZipFile.ExtractToDirectory(archive, stagingDir);
+            else
+            {
+                await using var gzipStream = new GZipStream(archive, CompressionMode.Decompress, leaveOpen: true);
+                await TarFile.ExtractToDirectoryAsync(gzipStream, stagingDir, overwriteFiles: false, ct);
+            }
+
+            var exeName = OperatingSystem.IsWindows() ? "netcoredbg.exe" : "netcoredbg";
+            var stagedExe = Directory.EnumerateFiles(stagingDir, exeName, SearchOption.AllDirectories).FirstOrDefault()
+                ?? throw new InvalidOperationException($"netcoredbg archive extracted but no {exeName} was found in it.");
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(stagedExe,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                    | UnixFileMode.GroupRead | UnixFileMode.GroupExecute
+                    | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+
+            ct.ThrowIfCancellationRequested();
+            var destination = Path.Combine(installDir, "versions", digest);
+            var exePath = Path.Combine(destination, Path.GetRelativePath(stagingDir, stagedExe));
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            try
+            {
+                Directory.Move(stagingDir, destination);
+            }
+            catch (IOException) when (File.Exists(exePath))
+            {
+                // Another install already published this exact archive.
+            }
+
+            progress.Report(new SetupProgress("Extracting done"));
+            return exePath;
         }
-
-        progress.Report(new SetupProgress("Extracting done"));
-
-        // Every real netcoredbg release archive (verified against the actual win64/linux-amd64/
-        // linux-arm64/osx-arm64/osx-amd64 assets, not guessed) nests everything under a top-level
-        // "netcoredbg/" folder rather than extracting flat — a fixed installDir-root path here would
-        // never find the exe. Search instead of hardcoding that one extra path segment so a future
-        // archive-layout change doesn't quietly reintroduce the same "wasn't found" failure.
-        var exeName = OperatingSystem.IsWindows() ? "netcoredbg.exe" : "netcoredbg";
-        var stagedExe = Directory.GetFiles(stagingDir, exeName, SearchOption.AllDirectories).FirstOrDefault();
-        if (stagedExe is null)
+        finally
         {
-            Directory.Delete(stagingDir, recursive: true);
-            throw new InvalidOperationException($"netcoredbg archive extracted but no {exeName} was found in it.");
+            try { Directory.Delete(stagingDir, recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
-        var exePath = Path.Combine(installDir, Path.GetRelativePath(stagingDir, stagedExe));
-        if (Directory.Exists(installDir))
-            Directory.Delete(installDir, recursive: true);
-        Directory.Move(stagingDir, installDir);
-
-        if (!OperatingSystem.IsWindows())
-            File.SetUnixFileMode(exePath,
-                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
-                | UnixFileMode.GroupRead | UnixFileMode.GroupExecute
-                | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
-
-        return exePath;
     }
 
     // dotnet-install's own default install location when -InstallDir isn't passed (verified against

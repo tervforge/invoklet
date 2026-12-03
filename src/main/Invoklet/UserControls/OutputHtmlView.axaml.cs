@@ -1,32 +1,38 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Net;
 using System.Text;
+using AngleSharp;
+using AngleSharp.Css;
+using AngleSharp.Dom;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
-using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
-using Invoklet.Avalonia.HtmlRenderer;
-using Invoklet.Avalonia.HtmlRenderer.External.Core.Entities;
+using Avalonia.VisualTree;
 using Invoklet.Services;
 using Invoklet.UserControls.Models;
+using TervForge.HtmlRenderer;
+using TervForge.HtmlRenderer.Avalonia;
 using TextMateSharp.Themes;
 
 namespace Invoklet.UserControls;
 
-// Hosts the script's Results output — binds to an OutputHtmlViewModel set as its
-// DataContext (see EditorsTabItemControl's constructor: ResultsOutput.DataContext = State.Output)
-// rather than being pushed content imperatively. Assembling Css/Content into the actual HTML
-// document (<html><head><style>...</style></head><body>...</body></html>) and registering the
-// custom output font are both a concern of this control, not the editor tab.
 public partial class OutputHtmlView : UserControl
 {
     private OutputHtmlViewModel? _boundModel;
     private bool _applyScheduled;
+    private bool _resizePending;
+    private bool _modelChangedWhileRendering;
     private bool _scrollToEndPending;
+    private IDocument? _document;
+    private CancellationTokenSource? _renderCancellation;
+    private Vector? _scrollToRestore;
+    private double _viewportWidth;
     private IRawTheme? _editorTheme;
 
     internal void SetEditorTheme(IRawTheme? theme)
@@ -40,63 +46,67 @@ public partial class OutputHtmlView : UserControl
     {
         InitializeComponent();
 
-        OutputHtml.Container.AddFontFamily(
-            new FontFamily(new Uri("avares://Invoklet/Assets/fonts/CustomFont.ttf"), "1 Smoothy DNA"));
-
-        // No auto-scroll during streaming output — HtmlPanel's own TextProperty change
-        // handler resets the scroll offset to (0,0) on every apply (see its OnPropertyChanged), so a
-        // long-running script's output actually snapped back to the TOP on every appended line rather
-        // than just "not scrolling". LayoutUpdated fires once the new (taller) content has actually
-        // been measured/arranged — ScrollToEnd's own doc comment explains why it can't just be called
-        // synchronously right after setting Text. _scrollToEndPending gates this to at most once per
-        // ApplyPendingContent call, consumed by the very next layout pass that follows it.
-        OutputHtml.LayoutUpdated += (_, _) =>
+        LayoutUpdated += (_, _) =>
         {
             if (_scrollToRestore is { } offset)
             {
                 _scrollToRestore = null;
-                OutputHtml.ScrollToPoint(offset.X, offset.Y);
-                PlaceFocusRing(false);
-                return;
+                OutputScroll.Offset = offset;
             }
-            if (!_scrollToEndPending) return;
-            _scrollToEndPending = false;
-            OutputHtml.ScrollToEnd();
+            else if (_scrollToEndPending)
+            {
+                _scrollToEndPending = false;
+                OutputScroll.ScrollToEnd();
+            }
+            PlaceFocusRing(false);
+        };
+        OutputScroll.ScrollChanged += (_, _) =>
+        {
+            OutputHtml.MinHeight = OutputScroll.Viewport.Height;
+            if (_document is not null && _renderCancellation is null && DocumentViewport().Width != _viewportWidth)
+            {
+                _resizePending = true;
+                ScheduleApply();
+            }
+            PlaceFocusRing(false);
         };
 
         OutputHtml.LinkClicked += OnLinkClicked;
         OutputHtml.AddHandler(KeyDownEvent, OnKeyDownInPanel, RoutingStrategies.Tunnel);
-        OutputHtml.AddHandler(PointerPressedEvent, (_, _) => MoveKeyboardFocus(null), RoutingStrategies.Tunnel);
-        OutputHtml.PointerWheelChanged += (_, _) => Dispatcher.UIThread.Post(() => PlaceFocusRing(false));
+        OutputHtml.AddHandler(PointerPressedEvent, BeginSelectionAtPageEdge, RoutingStrategies.Tunnel);
+        OutputHtml.AddHandler(PointerMovedEvent, ExtendSelectionAtPageEdge, RoutingStrategies.Tunnel);
+        OutputHtml.AddHandler(PointerReleasedEvent, EndSelectionAtPageEdge, RoutingStrategies.Tunnel);
+        OutputHtml.PointerCaptureLost += (_, e) =>
+        {
+            if (ReferenceEquals(e.Source, OutputHtml)) _document?.Context.GetDomHarness().EndTextSelection();
+        };
         OutputHtml.LostFocus += (_, _) => KeyboardFocusRing.IsVisible = false;
         OutputHtml.GotFocus += (_, _) => PlaceFocusRing(false);
-        OutputHtml.Container.ExtraContextMenuItems.Add(("Save results as HTML...", () => SaveHtmlRequested?.Invoke()));
+        OutputScroll.ContextMenu!.Opening += (_, _) => CopyResultsItem.IsEnabled = !string.IsNullOrEmpty(OutputHtml.SelectedText);
 
         DataContextChanged += (_, _) => Rebind();
-        // DataContext (State.Output, EditorTabItemControl.cs) is set exactly once per tab and never
-        // reassigned — but switching tabs (either the outer file tabs or this control's own
-        // Results/Debugger tabs, EditorTabItemControl.axaml) detaches this control from the visual
-        // tree without ever touching DataContext. Without also rebinding here, a script that keeps
-        // running while its tab isn't the visible one writes into a model nobody's listening to
-        // anymore — output silently stops updating from the first tab switch onward (live bug
-        // report: "the output in results periodically disappears if ... switching tabs").
+        // Switching tabs can detach Results while the script still produces output.
         AttachedToVisualTree += (_, _) => Rebind();
-        DetachedFromVisualTree += (_, _) => Unbind();
+        DetachedFromVisualTree += (_, _) =>
+        {
+            Unbind();
+            ClearDocument();
+        };
     }
 
     private void Rebind()
     {
-        Unbind();
+        var vm = this.IsAttachedToVisualTree() ? DataContext as OutputHtmlViewModel : null;
+        if (ReferenceEquals(_boundModel, vm)) return;
 
-        if (DataContext is not OutputHtmlViewModel vm) return;
+        Unbind();
+        ClearDocument();
+
+        if (vm is null) return;
 
         _boundModel = vm;
         vm.PropertyChanged += OnModelPropertyChanged;
 
-        // Plain PropertyChanged subscriptions don't replay on subscribe (unlike WhenAnyValue, used
-        // here before) — schedule explicitly so binding to a freshly-created
-        // OutputHtmlViewModel still shows its current state without a separate "push the starting
-        // state" call.
         ScheduleApply();
     }
 
@@ -106,24 +116,16 @@ public partial class OutputHtmlView : UserControl
         _boundModel = null;
     }
 
-    // Deliberately not evaluating e.PropertyName — Css and Content are the only two properties on
-    // OutputHtmlViewModel, and both should trigger the same reapply. Crucially, this never touches
-    // vm.Content itself (that would call OutputHtmlViewModel's ToString() on every single Append,
-    // right back to the O(n²) cost this avoids) — only ApplyPendingContent reads it,
-    // and only once per coalesced burst.
-    private void OnModelPropertyChanged(object? sender, PropertyChangedEventArgs e) => ScheduleApply();
+    private void OnModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        _resizePending = false;
+        ScheduleApply();
+    }
 
-    // Content changes once per output line while a script is running (EditorTabItemControl's
-    // AppendOutput sets State.Output.Content on every single line) — applying every single change
-    // synchronously forces a full HTML reparse + layout + paint per call, which freezes the UI
-    // thread on a script that dumps hundreds of lines in a tight loop. Instead this only ever
-    // schedules at most one Background-priority apply: AppendOutput's writes happen on the
-    // dispatcher's default priority, so while a burst of them is still queued the apply keeps
-    // getting pre-empted, and only actually runs once the burst has drained — reading whatever the
-    // model's latest Css/Content is at that point, not every intermediate state.
+    // Read the accumulated markup once per burst of script output.
     private void ScheduleApply()
     {
-        if (_applyScheduled) return;
+        if (_boundModel is null || _applyScheduled) return;
         _applyScheduled = true;
         Dispatcher.Post(ApplyPendingContent, DispatcherPriority.Background);
     }
@@ -131,45 +133,251 @@ public partial class OutputHtmlView : UserControl
     private void ApplyPendingContent()
     {
         _applyScheduled = false;
+        var keepPosition = _resizePending;
+        _resizePending = false;
         if (_boundModel is not { } vm) return;
 
-        ApplyCount++;
-        // New output does not take the reader away from what they are selecting.
-        if (!string.IsNullOrEmpty(OutputHtml.SelectedText))
-        {
-            var offset = OutputHtml.Container.ScrollOffset;
-            _scrollToRestore = new Point(-offset.X, -offset.Y);
-        }
+        // Release the old renderer state before preparing the empty page.
+        if (!vm.HasContent) ClearDocument();
+        if (_renderCancellation is not null)
+            _modelChangedWhileRendering = true;
         else
+            Render(vm, keepPosition);
+    }
+
+    private void Render(OutputHtmlViewModel vm, bool keepPosition)
+    {
+        _renderCancellation?.Cancel();
+        var cancellation = new CancellationTokenSource();
+        _renderCancellation = cancellation;
+        _modelChangedWhileRendering = false;
+        var page = new ResultsPage(vm.Content, vm.Css, _toggledBoxes.ToHashSet(), ShowGeneratedLabels,
+            ActualThemeVariant, _editorTheme);
+        var withSelection = _document?.GetSelection().IsCollapsed == false;
+        Rendering = RenderAsync(page, DocumentViewport(), keepPosition, withSelection, cancellation);
+    }
+
+    private async Task RenderAsync(ResultsPage page, Size viewport, bool keepPosition, bool withSelection, CancellationTokenSource cancellation)
+    {
+        IDocument? document = null;
+        try
         {
-            _scrollToEndPending = true;
+            var result = await Task.Run(() =>
+                ParseAndPrepareDocumentAsync(PageOf(page), viewport, withSelection, cancellation.Token), cancellation.Token);
+            document = result.Document;
+            cancellation.Token.ThrowIfCancellationRequested();
+
+            var (prepared, width) = (result.Prepared, result.Width);
+            // A resize or an initial layout can change the viewport while this document is being built.
+            for (var current = DocumentViewport(); current.Width != viewport.Width; current = DocumentViewport())
+            {
+                viewport = current;
+                (prepared, width) = await Task.Run(() => PrepareDocument(result.Document, viewport, withSelection), cancellation.Token);
+                cancellation.Token.ThrowIfCancellationRequested();
+            }
+
+            var previous = _document;
+            var hasSelection = previous?.GetSelection().IsCollapsed == false;
+            var offset = keepPosition || hasSelection ? OutputScroll.Offset : (Vector?)null;
+            SetDocumentWidth(viewport.Width, width);
+            if (hasSelection) PreserveSelection(previous!, document);
+            ReplaceDocument(document, prepared);
+            document = null;
+
+            _scrollToRestore = offset;
+            _scrollToEndPending = offset is null;
+            ApplyCount++;
         }
-        OutputHtml.Text = PageOf(vm);
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning("Could not render Results HTML ({0}).", ex.GetType().Name);
+        }
+        finally
+        {
+            document?.Context.Dispose();
+            if (ReferenceEquals(_renderCancellation, cancellation))
+            {
+                _renderCancellation = null;
+                if (_modelChangedWhileRendering) ScheduleApply();
+            }
+            cancellation.Dispose();
+        }
+    }
+
+    private static async Task<(IDocument Document, HtmlDocument Prepared, double Width)> ParseAndPrepareDocumentAsync(
+        string html, Size viewport, bool withSelection, CancellationToken cancellationToken)
+    {
+        // Results can be restored from disk. Load only markup and inline assets from the document itself.
+        var context = BrowsingContext.New(Configuration.Default.WithCss().WithRenderDevice(new DefaultRenderDevice()));
+        try
+        {
+            var document = await context.OpenAsync(response => response.Content(html), cancellationToken).ConfigureAwait(false);
+            foreach (var value in document.QuerySelectorAll(".dp-string"))
+            {
+                if (value.FirstChild is not IText text || !ReferenceEquals(text, value.LastChild)
+                    || text.Data is not { Length: >= 2 } data || data[0] is not ('"' or '\'') || data[^1] != data[0])
+                    continue;
+
+                // The quotes are presentation. Copying a dumped string should give back the string value.
+                var quote = document.CreateElement("span");
+                quote.ClassName = "dp-string-quote";
+                quote.TextContent = data[..1];
+                text.Data = data[1..^1];
+                value.InsertBefore(quote, text);
+                value.AppendChild(quote.Clone(true));
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            var (prepared, width) = PrepareDocument(document, viewport, withSelection);
+            return (document, prepared, width);
+        }
+        catch
+        {
+            context.Dispose();
+            throw;
+        }
+    }
+
+    private static void PreserveSelection(IDocument previous, IDocument next)
+    {
+        if (previous.Body is not { } body || next.Body is not { } nextBody ||
+            next.Head is not { } head || previous.Head?.Equals(head) != true)
+            return;
+
+        var count = body.ChildNodes.Length;
+        if (nextBody.ChildNodes.Length < count) return;
+        for (var i = 0; i < count; i++)
+            if (!body.ChildNodes[i]!.Equals(nextBody.ChildNodes[i])) return;
+
+        var selection = previous.GetSelection();
+        var nextSelection = next.GetSelection();
+        if (ReferenceEquals(selection.AnchorNode, body) && selection.AnchorOffset == 0 &&
+            ReferenceEquals(selection.FocusNode, body) && selection.FocusOffset == count)
+        {
+            nextSelection.SelectAllChildren(nextBody);
+        }
+        else if (CorrespondingNode(selection.AnchorNode, body, nextBody) is { } anchor &&
+                 CorrespondingNode(selection.FocusNode, body, nextBody) is { } focus)
+        {
+            nextSelection.SetBaseAndExtent(anchor, selection.AnchorOffset, focus, selection.FocusOffset);
+        }
+    }
+
+    private static INode? CorrespondingNode(INode? node, INode root, INode nextRoot)
+    {
+        var path = new Stack<int>();
+        while (!ReferenceEquals(node, root))
+        {
+            if (node?.Parent is not { } parent) return null;
+            var index = 0;
+            foreach (var child in parent.ChildNodes)
+            {
+                if (ReferenceEquals(child, node)) break;
+                index++;
+            }
+
+            path.Push(index);
+            node = parent;
+        }
+
+        INode? next = nextRoot;
+        while (path.TryPop(out var index))
+            next = next?.ChildNodes[index];
+
+        return next;
+    }
+
+    private void ClearDocument()
+    {
+        var pending = _renderCancellation;
+        _renderCancellation = null;
+        _modelChangedWhileRendering = false;
+        pending?.Cancel();
+        OutputHtml.Document = null;
+        _document?.Context.Dispose();
+        _document = null;
+        _scrollToRestore = null;
+        _scrollToEndPending = false;
+    }
+
+    private void ReplaceDocument(IDocument document, HtmlDocument prepared)
+    {
+        // Keep the old DOM alive until the replacement has been measured and shown.
+        var previous = _document;
+        var previousRendererDocument = OutputHtml.Document;
+        try
+        {
+            OutputHtml.Document = prepared;
+        }
+        catch
+        {
+            OutputHtml.Document = previousRendererDocument;
+            throw;
+        }
+
+        _document = document;
+        previous?.Context.Dispose();
+    }
+
+    private Size DocumentViewport()
+    {
+        var viewport = OutputScroll.Viewport;
+        return new Size(Math.Floor(viewport.Width > 0 ? viewport.Width : Bounds.Width),
+            Math.Max(1, (int)viewport.Height));
+    }
+
+    private void SetDocumentWidth(double viewportWidth, double measuredWidth)
+    {
+        _viewportWidth = viewportWidth;
+        if (viewportWidth > 0) OutputHtml.Width = measuredWidth;
+    }
+
+    private static (HtmlDocument Prepared, double Width) PrepareDocument(IDocument document, Size viewport, bool withSelection)
+    {
+        var device = (DefaultRenderDevice)document.Context.GetService<IRenderDevice>()!;
+        device.ViewPortWidth = Math.Max(1, (int)viewport.Width);
+        device.ViewPortHeight = (int)viewport.Height;
+        var harness = document.Context.GetDomHarness();
+        harness.IsTextSelectionEnabled = false;
+        var width = Math.Max(viewport.Width, document.DocumentElement?.GetScrollWidth() ?? 0);
+        harness.IsTextSelectionEnabled = withSelection;
+        try
+        {
+            return (HtmlLabel.PrepareDocument(document, new DefaultRenderDevice
+            {
+                ViewPortWidth = Math.Max(1, (int)Math.Ceiling(width)),
+                ViewPortHeight = device.ViewPortHeight,
+                FontSize = 16,
+            }), width);
+        }
+        finally
+        {
+            harness.IsTextSelectionEnabled = true;
+        }
     }
 
     // Older output, kept from a version before the boxes, has tables without them.
-    private string PageOf(OutputHtmlViewModel vm)
+    private static string PageOf(ResultsPage page)
     {
-        var content = vm.Content;
-        var body = ResultsBoxes.Show(content, _toggledBoxes, ShowGeneratedLabels);
-        if (!ResultsBoxes.AnyIn(content)) body = ResultsTables.WithMenus(body);
-        body = CodeOutputHighlighter.Highlight(body, ActualThemeVariant, _editorTheme);
-        return $"""
+        var body = ResultsBoxes.Show(page.Content, page.ToggledBoxes, page.ShowGeneratedLabels);
+        if (!ResultsBoxes.AnyIn(page.Content)) body = ResultsTables.WithMenus(body);
+        body = CodeOutputHighlighter.Highlight(body, page.Theme, page.EditorTheme);
+        return $$"""
                 <html>
-                <head><style>{vm.Css}</style></head>
-                <body>{body}</body>
-                </html>
+                <head>
+                <style>{{page.Css}}</style>
+                <style>.dp-string-quote, .dp-menubtn, a[href^="invoklet-"] { user-select: none; }</style>
+                </head>
+                <body>{{body}}</body></html>
                 """;
     }
 
     // Folding a box or turning the labels shows the same results: the reader stays where they are.
     private void ShowAgainInPlace()
     {
-        if (_boundModel is not { } vm) return;
-        var offset = OutputHtml.Container.ScrollOffset;
-        _scrollToRestore = new Point(-offset.X, -offset.Y);
-        ApplyCount++;
-        OutputHtml.Text = PageOf(vm);
+        if (_boundModel is { } vm) Render(vm, keepPosition: true);
     }
 
     /// <summary>Whether a label made from a script's source text shows; one the script gave always does.</summary>
@@ -198,7 +406,7 @@ public partial class OutputHtmlView : UserControl
         if (e.Event is { } link && Activate(link.Link, atPointer: true)) link.Handled = true;
     }
 
-    // What a click on a link does, and Enter on it. False for a link of no table.
+    // Pointer and keyboard activation use the same Results actions.
     private bool Activate(string link, bool atPointer)
     {
         if (link.StartsWith(CodeOutputHighlighter.CopyPrefix, StringComparison.Ordinal))
@@ -216,7 +424,6 @@ public partial class OutputHtmlView : UserControl
         {
             if (!_toggledBoxes.Remove(toggle)) _toggledBoxes.Add(toggle);
             ShowAgainInPlace();
-            PlaceFocusRing(false);
         }
         else if (ResultsBoxes.TableLinkOf(link) is { } box)
         {
@@ -226,12 +433,45 @@ public partial class OutputHtmlView : UserControl
         {
             ShowExportMenu(() => ExportTableRequested?.Invoke(table), atPointer);
         }
+        else if (link.StartsWith('#') && _document?.GetElementById(Uri.UnescapeDataString(link[1..])) is { } anchor)
+        {
+            OutputScroll.Offset = new Vector(OutputScroll.Offset.X, BoundsOf(anchor).Top);
+        }
+        else if (Uri.TryCreate(link, UriKind.Absolute, out var uri)
+                 && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+                 && TopLevel.GetTopLevel(this) is { } topLevel)
+        {
+            _ = topLevel.Launcher.LaunchUriAsync(uri);
+        }
         else
         {
             return false;
         }
         return true;
     }
+
+    internal bool FocusResults(NavigationMethod method = NavigationMethod.Unspecified) => OutputHtml.Focus(method);
+
+    internal Task CopyResultsAsync()
+    {
+        var text = OutputHtml.SelectedText;
+        if (text.Length == 0 || TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard)
+            return Task.CompletedTask;
+
+        // The renderer can add spaces between the visual parts of a single wrapped token.
+        if (text.Contains(' ') && _document?.GetSelection() is { IsCollapsed: false } selection
+            && selection.GetRangeAt(0).ToString() is { Length: > 0 } source
+            && !source.Any(char.IsWhiteSpace) && text.Replace(" ", "", StringComparison.Ordinal) == source)
+            text = source;
+
+        return CopyToClipboardAsync(clipboard, text.ReplaceLineEndings(Environment.NewLine));
+    }
+
+    internal void SelectAllResults() => OutputHtml.SelectAll();
+
+    private async void CopyResults(object? sender, RoutedEventArgs e) => await CopyResultsAsync();
+    private void SelectAllResults(object? sender, RoutedEventArgs e) => SelectAllResults();
+    private void SaveResults(object? sender, RoutedEventArgs e) => SaveHtmlRequested?.Invoke();
 
     private static async Task CopyToClipboardAsync(IClipboard clipboard, string text)
     {
@@ -254,10 +494,17 @@ public partial class OutputHtmlView : UserControl
 
     private void OnKeyDownInPanel(object? sender, KeyEventArgs e)
     {
+        if (Application.Current?.PlatformSettings?.HotkeyConfiguration.Copy.Any(key => key.Matches(e)) == true)
+        {
+            e.Handled = true;
+            _ = CopyResultsAsync();
+            return;
+        }
+
         switch (e.Key)
         {
             case Key.Tab when e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift:
-                var next = ResultsBoxes.NextLink(OutputHtml.Container.GetLinks().Select(l => l.Href), _keyboardLink, e.KeyModifiers == KeyModifiers.None);
+                var next = ResultsBoxes.NextLink(Links().Select(l => l.GetAttribute("href")!), _keyboardLink, e.KeyModifiers == KeyModifiers.None);
                 MoveKeyboardFocus(next);
                 // Past the last one the key leaves the panel, as it would any control.
                 e.Handled = next is not null;
@@ -275,6 +522,7 @@ public partial class OutputHtmlView : UserControl
     private void MoveKeyboardFocus(string? link)
     {
         _keyboardLink = link;
+        if (link is null) KeyboardFocusRing.IsVisible = false;
         AutomationProperties.SetName(OutputHtml, link is null ? "Results"
             : link.StartsWith(CodeOutputHighlighter.CopyPrefix, StringComparison.Ordinal) ? "Copy code"
             : ResultsBoxes.ToggleOf(link) is not null ? "Results: fold or open this table" : "Results: table actions");
@@ -284,46 +532,95 @@ public partial class OutputHtmlView : UserControl
     // The ring on the link the keyboard is on, wherever the page lies now. A link the page no longer has takes the ring away.
     private void PlaceFocusRing(bool bringIntoView)
     {
-        var target = _keyboardLink is null ? null : OutputHtml.Container.GetLinks().FirstOrDefault(l => l.Href == _keyboardLink);
-        if (target is null || !OutputHtml.IsFocused)
+        if (_keyboardLink is null) return;
+        var target = Links().FirstOrDefault(l => l.GetAttribute("href") == _keyboardLink);
+        if (target is null || !OutputHtml.IsKeyboardFocusWithin)
         {
             if (target is null) _keyboardLink = null;
             KeyboardFocusRing.IsVisible = false;
             return;
         }
 
-        var rect = target.Rectangle;
-        var scroll = OutputHtml.Container.ScrollOffset;
-        if (bringIntoView && (rect.Top + scroll.Y < 0 || rect.Bottom + scroll.Y > OutputHtml.Bounds.Height))
+        var rect = BoundsOf(target);
+        var offset = OutputScroll.Offset;
+        var viewport = OutputScroll.Viewport;
+        if (bringIntoView)
         {
-            OutputHtml.ScrollToPoint(-scroll.X, Math.Max(0, rect.Top - 8));
-            scroll = OutputHtml.Container.ScrollOffset;
+            var x = rect.Left < offset.X || rect.Right > offset.X + viewport.Width ? Math.Max(0, rect.Left - 8) : offset.X;
+            var y = rect.Top < offset.Y || rect.Bottom > offset.Y + viewport.Height ? Math.Max(0, rect.Top - 8) : offset.Y;
+            OutputScroll.Offset = offset = new Vector(x, y);
         }
-        KeyboardFocusRing.Margin = new Thickness(rect.Left + scroll.X - 2, rect.Top + scroll.Y - 2, 0, 0);
+        KeyboardFocusRing.Margin = new Thickness(rect.Left - offset.X - 2, rect.Top - offset.Y - 2, 0, 0);
         KeyboardFocusRing.Width = rect.Width + 4;
         KeyboardFocusRing.Height = rect.Height + 4;
         KeyboardFocusRing.IsVisible = true;
     }
 
+    private Point? PageTextBoundary(Point point)
+    {
+        if (_document?.Body is not { } body) return null;
+        var bounds = BoundsOf(body);
+        if (point.Y < bounds.Top) return bounds.TopLeft;
+        if (point.Y >= bounds.Bottom) return bounds.BottomRight;
+        return null;
+    }
+
+    private void BeginSelectionAtPageEdge(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(OutputHtml).Properties.IsLeftButtonPressed) return;
+
+        MoveKeyboardFocus(null);
+        if (PageTextBoundary(e.GetPosition(OutputHtml)) is not { } point) return;
+        // Replacing the renderer's implicit capture ends any selection it started.
+        OutputHtml.Focus();
+        e.Pointer.Capture(OutputHtml);
+        var harness = _document!.Context.GetDomHarness();
+        harness.BeginTextSelection(point.X, point.Y, e.ClickCount, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+        e.Handled = true;
+        OutputHtml.RefreshSelection();
+    }
+
+    private void ExtendSelectionAtPageEdge(object? sender, PointerEventArgs e)
+    {
+        if (_document?.Context.GetDomHarness() is not { IsSelectingText: true } harness) return;
+        var point = e.GetPosition(OutputHtml);
+        var edge = PageTextBoundary(point);
+        if (edge is null && !ReferenceEquals(e.Pointer.Captured, OutputHtml)) return;
+
+        point = edge ?? point;
+        harness.ExtendTextSelection(point.X, point.Y);
+        e.Handled = true;
+        OutputHtml.RefreshSelection();
+    }
+
+    private void EndSelectionAtPageEdge(object? sender, PointerReleasedEventArgs e)
+    {
+        if (!ReferenceEquals(e.Pointer.Captured, OutputHtml)) return;
+
+        _document?.Context.GetDomHarness().EndTextSelection();
+        e.Pointer.Capture(null);
+        e.Handled = true;
+    }
+
+    private IEnumerable<IElement> Links() => _document?.QuerySelectorAll("a[href]") ?? Enumerable.Empty<IElement>();
+
+    private static Rect BoundsOf(IElement element)
+    {
+        var rect = element.GetBoundingClientRect();
+        return new Rect(rect.X, rect.Y, rect.Width, rect.Height);
+    }
+
+    private sealed record ResultsPage(string Content, string Css, HashSet<string> ToggledBoxes, bool ShowGeneratedLabels,
+        ThemeVariant Theme, IRawTheme? EditorTheme);
+
     private string? _keyboardLink;
+    private readonly HashSet<string> _toggledBoxes = [];
 
     internal bool KeyboardRingShownForTests => KeyboardFocusRing.IsVisible;
     internal string? KeyboardLinkForTests => _keyboardLink;
-
-    // Names of boxes are not reused by a later run, so what is here for an earlier one does no harm.
-    private readonly HashSet<string> _toggledBoxes = [];
-    private Point? _scrollToRestore;
-
-    internal string? RenderedHtml => OutputHtml.Text;
-
-    internal IReadOnlyList<(string Text, Action Click)> ContextMenuItemsForTests => OutputHtml.Container.ExtraContextMenuItems.ToList();
-
-    // Test-only observability for the coalescing above — counts real applies to the underlying
-    // HtmlPanel, as opposed to how many times the bound model's Css/Content actually changed.
+    internal string? RenderedHtml => _document?.DocumentElement?.OuterHtml;
+    internal Task Rendering { get; private set; } = Task.CompletedTask;
     internal int ApplyCount { get; private set; }
-
-    // Test-only observability (InternalsVisibleTo) for the auto-scroll fix — negative
-    // Y means scrolled down from the top (HtmlContainer.ScrollOffset's own convention, mirrored by
-    // HtmlPanel.ScrollToPoint: ScrollOffset = (-horizontalValue, -verticalValue)).
-    internal Point ScrollOffsetForTests => OutputHtml.Container.ScrollOffset;
+    internal Vector ScrollOffsetForTests => OutputScroll.Offset;
+    internal IDocument? RenderedDocument => _document;
 }

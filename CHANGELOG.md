@@ -3,6 +3,43 @@
 Notable changes in each Invoklet release. Downloads are on the
 [releases page](https://github.com/tervforge/invoklet/releases).
 
+## [0.14.0] — 2026-12-02
+
+Manage plugin updates and rollbacks in Preferences. This release also reduces the memory used
+by large Results and keeps the run indicator responsive during build preparation.
+
+### Added
+
+- Create a new SQLite database file directly from the Connections window with a supporting SQLite plugin.
+- Update installed plugins from the feed in Preferences. Invoklet checks compatibility and
+  dependencies, asks for approval again, and applies the selected version and enabled state
+  on restart. Installed dependencies with a newer compatible version in the feed are updated
+  in the same approval.
+- Restore the previous approved plugin version from Preferences after an update. Subsequent
+  failed updates keep the earlier working approval available for restoration.
+
+### Fixed
+
+- Show the primary compiler-error fix, including missing imports, before refactorings in the
+  lightbulb menu. Keep the full diagnostic available as a tooltip.
+- Use the active interface theme for the background of plugin confirmation dialogs.
+- Check the running script version before granting Secret Store access, including when preparing a connection schema.
+- Keep concurrent script writes from replacing a secret without permission.
+- Preserve the installed debugger when an update fails, and use a new file name when another instance creates a script at the same time.
+- Open HTTP and HTTPS links from Markdown preview. Local anchors still navigate inside the preview.
+- Keep plugin inventory and verification work off the interface thread.
+- Offer the stable release to users of a preview of the same version.
+- Explain that a plugin needs a newer Invoklet when it fails to load because it uses an API this version lacks.
+- Keep the run indicator responsive while generating connection code or disassembling a large build.
+- Keep Results more responsive while displaying large tables or many lines of script output.
+- Reduce memory used by large Results, including output in tabs that have not been opened.
+- Keep the editor responsive while Results prepares newly appended tables.
+- Declare the Fontconfig dependency in the Debian package so Results can render on a minimal install.
+
+### Changed
+
+- Render the Results pane with TervForge.HtmlRenderer.Avalonia.
+
 ## [0.13.0] — 2026-11-23
 
 Install connectors and themes on demand from **Preferences → Plugins**. If an existing script
@@ -1362,4 +1399,5 @@ better choice. RunPad began as DotPad two days after the last commit to the fork
 [0.12.0]: https://github.com/tervforge/invoklet/releases/tag/v0.12.0
 [0.12.1]: https://github.com/tervforge/invoklet/releases/tag/v0.12.1
 [0.12.2]: https://github.com/tervforge/invoklet/releases/tag/v0.12.2
+[0.14.0]: https://github.com/tervforge/invoklet/releases/tag/v0.14.0
 [0.13.0]: https://github.com/tervforge/invoklet/releases/tag/v0.13.0

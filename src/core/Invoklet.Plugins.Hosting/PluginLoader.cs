@@ -39,6 +39,7 @@ public sealed class PluginLoader
     {
         ArgumentNullException.ThrowIfNull(discovered);
         var candidates = discovered
+            .Where(plugin => !_admission.IsRetainedVersion(plugin))
             .Where(plugin => _options.LoadThemePackages || plugin.Manifest is not { } manifest
                 || !manifest.HasRole(PluginRole.Theme) || manifest.Roles.Keys.Any(role => role is not (PluginRole.Theme or PluginRole.Library)))
             .Select(d => new Candidate(d with { Directory = Path.GetFullPath(d.Directory) })).ToList();
@@ -201,7 +202,8 @@ public sealed class PluginLoader
             }
             catch (Exception ex)
             {
-                candidate.Reject(PluginDiagnosticCode.RegistrationFailed, $"'{candidate.Id}' failed to initialize.", ex.ToString());
+                candidate.Reject(PluginDiagnosticCode.RegistrationFailed, MissingApi(candidate, ex) ?? $"'{candidate.Id}' failed to initialize.",
+                    ex.ToString());
                 return;
             }
         }
@@ -218,9 +220,8 @@ public sealed class PluginLoader
             }
             catch (Exception ex)
             {
-                candidate.Reject(PluginDiagnosticCode.RegistrationFailed,
-                    ex is PluginRegistrationException ? ex.Message : $"'{candidate.Id}' failed to register as a {PluginRoles.Name(role)}.",
-                    ex.ToString());
+                candidate.Reject(PluginDiagnosticCode.RegistrationFailed, ex is PluginRegistrationException ? ex.Message
+                    : MissingApi(candidate, ex) ?? $"'{candidate.Id}' failed to register as a {PluginRoles.Name(role)}.", ex.ToString());
                 return;
             }
         }
@@ -254,6 +255,15 @@ public sealed class PluginLoader
             _logger.LogWarning("Plugin {PluginId}: {Message} {Detail}", candidate.Id, warning.Message, warning.Detail);
         }
     }
+
+    /// <summary>
+    /// The message for a plugin that calls a type or member this Invoklet lacks: the contracts keep one assembly version per major
+    /// version, so a plugin built against a newer minor version loads and fails only when it reaches the new API.
+    /// </summary>
+    private static string? MissingApi(Candidate candidate, Exception ex) =>
+        (ex is System.Reflection.TargetInvocationException { InnerException: { } inner } ? inner : ex) is TypeLoadException or MissingMemberException
+            ? $"'{candidate.Id}' uses an Invoklet API this version lacks. Update Invoklet or install a version of the plugin built for it."
+            : null;
 
     private static Stream OpenAsset(Candidate candidate, string relativePath)
     {
@@ -328,7 +338,8 @@ public sealed class PluginLoader
         }
         catch (Exception ex)
         {
-            candidate.Reject(PluginDiagnosticCode.EntryTypeInvalid, $"The entry point for '{candidate.Id}' could not be created.", ex.ToString());
+            candidate.Reject(PluginDiagnosticCode.EntryTypeInvalid,
+                MissingApi(candidate, ex) ?? $"The entry point for '{candidate.Id}' could not be created.", ex.ToString());
             return null;
         }
 

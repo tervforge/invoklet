@@ -6,7 +6,7 @@
     <ApplicationIcon>Assets/icon.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <Product>Invoklet</Product>
-    <Version>0.13.0</Version>
+    <Version>0.14.0</Version>
     <Authors>svncore</Authors>
     <Company>svncore</Company>
     <Copyright>© 2026 Vadim S (svncore)</Copyright>
@@ -60,9 +60,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="AngleSharp"/>
+    <PackageReference Include="AngleSharp.Css"/>
+    <PackageReference Include="TervForge.HtmlRenderer"/>
+    <PackageReference Include="TervForge.HtmlRenderer.Avalonia"/>
     <PackageReference Include="Avalonia"/>
     <PackageReference Include="Avalonia.Controls.DataGrid"/>
     <PackageReference Include="TextMateSharp.Grammars"/>
+    <PackageReference Include="NuGet.Protocol" />
 
     <PackageReference Include="Avalonia.Desktop"/>
     <PackageReference Include="Avalonia.Themes.Fluent"/>
@@ -83,7 +88,6 @@
     <ProjectReference Include="..\..\controls\AvaloniaEdit.TextMate\AvaloniaEdit.TextMate.csproj"/>
     <ProjectReference Include="..\..\controls\Invoklet.Avalonia.CodeTextEditor\Invoklet.Avalonia.CodeTextEditor.csproj" />
     <ProjectReference Include="..\..\controls\Invoklet.Avalonia.Themes\Invoklet.Avalonia.Themes.csproj" />
-    <ProjectReference Include="..\..\controls\Invoklet.Avalonia.HtmlRenderer\Invoklet.Avalonia.HtmlRenderer.csproj" />
     <ProjectReference Include="..\..\controls\MarkView.Avalonia\MarkView.Avalonia.csproj"/>
     <ProjectReference Include="..\..\controls\MarkView.Avalonia.SyntaxHighlighting\MarkView.Avalonia.SyntaxHighlighting.csproj"/>
     <ProjectReference Include="..\..\core\Invoklet.Format.MdRun\Invoklet.Format.MdRun.csproj" />
@@ -152,5 +156,4 @@
   <ItemGroup>
     <AvaloniaResource Include="TemplatedControls\IconButton.axaml"/>
   </ItemGroup>
-  <Import Project="..\..\..\build\BundledPlugins.targets" />
 </Project>

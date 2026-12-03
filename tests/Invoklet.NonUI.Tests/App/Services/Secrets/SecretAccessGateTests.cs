@@ -87,7 +87,9 @@ public sealed class SecretAccessGateTests
         // Arrange
         var fixture = new SecretAccessGateFixture { Answer = SecretAccessChoice.Always };
         var sut = fixture.CreateSut();
-        await sut.MayAccessAsync(fixture.Request("db", isSave: true), CancellationToken.None);
+        var creation = fixture.Request("db", isSave: true);
+        await sut.MayAccessAsync(creation, CancellationToken.None);
+        sut.SecretCreated(creation);
         var baseline = fixture.FileContents!;
         fixture.FileContents = SecretAccessGateFixture.HashOf([1, 2, 3]);
 
@@ -116,7 +118,7 @@ public sealed class SecretAccessGateTests
         fixture.Answer = SecretAccessChoice.Deny;
 
         sut.ScriptWritten(fixture.ScriptPath, externalBaseline, fixture.FileContents);
-        var allowed = await sut.MayAccessAsync(request, CancellationToken.None);
+        var allowed = await sut.MayAccessAsync(fixture.Request(isSave: isWrite, change: request.Change), CancellationToken.None);
 
         Assert.False(allowed);
         Assert.Equal(2, fixture.Asked.Count);
@@ -161,7 +163,7 @@ public sealed class SecretAccessGateTests
     }
 
     [Fact]
-    public async Task MayAccessAsync_AnAllowedScriptCreatesASecret_GrantsWriteAccessWithoutASecondPrompt()
+    public async Task SecretCreated_AReadAllowedScript_KeepsWriteAccess()
     {
         // Arrange
         var fixture = new SecretAccessGateFixture { Answer = SecretAccessChoice.Always };
@@ -169,14 +171,50 @@ public sealed class SecretAccessGateTests
         await sut.MayAccessAsync(fixture.Request(), CancellationToken.None);
 
         // Act
-        var created = await sut.MayAccessAsync(fixture.Request("db", isSave: true), CancellationToken.None);
+        var creation = fixture.Request("db", isSave: true);
+        await sut.MayAccessAsync(creation, CancellationToken.None);
+        sut.SecretCreated(creation);
         var replaced = await sut.MayAccessAsync(fixture.Request("db", isSave: true, change: SecretChange.Replace), CancellationToken.None);
 
         // Assert
-        Assert.True(created);
         Assert.True(replaced);
         Assert.Empty(fixture.ChangesAsked);
         Assert.Equal([Path.GetFullPath(fixture.ScriptPath)], fixture.Settings.WritableScripts);
+    }
+
+    [Fact]
+    public async Task MayAccessAsync_AnUncommittedCreation_DoesNotGrantWriteAccess()
+    {
+        // Arrange
+        var fixture = new SecretAccessGateFixture { AllowChange = false };
+        var sut = fixture.CreateSut();
+        await sut.MayAccessAsync(fixture.Request("db", isSave: true), CancellationToken.None);
+
+        // Act
+        var replacement = await sut.MayAccessAsync(fixture.Request("db", isSave: true, change: SecretChange.Replace), CancellationToken.None);
+
+        // Assert
+        Assert.False(replacement);
+        Assert.Empty(fixture.Settings.WritableScripts);
+    }
+
+    [Fact]
+    public async Task MayAccessAsync_TheSourceChangesWhileAsking_KeepsOnlyTheRequestVersion()
+    {
+        // Arrange
+        var fixture = new SecretAccessGateFixture { OpenQuestion = new TaskCompletionSource<SecretAccessChoice>() };
+        var sut = fixture.CreateSut();
+        var request = fixture.Request();
+        var approval = sut.MayAccessAsync(request, CancellationToken.None);
+        fixture.FileContents = "BBBB";
+
+        // Act
+        fixture.OpenQuestion.SetResult(SecretAccessChoice.Always);
+        var allowed = await approval;
+
+        // Assert
+        Assert.True(allowed);
+        Assert.Equal(request.ScriptFingerprint, fixture.Settings.AllowedScriptHashes[fixture.ScriptPath]);
     }
 
     [Fact]
@@ -185,7 +223,9 @@ public sealed class SecretAccessGateTests
         // Arrange
         var fixture = new SecretAccessGateFixture { Answer = SecretAccessChoice.Always };
         var sut = fixture.CreateSut();
-        await sut.MayAccessAsync(fixture.Request("db", isSave: true), CancellationToken.None);
+        var creation = fixture.Request("db", isSave: true);
+        await sut.MayAccessAsync(creation, CancellationToken.None);
+        sut.SecretCreated(creation);
         fixture.FileContents = "BBBB";
 
         // Act
@@ -205,7 +245,9 @@ public sealed class SecretAccessGateTests
         // Arrange
         var fixture = new SecretAccessGateFixture { Answer = SecretAccessChoice.Once };
         var sut = fixture.CreateSut();
-        await sut.MayAccessAsync(fixture.Request("db", isSave: true), CancellationToken.None);
+        var creation = fixture.Request("db", isSave: true);
+        await sut.MayAccessAsync(creation, CancellationToken.None);
+        sut.SecretCreated(creation);
         await sut.MayAccessAsync(fixture.Request("db", isSave: true, change: SecretChange.Replace), CancellationToken.None);
         fixture.FileContents = "BBBB";
 
@@ -225,7 +267,9 @@ public sealed class SecretAccessGateTests
         // Arrange
         var fixture = new SecretAccessGateFixture { Answer = SecretAccessChoice.Once };
         var sut = fixture.CreateSut();
-        await sut.MayAccessAsync(fixture.Request("db", isSave: true), CancellationToken.None);
+        var creation = fixture.Request("db", isSave: true);
+        await sut.MayAccessAsync(creation, CancellationToken.None);
+        sut.SecretCreated(creation);
         fixture.FileContents = "BBBB";
         var path = Path.GetFullPath(fixture.ScriptPath);
         fixture.Settings.AllowedScripts.Add(path);

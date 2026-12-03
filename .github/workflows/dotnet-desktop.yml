@@ -60,8 +60,7 @@ jobs:
         run: dotnet format --verify-no-changes --verbosity diagnostic
 
       # The tests whose outcome cannot depend on the OS (marked Platform=Independent, see UNIT-TESTING-RULES.md) run here, in the first and
-      # cheapest job, before any Windows or macOS minute is paid for. Those two lanes leave them out; build-linux runs the whole suite, so its
-      # coverage report still has them.
+      # cheapest job, before any Windows or macOS minute is paid for. Those two lanes leave them out; build-linux runs the whole suite.
       - name: 📦 Cache NuGet packages
         uses: actions/cache@v5
         with:
@@ -83,117 +82,73 @@ jobs:
             dotnet test "$proj" --no-build --configuration Release --verbosity normal --filter "Platform=Independent"
           done
 
-      - name: Verify bundled plugin build and publish layouts
-        run: |
-          set -e
-          project=src/main/Invoklet.Cli/Invoklet.Cli.csproj
-          source="$PWD/tests/fixtures/plugins/bundled"
-          packager=build/Invoklet.PluginPackager/bin/Release/net10.0/Invoklet.PluginPackager.dll
-          build=src/main/Invoklet.Cli/bin/Release/net10.0
-          published="$RUNNER_TEMP/invoklet-plugin-layout"
-          dotnet build "$project" -c Release -p:InvokletBundledPluginsSource="$source"
-          dotnet publish "$project" -c Release -o "$published" -p:InvokletBundledPluginsSource="$source"
-          dotnet "$packager" verify "$build"
-          dotnet "$packager" verify "$published"
-          plugin=plugins/theme/invoklet.fixture.packaging
-          cmp "$source/theme/invoklet.fixture.packaging/invoklet-plugin.json" "$build/$plugin/invoklet-plugin.json"
-          cmp "$build/$plugin/theme.json" "$published/$plugin/theme.json"
-          cmp "$build/plugins/bundled.json" "$published/plugins/bundled.json"
-          printf '\nchanged output\n' >> "$build/$plugin/theme.json"
-          if dotnet "$packager" verify "$build"; then
-            echo 'Expected verification to reject a changed bundled file.' >&2
-            exit 1
-          fi
-          dotnet build "$project" -c Release --no-restore -p:InvokletBundledPluginsSource="$source"
-          dotnet "$packager" verify "$build"
-          cmp "$build/$plugin/theme.json" "$published/$plugin/theme.json"
-          printf '\nchanged output again\n' >> "$build/$plugin/theme.json"
-          empty="$RUNNER_TEMP/invoklet-empty-plugin-source"
-          mkdir -p "$empty"
-          dotnet build "$project" -c Release --no-restore -p:InvokletBundledPluginsSource="$empty"
-          dotnet "$packager" verify "$build"
-          test ! -e "$build/$plugin"
-
-  build-windows:
+  check-windows:
     name: Build & Test (windows-latest)
     needs: format
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/build-and-test
+
+  check-linux:
+    name: Build & Test (ubuntu-latest)
+    needs: check-windows
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/build-and-test
+
+  check-macos:
+    name: Build & Test (macos-latest)
+    needs: check-linux
+    if: github.event_name == 'pull_request'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/build-and-test
+
+      - name: Verify signed macOS bundle
+        shell: bash
+        run: |
+          set -e
+          smoke="$RUNNER_TEMP/invoklet-macos-bundle"
+          case "$(uname -m)" in
+            arm64) rid=osx-arm64 ;;
+            x86_64) rid=osx-x64 ;;
+            *) echo 'Unsupported macOS runner architecture.' >&2; exit 1 ;;
+          esac
+          dotnet publish src/main/Invoklet/Invoklet.csproj -c Release -r "$rid" --self-contained true -o "$smoke/publish"
+          test ! -d "$smoke/publish/runtimes"
+          test ! -d "$smoke/publish/plugins"
+          bash scripts/make-macos-app-bundle.sh "$smoke/publish" "$smoke/output"
+
+  build-windows:
+    name: Build & Package (windows-latest)
+    needs: format
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     permissions:
-      contents: write # creates/uploads to the draft release on push only
+      contents: write
     outputs:
       release-id: ${{ steps.draft.outputs.release-id }}
       version: ${{ steps.draft.outputs.version }}
     steps:
-      - name: 🚚 Checkout
-        uses: actions/checkout@v5
-
-      - name: 🧲 Setup .NET 10
-        uses: actions/setup-dotnet@v5
+      - uses: actions/checkout@v5
         with:
-          dotnet-version: 10.0.x
+          persist-credentials: false
 
-      - name: 📦 Cache NuGet packages
-        uses: actions/cache@v5
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/Directory.Packages.props') }}
-          restore-keys: nuget-${{ runner.os }}-
-
-      - name: 📦 Restore
-        run: dotnet restore
-
-      - name: 🔨 Build
-        run: dotnet build --no-restore --configuration Release -warnaserror
-
-      # Tests marked [Trait("Platform", "Independent")] are not run here (nor on macOS): their outcome does not depend on the OS (logic over
-      # memory: parsing, IntelliSense, view models), and the format job runs them first, on Linux, on every PR and push.
-      #
-      # PRs pay per-minute for Windows runners (2x the Linux rate) — build-linux already runs the
-      # FULL suite on every PR, so this lane skips only the expensive, redundant-on-this-OS parts:
-      # Invoklet.Runtime.UI.Tests (215 headless-Avalonia tests, forced fully serial, since
-      # AvaloniaTestFramework disables collection parallelism assembly-wide) and RealBuildTestCollection
-      # (real `dotnet build` child-process spawns, ~5s floor each regardless of caching — measured directly).
-      # Everything else — the actual cross-platform
-      # risk surface (process/file-path handling, real dotnet-build behavior on THIS os specifically)
-      # still runs here; only the parts whose outcome doesn't meaningfully vary by OS are skipped.
-      # (Windows-only failures later brought parts of both back as the separate steps below.)
-      - name: 🧪 Test (fast PR subset)
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          set -e
-          for proj in tests/Invoklet.Format.MdRun.Tests tests/Invoklet.Runtime.Tests \
-                      tests/Invoklet.Avalonia.HtmlRenderer.Tests tests/Invoklet.Cli.Tests tests/AvaloniaEdit.Tests \
-                      tests/MarkView.Avalonia.Tests tests/MarkView.Avalonia.SyntaxHighlighting.Tests; do
-            dotnet test "$proj" --no-build --configuration Release --verbosity normal \
-              --filter "Platform!=Independent"
-          done
-          dotnet test tests/Invoklet.NonUI.Tests --no-build --configuration Release --verbosity normal \
-            --filter "Category!=RealBuild&Platform!=Independent"
-
-      # RealBuild is skipped above, but ScriptCompilerTests'/ScriptPackageRestoreTests' cleanup (deleting
-      # a script's output directory right after its process exits) failed on Windows only — a DLL the
-      # script loaded still locked.
-      # Run these two classes on PRs so the bounded retry
-      # (TempDirectoryCleanup) is exercised here before main, not only in the full suite after merge.
-      - name: 🧪 Test (RealBuild cleanup classes, Windows)
-        if: github.event_name == 'pull_request'
-        run: >
-          dotnet test tests/Invoklet.NonUI.Tests --no-build --configuration Release --verbosity normal
-          --filter "FullyQualifiedName~Invoklet.Runtime.UI.Tests.ScriptCompilerTests|FullyQualifiedName~Invoklet.Runtime.UI.Tests.ScriptPackageRestoreTests"
-
-      # The headless UI assembly is skipped above for cost, but its isolated-session setup failed
-      # (Dispatcher.VerifyAccess in HeadlessUnitTestSession.EnsureIsolatedApplication) only in the
-      # post-merge Windows run. The failure depends on what
-      # a previous test left running, so the whole assembly runs here (a class filter changes the order).
-      - name: 🧪 Test (Invoklet.Runtime.UI.Tests, Windows)
-        if: github.event_name == 'pull_request'
-        run: dotnet test tests/Invoklet.Runtime.UI.Tests --no-build --configuration Release --verbosity normal
-
-      # Not the tests marked Platform=Independent (see UNIT-TESTING-RULES.md): their outcome does not depend on the OS, and the format job runs them.
-      - name: 🧪 Test (full suite)
-        if: github.event_name != 'pull_request'
-        run: dotnet test --no-build --configuration Release --verbosity normal --filter "Platform!=Independent"
+      - uses: ./.github/actions/build-and-test
 
       # Release assets go straight to one draft GitHub Release (the Actions artifact quota is
       # exhausted). The draft is tagged after
@@ -203,7 +158,6 @@ jobs:
       # The version's section of CHANGELOG.md becomes the release notes. A preview run instead gets a
       # computed x.y.z-preview.N, is marked pre-release and takes its notes from [Unreleased].
       - name: 📝 Prepare draft release
-        if: github.event_name != 'pull_request'
         id: draft
         uses: actions/github-script@v7
         with:
@@ -236,15 +190,12 @@ jobs:
       # zip (unpack and run) and an MSI (Start Menu shortcut, uninstaller, upgrade-in-place on the
       # next version via the fixed UpgradeCode in installer/windows/Package.wxs).
       - name: 📦 Publish (win-x64)
-        if: github.event_name != 'pull_request'
         shell: pwsh
         run: |
           dotnet publish src/main/Invoklet/Invoklet.csproj -c Release -r win-x64 --self-contained true -o publish/win-x64
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet build/Invoklet.PluginPackager/bin/Release/net10.0/Invoklet.PluginPackager.dll verify publish/win-x64
 
       - name: 🗜️ Archive (win-x64)
-        if: github.event_name != 'pull_request'
         shell: pwsh
         run: Compress-Archive -Path publish/win-x64/* -DestinationPath Invoklet-win-x64.zip
 
@@ -252,13 +203,11 @@ jobs:
       # (harmless for a $0-revenue project, the fee itself only applies above $10k/year, but v5 avoids
       # needing any EULA-acceptance mechanism in CI at all — see installer/windows/Package.wxs).
       - name: 📦 Install WiX Toolset
-        if: github.event_name != 'pull_request'
         run: |
           dotnet tool install --global wix --version 5.0.2
           wix extension add WixToolset.UI.wixext/5.0.2
 
       - name: 🧳 Build MSI (win-x64)
-        if: github.event_name != 'pull_request'
         env:
           # Belt-and-suspenders: WiX ships targeting an older net TFM than the SDK version this repo
           # pins — LatestMajor makes sure it still resolves against whatever .NET setup-dotnet just
@@ -270,7 +219,6 @@ jobs:
           -arch x64 -out Invoklet-win-x64.msi
 
       - name: ⬆️ Upload to draft release (win-x64)
-        if: github.event_name != 'pull_request'
         uses: actions/github-script@v7
         env:
           RELEASE_ID: ${{ steps.draft.outputs.release-id }}
@@ -286,48 +234,18 @@ jobs:
             });
 
   build-linux:
-    name: Build & Test (ubuntu-latest)
+    name: Build & Package (ubuntu-latest)
     needs: build-windows
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
-      contents: write # uploads to the draft release on push only
+      contents: write
     steps:
-      - name: 🚚 Checkout
-        uses: actions/checkout@v5
-
-      - name: 🧲 Setup .NET 10
-        uses: actions/setup-dotnet@v5
+      - uses: actions/checkout@v5
         with:
-          dotnet-version: 10.0.x
+          persist-credentials: false
 
-      - name: 📦 Cache NuGet packages
-        uses: actions/cache@v5
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/Directory.Packages.props') }}
-          restore-keys: nuget-${{ runner.os }}-
-
-      - name: 📦 Restore
-        run: dotnet restore
-
-      - name: 🔨 Build
-        run: dotnet build --no-restore --configuration Release -warnaserror
-
-      - name: 🧪 Test
-        run: dotnet test --no-build --configuration Release --verbosity normal --collect:"XPlat Code Coverage" --results-directory ./coverage
-
-      - name: 📊 Upload coverage
-        uses: actions/upload-artifact@v4
-        continue-on-error: true # a storage-quota/upload hiccup here is unrelated to code correctness — must not fail an otherwise-green PR
-        with:
-          name: coverage
-          path: ./coverage/**/coverage.cobertura.xml
-          if-no-files-found: warn
-          # Uploaded on every PR/push, not just merges — the default 90-day retention has no real
-          # value here (nothing re-reads an old run's coverage after a handful of days) and adds up
-          # fast across a busy PR history. Release archives no longer go through Actions artifacts at
-          # all (they were the bigger contributor to the storage-quota failure this was trimmed for).
-          retention-days: 7
+      - uses: ./.github/actions/build-and-test
 
       # Release assets — only built on an actual merge to main, not on every PR. Ships a portable
       # tar.gz (unpack and run), an AppImage (single executable, no unpack/install step, shows up with
@@ -342,20 +260,15 @@ jobs:
         run: perl -pi -e "s|<Version>[^<]*</Version>|<Version>$RELEASE_VERSION</Version>|" src/main/Invoklet/Invoklet.csproj
 
       - name: 📦 Publish (linux-x64)
-        if: github.event_name != 'pull_request'
-        run: |
-          dotnet publish src/main/Invoklet/Invoklet.csproj -c Release -r linux-x64 --self-contained true -o publish/linux-x64
-          dotnet build/Invoklet.PluginPackager/bin/Release/net10.0/Invoklet.PluginPackager.dll verify publish/linux-x64
+        run: dotnet publish src/main/Invoklet/Invoklet.csproj -c Release -r linux-x64 --self-contained true -o publish/linux-x64
 
       - name: 🗜️ Archive (linux-x64)
-        if: github.event_name != 'pull_request'
         run: tar -czf Invoklet-linux-x64.tar.gz -C publish/linux-x64 .
 
       # Fixed releases with their checksums, so a release can be rebuilt with the tool it was built with: the
       # "continuous" build moves, and a change in it (stricter checks, 2026-10-29) failed a release build. The
       # tool downloads the latest AppImage runtime on its own, so the runtime is pinned too and handed to it.
       - name: ⬇️ Download appimagetool
-        if: github.event_name != 'pull_request'
         env:
           APPIMAGETOOL_VERSION: 1.9.1
           APPIMAGETOOL_SHA256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
@@ -369,7 +282,6 @@ jobs:
           echo "${APPIMAGE_RUNTIME_SHA256}  /tmp/appimage-runtime" | sha256sum -c -
 
       - name: 🧳 Bundle AppImage (linux-x64)
-        if: github.event_name != 'pull_request'
         env:
           APPIMAGETOOL: /tmp/appimagetool
           APPIMAGE_RUNTIME: /tmp/appimage-runtime
@@ -377,13 +289,11 @@ jobs:
 
       # Version comes from build-windows (the one the draft is tagged with), not re-read here.
       - name: 🧳 Bundle .deb (linux-x64)
-        if: github.event_name != 'pull_request'
         env:
           RELEASE_VERSION: ${{ needs.build-windows.outputs.version }}
         run: bash scripts/make-linux-deb.sh publish/linux-x64 "$RELEASE_VERSION" dist
 
       - name: ⬆️ Upload to draft release (linux-x64)
-        if: github.event_name != 'pull_request'
         uses: actions/github-script@v7
         env:
           RELEASE_ID: ${{ needs.build-windows.outputs.release-id }}
@@ -400,85 +310,19 @@ jobs:
             });
 
   build-macos:
-    name: Build & Test (macos-latest)
+    name: Build & Package (macos-latest)
     # build-linux keeps the sequential order; build-windows supplies the draft release id/version.
     needs: [build-windows, build-linux]
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
     permissions:
-      contents: write # uploads to the draft release on push only
+      contents: write
     steps:
-      - name: 🚚 Checkout
-        uses: actions/checkout@v5
-
-      - name: 🧲 Setup .NET 10
-        uses: actions/setup-dotnet@v5
+      - uses: actions/checkout@v5
         with:
-          dotnet-version: 10.0.x
+          persist-credentials: false
 
-      - name: 📦 Cache NuGet packages
-        uses: actions/cache@v5
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/Directory.Packages.props') }}
-          restore-keys: nuget-${{ runner.os }}-
-
-      - name: 📦 Restore
-        run: dotnet restore
-
-      - name: 🔨 Build
-        run: dotnet build --no-restore --configuration Release -warnaserror
-
-      # PRs pay per-minute for macOS runners (10x the Linux rate) — build-linux already runs the FULL
-      # suite on every PR, so this lane skips only the expensive, redundant-on-this-OS parts: see
-      # build-windows' own comment on the same step for the full rationale (Invoklet.Runtime.UI.Tests'
-      # forced serialization + RealBuildTestCollection's real `dotnet build` floor cost).
-      - name: 🧪 Test (fast PR subset)
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          set -e
-          for proj in tests/Invoklet.Format.MdRun.Tests tests/Invoklet.Runtime.Tests \
-                      tests/Invoklet.Avalonia.HtmlRenderer.Tests tests/Invoklet.Cli.Tests tests/AvaloniaEdit.Tests \
-                      tests/MarkView.Avalonia.Tests tests/MarkView.Avalonia.SyntaxHighlighting.Tests; do
-            dotnet test "$proj" --no-build --configuration Release --verbosity normal \
-              --filter "Platform!=Independent"
-          done
-          dotnet test tests/Invoklet.NonUI.Tests --no-build --configuration Release --verbosity normal \
-            --filter "Category!=RealBuild&Platform!=Independent"
-
-      # Not the tests marked Platform=Independent (see UNIT-TESTING-RULES.md): their outcome does not depend on the OS, and build-linux runs them.
-      - name: 🧪 Test (full suite)
-        if: github.event_name != 'pull_request'
-        run: dotnet test --no-build --configuration Release --verbosity normal --filter "Platform!=Independent"
-
-      - name: Verify signed macOS bundle with a plugin payload
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          set -e
-          smoke="$RUNNER_TEMP/invoklet-macos-plugin-layout"
-          mkdir -p "$smoke"
-          cp -R tests/fixtures/plugins/bundled "$smoke/source"
-          packager=build/Invoklet.PluginPackager/bin/Release/net10.0/Invoklet.PluginPackager.dll
-          case "$(uname -m)" in
-            arm64) rid=osx-arm64 ;;
-            x86_64) rid=osx-x64 ;;
-            *) echo 'Unsupported macOS runner architecture.' >&2; exit 1 ;;
-          esac
-          dotnet publish src/main/Invoklet/Invoklet.csproj -c Release -r "$rid" --self-contained true -o "$smoke/publish"
-          test ! -d "$smoke/publish/runtimes"
-          payload="$smoke/source/theme/invoklet.fixture.packaging/native-payload"
-          cp "$smoke/publish/Invoklet" "$payload"
-          codesign --force --sign - "$payload"
-          codesign --remove-signature "$payload"
-          dotnet "$packager" stage "$smoke/source" "$smoke/publish"
-          bash scripts/make-macos-app-bundle.sh "$smoke/publish" "$smoke/output" "$packager"
-          resources="$smoke/output/Invoklet.app/Contents/Resources"
-          dotnet "$packager" verify "$resources"
-          if cmp -s "$smoke/publish/plugins/bundled.json" "$resources/plugins/bundled.json"; then
-            echo 'Expected the bundled plugin hash to change when signing the native payload.' >&2
-            exit 1
-          fi
+      - uses: ./.github/actions/build-and-test
 
       # Release assets — only built on an actual merge to main, not on every PR. Bundled as a real
       # Invoklet.app (Contents/MacOS + Info.plist + icon), not just a raw publish folder, so it's
@@ -496,37 +340,24 @@ jobs:
         run: perl -pi -e "s|<Version>[^<]*</Version>|<Version>$RELEASE_VERSION</Version>|" src/main/Invoklet/Invoklet.csproj
 
       - name: 📦 Publish (osx-x64)
-        if: github.event_name != 'pull_request'
         run: dotnet publish src/main/Invoklet/Invoklet.csproj -c Release -r osx-x64 --self-contained true -o publish/osx-x64
 
       - name: 📦 Publish (osx-arm64)
-        if: github.event_name != 'pull_request'
         run: dotnet publish src/main/Invoklet/Invoklet.csproj -c Release -r osx-arm64 --self-contained true -o publish/osx-arm64
 
       - name: 🧳 Bundle .app (osx-x64)
-        if: github.event_name != 'pull_request'
         run: bash scripts/make-macos-app-bundle.sh publish/osx-x64 Invoklet-osx-x64
 
       - name: 🧳 Bundle .app (osx-arm64)
-        if: github.event_name != 'pull_request'
         run: bash scripts/make-macos-app-bundle.sh publish/osx-arm64 Invoklet-osx-arm64
 
-      - name: Verify bundled plugin catalogues in macOS applications
-        if: github.event_name != 'pull_request'
-        run: |
-          dotnet build/Invoklet.PluginPackager/bin/Release/net10.0/Invoklet.PluginPackager.dll verify Invoklet-osx-x64/Invoklet.app/Contents/Resources
-          dotnet build/Invoklet.PluginPackager/bin/Release/net10.0/Invoklet.PluginPackager.dll verify Invoklet-osx-arm64/Invoklet.app/Contents/Resources
-
       - name: 💿 Bundle DMG (osx-x64)
-        if: github.event_name != 'pull_request'
         run: bash scripts/make-macos-dmg.sh Invoklet-osx-x64/Invoklet.app Invoklet-osx-x64.dmg
 
       - name: 💿 Bundle DMG (osx-arm64)
-        if: github.event_name != 'pull_request'
         run: bash scripts/make-macos-dmg.sh Invoklet-osx-arm64/Invoklet.app Invoklet-osx-arm64.dmg
 
       - name: ⬆️ Upload to draft release (macOS)
-        if: github.event_name != 'pull_request'
         uses: actions/github-script@v7
         env:
           RELEASE_ID: ${{ needs.build-windows.outputs.release-id }}

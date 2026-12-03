@@ -23,34 +23,20 @@ public static class PluginStartup
 
     private static string UserDataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Invoklet");
 
-    private static PluginInventoryStore InventoryStore => new(Path.Combine(UserDataDirectory, PluginInventory.FileName));
+    public static string UserPluginDirectory => Path.Combine(UserDataDirectory, "plugins");
+
+    public static PluginInventoryStore InventoryStore => new(Path.Combine(UserDataDirectory, PluginInventory.FileName));
 
     public static PluginInventory ReadUserInventory() =>
-        InventoryStore.Read(ReadBundledCatalog(BundledDirectory()), ReplacedThemeIds);
+        InventoryStore.Read(ReadBundledCatalog(), ReplacedThemeIds);
 
     public static void SetPluginEnabled(string id, bool enabled, PluginSession session)
     {
         var roles = session.Find(id)?.Manifest.Roles
             ?? session.Rejected.FirstOrDefault(plugin => plugin.Id == id && plugin.Trust == PluginTrust.Bundled)?.Manifest?.Roles;
-        InventoryStore.SetEnabled(id, enabled, ReadBundledCatalog(BundledDirectory()), ReplacedThemeIds,
-            roles?.Keys.Select(PluginRoles.Name).ToArray(), session, Path.Combine(UserDataDirectory, "plugins"));
+        InventoryStore.SetEnabled(id, enabled, ReadBundledCatalog(), ReplacedThemeIds,
+            roles?.Keys.Select(PluginRoles.Name).ToArray(), session, UserPluginDirectory);
     }
-
-    /// <summary>
-    /// The NuGet feed the Plugins page offers packages from: the anonymous static feed the plugins repository deploys to GitHub
-    /// Pages, because GitHub Packages asks for a token even for public packages.
-    /// </summary>
-    public const string DefaultPluginFeed = "https://tervforge.github.io/invoklet-plugins/v3/index.json";
-
-    /// <summary>Points the Plugins page at another NuGet v3 feed, such as a local test feed.</summary>
-    public const string PluginFeedVariable = "INVOKLET_PLUGIN_FEED";
-
-    public static PluginFeedResolver CreatePluginFeed() =>
-        new(new NuGetPluginFeed(Environment.GetEnvironmentVariable(PluginFeedVariable) is { Length: > 0 } feed ? feed : DefaultPluginFeed),
-            ApplicationVersion, ReadBundledCatalog(BundledDirectory()));
-
-    public static PluginPackageInstaller CreatePluginInstaller() =>
-        new(Path.Combine(UserDataDirectory, "plugins"), InventoryStore, ReadBundledCatalog(BundledDirectory()));
 
     private static string BundledDirectory()
     {
@@ -63,6 +49,8 @@ public static class PluginStartup
         }
         return bundledDirectory;
     }
+
+    public static BundledPluginCatalog ReadBundledCatalog() => ReadBundledCatalog(BundledDirectory());
 
     private static BundledPluginCatalog ReadBundledCatalog(string directory) =>
         BundledPluginCatalog.Read(Path.Combine(directory, BundledPluginCatalog.FileName));
@@ -77,7 +65,7 @@ public static class PluginStartup
             ApplicationVersion = ApplicationVersion,
             BundledDirectory = bundledDirectory,
             BundledCatalog = bundledCatalog,
-            UserDirectory = Path.Combine(UserDataDirectory, "plugins"),
+            UserDirectory = UserPluginDirectory,
             Inventory = InventoryStore.Read(bundledCatalog, ReplacedThemeIds),
             DevelopmentDirectory = developmentDirectory,
             LoadThemePackages = roleHandlers?.Any(handler => handler.Role == Invoklet.Plugins.PluginRole.Theme) == true,
