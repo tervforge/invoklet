@@ -405,6 +405,30 @@ public class OutputHtmlViewTests
         Assert.Equal(0, view.ScrollOffsetForTests.Y);
     }
 
+    // The page is laid out before it is shown, at the width of the panel then: a narrower panel lays it out again.
+    [AvaloniaFact]
+    public async Task NarrowerPanel_Should_WrapTheTextAgain()
+    {
+        var view = new OutputHtmlView();
+        var vm = new OutputHtmlViewModel();
+        var host = new ContentControl { Content = view, Width = 600, Height = 100 };
+        var window = new Window { Content = host, Width = 600, Height = 100 };
+        window.Show();
+        view.DataContext = vm;
+        vm.Append($"<div>{string.Join(' ', Enumerable.Repeat("word", 100))}</div>");
+        await FlushPendingApply(view);
+        window.UpdateLayout();
+        var scroll = view.FindControl<ScrollViewer>("OutputScroll")!;
+        var wide = scroll.Extent.Height;
+
+        host.Width = 300;
+        window.UpdateLayout();
+        await FlushPendingApply(view);
+        window.UpdateLayout();
+
+        Assert.True(scroll.Extent.Height > wide * 1.5, $"expected the text to wrap into more lines: {wide} -> {scroll.Extent.Height}");
+    }
+
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
