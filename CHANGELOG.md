@@ -3,6 +3,13 @@
 Notable changes in each Invoklet release. Downloads are on the
 [releases page](https://github.com/tervforge/invoklet/releases).
 
+## [Unreleased]
+
+### Changed
+
+- Limit the amount of HTML retained by Results and show a notice when output is omitted.
+- Release Results memory when closing a tab or clearing the previous output.
+
 ## [0.14.1] — 2026-12-04
 
 ### Changed

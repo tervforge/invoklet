@@ -97,8 +97,7 @@ public partial class EditorsTabItemControl
         // A new document frees the text, its undo history and the highlighting tokens of every line.
         editor.Document = new TextDocument();
         editor.IsReadOnly = true;
-        State.Output.Clear();
-        State.DumpContainerBlocks.Clear();
+        ClearOutput();
         _vm.IsDirty = dirty;
     }
 
@@ -235,7 +234,7 @@ public partial class EditorsTabItemControl
     // Shows the output of the last run the script's folder holds, for a tab opened again.
     private void LoadRunOutput()
     {
-        if (State.Output.Content.Length > 0 || State.OutputDirectory is not { } folder) return;
+        if (State.Output.HasContent || State.OutputDirectory is not { } folder) return;
         if (!_prefs.Editor.ResultsKeepOutput)
         {
             _ = InOutputQueue(() => { RunOutputFile.Delete(folder); return true; });
@@ -276,11 +275,11 @@ public partial class EditorsTabItemControl
     private void RestoreOutput(TabOutputState? output)
     {
         if (output is null) return;
-        State.Output.Clear();
-        State.Output.Append(output.Content);
+        ClearOutput();
+        var retained = State.Output.Restore(output.Content);
         _vm.HadRunError = output.HadRunError;
-        State.DumpContainerBlocks.Clear();
-        foreach (var (id, block) in output.DumpContainerBlocks) State.DumpContainerBlocks[id] = block;
+        if (retained)
+            foreach (var (id, block) in output.DumpContainerBlocks) State.DumpContainerBlocks[id] = block;
     }
 
     // The text and the caret for the session checkpoint: while the content is on disk, from there. A

@@ -284,11 +284,12 @@ public class OutputHtmlViewTests
         try
         {
             var vm = (OutputHtmlViewModel)view.DataContext!;
+            var initialApplyCount = view.ApplyCount;
             for (var i = 0; i < 1000; i++)
                 vm.Append($"<div>{i}</div>");
             await FlushPendingApply(view);
 
-            Assert.Equal(2, view.ApplyCount); // one for the initial bind, one for the whole burst
+            Assert.Equal(initialApplyCount + 1, view.ApplyCount);
             var html = view.RenderedHtml;
             Assert.Contains("<body><div>0</div>", html);
             Assert.Contains("<div>999</div></body>", html);
@@ -325,6 +326,55 @@ public class OutputHtmlViewTests
             await FlushPendingApply(view);
 
             Assert.Contains("while-detached", view.RenderedHtml);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Clear_AfterDisplayingResults_DropsTheOldDocumentBeforeTheNextRun()
+    {
+        var (window, view) = await ShowFocusedAsync("<div>old output</div>");
+        try
+        {
+            var old = Assert.IsAssignableFrom<IDocument>(view.RenderedDocument);
+            var model = (OutputHtmlViewModel)view.DataContext!;
+
+            model.Clear();
+            await FlushPendingApply(view);
+
+            Assert.Null(view.RenderedDocument);
+
+            model.Append("<div>new output</div>");
+            await FlushPendingApply(view);
+
+            Assert.NotSame(old, view.RenderedDocument);
+            Assert.Contains("new output", view.RenderedHtml);
+            Assert.DoesNotContain("old output", view.RenderedHtml);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Release_WhileStillAttached_DropsTheDocumentAndStopsRenderingUpdates()
+    {
+        var (window, view) = await ShowFocusedAsync("<div>old output</div>");
+        try
+        {
+            var model = (OutputHtmlViewModel)view.DataContext!;
+            model.Append("<div>queued output</div>");
+
+            view.Release();
+            await FlushPendingApply(view);
+
+            Assert.Null(view.DataContext);
+            Assert.Null(view.RenderedDocument);
+            Assert.Null(view.FindControl<HtmlLabel>("OutputHtml")!.Document);
         }
         finally
         {

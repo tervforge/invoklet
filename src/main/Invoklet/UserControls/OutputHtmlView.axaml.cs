@@ -97,6 +97,15 @@ public partial class OutputHtmlView : UserControl
         };
     }
 
+    internal void Release()
+    {
+        Unbind();
+        DataContext = null;
+        ClearDocument();
+        _toggledBoxes.Clear();
+        _keyboardLink = null;
+    }
+
     private void Rebind()
     {
         var vm = this.IsAttachedToVisualTree() ? DataContext as OutputHtmlViewModel : null;
@@ -140,8 +149,12 @@ public partial class OutputHtmlView : UserControl
         _resizePending = false;
         if (_boundModel is not { } vm) return;
 
-        // Release the old renderer state before preparing the empty page.
-        if (!vm.HasContent) ClearDocument();
+        if (!vm.HasContent)
+        {
+            ClearDocument();
+            return;
+        }
+
         if (_renderCancellation is not null)
             _modelChangedWhileRendering = true;
         else
@@ -426,16 +439,31 @@ public partial class OutputHtmlView : UserControl
 
     private void ClearDocument()
     {
-        var pending = _renderCancellation;
-        _renderCancellation = null;
         _modelChangedWhileRendering = false;
-        pending?.Cancel();
+        _renderCancellation?.Cancel();
         OutputHtml.Document = null;
-        _document?.Context.Dispose();
+        var document = _document;
         _document = null;
+        if (document is not null)
+        {
+            if (Rendering.IsCompleted) document.Context.Dispose();
+            else _ = DisposeAfterRenderingAsync(document, Rendering);
+        }
         _shownPage = null;
         _scrollToRestore = null;
         _scrollToEndPending = false;
+    }
+
+    private static async Task DisposeAfterRenderingAsync(IDocument document, Task rendering)
+    {
+        try
+        {
+            await rendering;
+        }
+        finally
+        {
+            document.Context.Dispose();
+        }
     }
 
     private void ReplaceDocument(IDocument document, HtmlDocument prepared)
