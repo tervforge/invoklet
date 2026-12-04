@@ -9,6 +9,7 @@ Notable changes in each Invoklet release. Downloads are on the
 
 - Limit the amount of HTML retained by Results and show a notice when output is omitted.
 - Release Results memory when closing a tab or clearing the previous output.
+- Release cached text and embedded fonts when Results pages are replaced or closed.
 
 ## [0.14.1] — 2026-12-04
 
