@@ -85,6 +85,25 @@ public class EditorTabsControlResidencyTests
         return (tabs, vm, folder, spill);
     }
 
+    [AvaloniaFact]
+    public async Task CloseTab_WithResults_ReleasesTheTabOutput()
+    {
+        var (tabs, vm, folder, _) = CreateHarness();
+        try
+        {
+            var tab = await FirstTabAsync(tabs, vm);
+            var control = tabs.ControlForTests(tab)!;
+            control.State.Output.Append("<div>stored output</div>");
+            control.State.DumpContainerBlocks["1"] = "<div>stored output</div>";
+
+            vm.CloseTab(tab);
+
+            Assert.Empty(control.State.Output.Content);
+            Assert.Empty(control.State.DumpContainerBlocks);
+        }
+        finally { tabs.Dispose(); Directory.Delete(folder, true); }
+    }
+
     private static int Loaded(EditorTabsControl tabs, MainWindowViewModel vm) => vm.Tabs.Count(tabs.IsLoadedForTests);
 
     private static string EditorText(EditorTabsControl tabs, EditorTabItemViewModel tab) => tabs.ControlForTests(tab)!.State.Editor.Text;

@@ -30,6 +30,11 @@ public partial class OutputHtmlView : UserControl
     private bool _modelChangedWhileRendering;
     private bool _scrollToEndPending;
     private IDocument? _document;
+    // The page the document holds, and whether its markup ended with every element closed.
+    private (ResultsPage Page, bool EndsClosed)? _shownPage;
+    private const string EndMark = "invoklet-end";
+    // Top-level output nodes laid out on the UI thread at a time when output is appended (about a few ms each).
+    private const int AppendedNodesPerSlice = 16;
     private CancellationTokenSource? _renderCancellation;
     private Vector? _scrollToRestore;
     private double _viewportWidth;
@@ -94,6 +99,15 @@ public partial class OutputHtmlView : UserControl
         };
     }
 
+    internal void Release()
+    {
+        Unbind();
+        DataContext = null;
+        ClearDocument();
+        _toggledBoxes.Clear();
+        _keyboardLink = null;
+    }
+
     private void Rebind()
     {
         var vm = this.IsAttachedToVisualTree() ? DataContext as OutputHtmlViewModel : null;
@@ -137,8 +151,12 @@ public partial class OutputHtmlView : UserControl
         _resizePending = false;
         if (_boundModel is not { } vm) return;
 
-        // Release the old renderer state before preparing the empty page.
-        if (!vm.HasContent) ClearDocument();
+        if (!vm.HasContent)
+        {
+            ClearDocument();
+            return;
+        }
+
         if (_renderCancellation is not null)
             _modelChangedWhileRendering = true;
         else
@@ -153,30 +171,76 @@ public partial class OutputHtmlView : UserControl
         _modelChangedWhileRendering = false;
         var page = new ResultsPage(vm.Content, vm.Css, _toggledBoxes.ToHashSet(), ShowGeneratedLabels,
             ActualThemeVariant, _editorTheme);
-        var withSelection = _document?.GetSelection().IsCollapsed == false;
-        Rendering = RenderAsync(page, DocumentViewport(), keepPosition, withSelection, cancellation);
+        Rendering = RenderAsync(page, DocumentViewport(), keepPosition, cancellation);
     }
 
-    private async Task RenderAsync(ResultsPage page, Size viewport, bool keepPosition, bool withSelection, CancellationTokenSource cancellation)
+    private async Task RenderAsync(ResultsPage page, Size viewport, bool keepPosition, CancellationTokenSource cancellation)
     {
         IDocument? document = null;
         try
         {
-            var result = await Task.Run(() =>
-                ParseAndPrepareDocumentAsync(PageOf(page), viewport, withSelection, cancellation.Token), cancellation.Token);
+            var previous = _document;
+            // Output that only grew: just the new part is parsed, then appended to the page shown.
+            if (previous is not null && AddedPartOf(page) is { } added)
+            {
+                var addedDocument = await Task.Run(() => ParseDocumentAsync(PageOf(added, withMenus: false), selectable: false,
+                    cancellation.Token), cancellation.Token);
+                try
+                {
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    if (ReferenceEquals(previous, _document) &&
+                        await AppendAndShowAsync(previous, addedDocument, 0, page, TakeEndMark(addedDocument), viewport, keepPosition,
+                            cancellation.Token))
+                    {
+                        ApplyCount++;
+                        return;
+                    }
+                }
+                finally
+                {
+                    addedDocument.Context.Dispose();
+                }
+            }
+
+            var result = await Task.Run(async () =>
+            {
+                var parsed = await ParseDocumentAsync(PageOf(page, !ResultsBoxes.AnyIn(page.Content)), selectable: true,
+                    cancellation.Token).ConfigureAwait(false);
+                var endsClosed = TakeEndMark(parsed);
+                return (Document: parsed, EndsClosed: endsClosed, KeptNodes: previous is null ? -1 : CountKeptNodes(previous, parsed));
+            }, cancellation.Token);
             document = result.Document;
             cancellation.Token.ThrowIfCancellationRequested();
 
-            var (prepared, width) = (result.Prepared, result.Width);
+            // Output that only grew is appended to the page shown, which lays out the new part only.
+            var grew = result.KeptNodes >= 0 && ReferenceEquals(previous, _document) &&
+                       previous!.Body?.ChildNodes.Length == result.KeptNodes;
+            if (grew && await AppendAndShowAsync(previous!, result.Document, result.KeptNodes, page, result.EndsClosed, viewport,
+                    keepPosition, cancellation.Token))
+            {
+                ApplyCount++;
+                return;
+            }
+
+            var width = await Task.Run(() => MeasureDocumentWidth(result.Document, viewport), cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
             // A resize or an initial layout can change the viewport while this document is being built.
             for (var current = DocumentViewport(); current.Width != viewport.Width; current = DocumentViewport())
             {
                 viewport = current;
-                (prepared, width) = await Task.Run(() => PrepareDocument(result.Document, viewport, withSelection), cancellation.Token);
+                width = await Task.Run(() => MeasureDocumentWidth(result.Document, viewport), cancellation.Token);
                 cancellation.Token.ThrowIfCancellationRequested();
             }
 
-            var previous = _document;
+            // The whole page is laid out here rather than on the UI thread when it is shown: with a long output that took
+            // seconds, and a script writing all the time left the UI no time to respond.
+            // The document's own device, as measured: a page that fits the viewport is not laid out a second time.
+            var device = (DefaultRenderDevice)result.Document.Context.GetService<IRenderDevice>()!;
+            device.ViewPortWidth = Math.Max(1, (int)Math.Round(Math.Max(width, viewport.Width)));
+            device.ViewPortHeight = (int)viewport.Height;
+            var prepared = await Task.Run(() => HtmlControl.PrepareDocument(result.Document, device), cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
+
             var hasSelection = previous?.GetSelection().IsCollapsed == false;
             var offset = keepPosition || hasSelection ? OutputScroll.Offset : (Vector?)null;
             SetDocumentWidth(viewport.Width, width);
@@ -184,6 +248,7 @@ public partial class OutputHtmlView : UserControl
             ReplaceDocument(document, prepared);
             document = null;
 
+            _shownPage = (page, result.EndsClosed);
             _scrollToRestore = offset;
             _scrollToEndPending = offset is null;
             ApplyCount++;
@@ -207,8 +272,40 @@ public partial class OutputHtmlView : UserControl
         }
     }
 
-    private static async Task<(IDocument Document, HtmlDocument Prepared, double Width)> ParseAndPrepareDocumentAsync(
-        string html, Size viewport, bool withSelection, CancellationToken cancellationToken)
+    // The part a page adds to the page shown, if that part alone transforms and parses into the nodes the whole page would add.
+    private ResultsPage? AddedPartOf(ResultsPage page)
+    {
+        if (_shownPage is not ({ } shown, true) || shown.Css != page.Css || shown.ShowGeneratedLabels != page.ShowGeneratedLabels ||
+            shown.Theme != page.Theme || !ReferenceEquals(shown.EditorTheme, page.EditorTheme) || !shown.ToggledBoxes.SetEquals(page.ToggledBoxes) ||
+            page.Content.Length <= shown.Content.Length || !page.Content.StartsWith(shown.Content, StringComparison.Ordinal))
+            return null;
+
+        var added = page.Content[shown.Content.Length..];
+        // Output without boxes numbers its table menus across the whole page.
+        var boxes = ResultsBoxes.AnyIn(shown.Content);
+        if (boxes != ResultsBoxes.AnyIn(page.Content) || !boxes && added.Contains("<table", StringComparison.OrdinalIgnoreCase))
+            return null;
+        return page with { Content = added, Css = "" };
+    }
+
+    // Whether the parser closed every element of the body before its end, so that markup appended later starts at the top level.
+    // Formatting the parser would reconstruct after a closed element (the b in <div><b>x</div>) is not carried over: the added
+    // part, parsed on its own, starts without it. Dump() output is well-formed, so only broken raw HTML shows it.
+    private static bool TakeEndMark(IDocument document)
+    {
+        // The mark is the last node parsed: inside the innermost element left open, if any.
+        for (var node = document.Body?.LastChild; node is not null; node = node.LastChild)
+        {
+            if (node is not IComment { Data: EndMark }) continue;
+            var closed = ReferenceEquals(node.Parent, document.Body);
+            node.RemoveFromParent();
+            return closed;
+        }
+
+        return false;
+    }
+
+    private static async Task<IDocument> ParseDocumentAsync(string html, bool selectable, CancellationToken cancellationToken)
     {
         // Results can be restored from disk. Load only markup and inline assets from the document itself.
         var context = BrowsingContext.New(Configuration.Default.WithCss().WithRenderDevice(new DefaultRenderDevice()));
@@ -230,8 +327,9 @@ public partial class OutputHtmlView : UserControl
                 value.AppendChild(quote.Clone(true));
             }
             cancellationToken.ThrowIfCancellationRequested();
-            var (prepared, width) = PrepareDocument(document, viewport, withSelection);
-            return (document, prepared, width);
+            // Laid out with the geometry of its text from the start: the layout stays the page's until it changes.
+            if (selectable) document.Context.GetDomHarness().IsTextSelectionEnabled = true;
+            return document;
         }
         catch
         {
@@ -289,17 +387,110 @@ public partial class OutputHtmlView : UserControl
         return next;
     }
 
+    // The nodes of the page shown that the next page starts with, if it only adds nodes after them; else -1.
+    private static int CountKeptNodes(IDocument previous, IDocument next)
+    {
+        if (previous.Body is not { } body || next.Body is not { } nextBody ||
+            next.Head is not { } head || previous.Head?.Equals(head) != true)
+            return -1;
+
+        var count = body.ChildNodes.Length;
+        var newNodes = nextBody.ChildNodes;
+        if (newNodes.Length <= count) return -1;
+        for (var i = 0; i < count; i++)
+        {
+            if (!body.ChildNodes[i]!.Equals(newNodes[i])) return -1;
+        }
+
+        return count;
+    }
+
+    // Appends the body nodes of next, from the given one on, to the page shown and shows them, a slice at a time: each slice is
+    // laid out on the UI thread, and input is handled between them. False if they cannot be laid out on their own (or within
+    // the width of the page); then the nodes of the slice that failed are removed again, and the whole page is to be laid out.
+    private async Task<bool> AppendAndShowAsync(IDocument previous, IDocument next, int from, ResultsPage page, bool endsClosed,
+        Size viewport, bool keepPosition, CancellationToken cancellationToken)
+    {
+        if (viewport.Width != _viewportWidth) return false;
+
+        // Until the last slice is shown the document holds part of the page only.
+        _shownPage = null;
+        var nodes = next.Body!.ChildNodes.Skip(from).ToArray();
+        for (var start = 0; start < nodes.Length; start += AppendedNodesPerSlice)
+        {
+            if (start > 0)
+            {
+                await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!ReferenceEquals(previous, _document)) return true;
+            }
+
+            var appended = AppendNodes(previous, nodes.Skip(start).Take(AppendedNodesPerSlice));
+            if (!TryShowAppended(previous, keepPosition))
+            {
+                foreach (var node in appended) node.RemoveFromParent();
+                return false;
+            }
+        }
+
+        _shownPage = (page, endsClosed);
+        return true;
+    }
+
+    private static List<INode> AppendNodes(IDocument previous, IEnumerable<INode> nodes)
+    {
+        var body = previous.Body!;
+        var count = body.ChildNodes.Length;
+        var selection = previous.GetSelection();
+        var allSelected = ReferenceEquals(selection.AnchorNode, body) && selection.AnchorOffset == 0 &&
+                          ReferenceEquals(selection.FocusNode, body) && selection.FocusOffset == count;
+        // Keep the selected DOM nodes alive during streaming output.
+        var appended = nodes.Select(node => body.AppendChild(previous.Import(node, true))).ToList();
+        if (allSelected) selection.SelectAllChildren(body);
+        return appended;
+    }
+
+    // Shows the page with the nodes appended to it, if they could be laid out on their own.
+    private bool TryShowAppended(IDocument document, bool keepPosition)
+    {
+        var device = (DefaultRenderDevice)document.Context.GetService<IRenderDevice>()!;
+        if (HtmlControl.TryPrepareUpdatedDocument(document, device) is not { } prepared)
+            return false;
+
+        var hasSelection = document.GetSelection().IsCollapsed == false;
+        _scrollToRestore = keepPosition || hasSelection ? OutputScroll.Offset : null;
+        _scrollToEndPending = _scrollToRestore is null;
+        OutputHtml.Document = prepared;
+        return true;
+    }
+
     private void ClearDocument()
     {
-        var pending = _renderCancellation;
-        _renderCancellation = null;
         _modelChangedWhileRendering = false;
-        pending?.Cancel();
+        _renderCancellation?.Cancel();
         OutputHtml.Document = null;
-        _document?.Context.Dispose();
+        var document = _document;
         _document = null;
+        if (document is not null)
+        {
+            if (Rendering.IsCompleted) document.Context.Dispose();
+            else _ = DisposeAfterRenderingAsync(document, Rendering);
+        }
+        _shownPage = null;
         _scrollToRestore = null;
         _scrollToEndPending = false;
+    }
+
+    private static async Task DisposeAfterRenderingAsync(IDocument document, Task rendering)
+    {
+        try
+        {
+            await rendering;
+        }
+        finally
+        {
+            document.Context.Dispose();
+        }
     }
 
     private void ReplaceDocument(IDocument document, HtmlDocument prepared)
@@ -334,35 +525,21 @@ public partial class OutputHtmlView : UserControl
         if (viewportWidth > 0) OutputHtml.Width = measuredWidth;
     }
 
-    private static (HtmlDocument Prepared, double Width) PrepareDocument(IDocument document, Size viewport, bool withSelection)
+    private static double MeasureDocumentWidth(IDocument document, Size viewport)
     {
+        if (viewport.Width <= 0) return 0;
+
         var device = (DefaultRenderDevice)document.Context.GetService<IRenderDevice>()!;
-        device.ViewPortWidth = Math.Max(1, (int)viewport.Width);
+        device.ViewPortWidth = Math.Max(1, (int)Math.Round(viewport.Width));
         device.ViewPortHeight = (int)viewport.Height;
-        var harness = document.Context.GetDomHarness();
-        harness.IsTextSelectionEnabled = false;
-        var width = Math.Max(viewport.Width, document.DocumentElement?.GetScrollWidth() ?? 0);
-        harness.IsTextSelectionEnabled = withSelection;
-        try
-        {
-            return (HtmlLabel.PrepareDocument(document, new DefaultRenderDevice
-            {
-                ViewPortWidth = Math.Max(1, (int)Math.Ceiling(width)),
-                ViewPortHeight = device.ViewPortHeight,
-                FontSize = 16,
-            }), width);
-        }
-        finally
-        {
-            harness.IsTextSelectionEnabled = true;
-        }
+        return Math.Max(viewport.Width, document.DocumentElement?.GetScrollWidth() ?? 0);
     }
 
     // Older output, kept from a version before the boxes, has tables without them.
-    private static string PageOf(ResultsPage page)
+    private static string PageOf(ResultsPage page, bool withMenus)
     {
         var body = ResultsBoxes.Show(page.Content, page.ToggledBoxes, page.ShowGeneratedLabels);
-        if (!ResultsBoxes.AnyIn(page.Content)) body = ResultsTables.WithMenus(body);
+        if (withMenus) body = ResultsTables.WithMenus(body);
         body = CodeOutputHighlighter.Highlight(body, page.Theme, page.EditorTheme);
         return $$"""
                 <html>
@@ -370,7 +547,7 @@ public partial class OutputHtmlView : UserControl
                 <style>{{page.Css}}</style>
                 <style>.dp-string-quote, .dp-menubtn, a[href^="invoklet-"] { user-select: none; }</style>
                 </head>
-                <body>{{body}}</body></html>
+                <body>{{body}}<!--{{EndMark}}--></body></html>
                 """;
     }
 

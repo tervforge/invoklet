@@ -585,19 +585,19 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         switch (preflight)
         {
             case RunBlockedByInvalidDocument invalid:
-                s.Output.Clear();
+                ClearOutput();
                 s.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(InvalidDocumentMessage(invalid.ParseError))}</div>");
                 SetStatus("Invalid document", "Invoklet.Status.ErrorBrush");
                 UpdateOutputUi();
                 return;
             case RunBlockedBySaveFailure failure:
-                s.Output.Clear();
+                ClearOutput();
                 // The save's own words already say which file and why.
                 AppendError(new IOException(failure.Error));
                 UpdateOutputUi();
                 return;
             case RunBlockedByArguments arguments:
-                s.Output.Clear();
+                ClearOutput();
                 _vm.HadRunError = true;
                 s.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(arguments.Message)}</div>");
                 SetStatus("Error", "Invoklet.Status.ErrorBrush");
@@ -612,8 +612,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         if (_disposed || _run.IsStoppedSince(stopGeneration)) return;
 
         _vm.RunState = debug ? RunState.RunDebug : RunState.Run;
-        s.Output.Clear();
-        s.DumpContainerBlocks.Clear();
+        ClearOutput();
         _vm.HadRunError = false;
         s.UnhandledDebugException = null;
         _vm.DebugPanel.ClearStop();
@@ -825,7 +824,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
             }
             // The run is over when what it says about its end is shown and its output is kept (off the UI thread, in the queue of the writes).
             await failureShown;
-            await SaveRunOutput();
+            if (!_disposed) await SaveRunOutput();
         }
     }
 
@@ -881,6 +880,9 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         schemaWarmupCts?.Cancel();
         _navigationCts?.Cancel();
         DisposePreview();
+        ResultsOutput.Release();
+        if (_run.InProgress) _ = SaveRunOutput();
+        ClearOutput();
         Cancel();
         CancelAllWatchEvaluations();
         // The run owns its CTS until its asynchronous cleanup has finished.
@@ -1395,6 +1397,12 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
     }
 
 
+    private void ClearOutput()
+    {
+        State.DumpContainerBlocks.Clear();
+        State.Output.Clear();
+    }
+
     private void AppendOutput(string data, OutputKind kind)
     {
         if (kind == OutputKind.DumpHtml)
@@ -1429,11 +1437,10 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
             if (idMatch.Success)
             {
                 var id = idMatch.Groups[1].Value;
-                if (State.DumpContainerBlocks.TryGetValue(id, out var previous))
-                    State.Output.Replace(previous, wrapped);
-                else
-                    State.Output.Append(wrapped);
-                State.DumpContainerBlocks[id] = wrapped;
+                var retained = State.DumpContainerBlocks.TryGetValue(id, out var previous)
+                    ? State.Output.Replace(previous, wrapped)
+                    : State.Output.Append(wrapped);
+                if (retained) State.DumpContainerBlocks[id] = wrapped;
             }
             else
             {

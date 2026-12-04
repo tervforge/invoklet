@@ -109,6 +109,27 @@ public sealed class ResultsSelectionTests
         window.Close();
     }
 
+    // Selecting past the end of a long output repaints the selection only: the page shown keeps its layout, and output
+    // appended next is laid out on its own instead of with the whole page.
+    [AvaloniaFact]
+    public async Task Drag_FromTheEmptySpaceBelow_KeepsTheLayoutForAppendedOutput()
+    {
+        // Arrange
+        var (window, view, panel) = await ShowAsync(Characters(Alphabet));
+        var step = CharacterStep(view);
+        var document = view.RenderedDocument;
+
+        // Act
+        Drag(window, new Point(step * 30, 300), new Point(step * 28, 200), new Point(step * 23 + step / 4, 10));
+        ((OutputHtmlViewModel)view.DataContext!).Append(Characters("next"));
+        await OutputHtmlViewTests.FlushPendingApply(view);
+
+        // Assert
+        Assert.Same(document, view.RenderedDocument);
+        Assert.Contains("next", view.RenderedHtml);
+        window.Close();
+    }
+
     [AvaloniaFact]
     public async Task Drag_FromAboveTheFirstLine_StartsAtItsBeginning()
     {

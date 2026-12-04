@@ -6,12 +6,15 @@
     <ApplicationIcon>Assets/icon.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <Product>Invoklet</Product>
-    <Version>0.14.0</Version>
+    <Version>0.14.1</Version>
     <Authors>svncore</Authors>
     <Company>svncore</Company>
     <Copyright>© 2026 Vadim S (svncore)</Copyright>
     <!-- AVLN3001: XAML controls using constructor DI have no public ctor — expected pattern -->
     <NoWarn>$(NoWarn);AVLN3001</NoWarn>
+    <!-- Results lays out long pages on background threads: the server GC collects their garbage in parallel,
+         which shortens the pauses the UI thread shares with them. -->
+    <ServerGarbageCollection>true</ServerGarbageCollection>
   </PropertyGroup>
 
   <!-- Desktop integration: the contract on every OS, and the implementation for the OS this build is
