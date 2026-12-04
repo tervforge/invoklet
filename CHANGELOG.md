@@ -11,6 +11,13 @@ Notable changes in each Invoklet release. Downloads are on the
 - Release Results memory when closing a tab or clearing the previous output.
 - Release cached text and embedded fonts when Results pages are replaced or closed.
 
+### Fixed
+
+- Select text in long Results without pauses: selecting no longer lays out the whole page again, and output
+  that arrives afterwards is still added on its own.
+- Keep Results responsive while a script writes a lot of output quickly: new output is laid out in small
+  parts with input handled in between, and output that cannot be added on its own no longer stays half added.
+
 ## [0.14.1] — 2026-12-04
 
 ### Changed

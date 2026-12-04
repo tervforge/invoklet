@@ -33,6 +33,8 @@ public partial class OutputHtmlView : UserControl
     // The page the document holds, and whether its markup ended with every element closed.
     private (ResultsPage Page, bool EndsClosed)? _shownPage;
     private const string EndMark = "invoklet-end";
+    // Top-level output nodes laid out on the UI thread at a time when output is appended (about a few ms each).
+    private const int AppendedNodesPerSlice = 16;
     private CancellationTokenSource? _renderCancellation;
     private Vector? _scrollToRestore;
     private double _viewportWidth;
@@ -186,16 +188,12 @@ public partial class OutputHtmlView : UserControl
                 try
                 {
                     cancellation.Token.ThrowIfCancellationRequested();
-                    if (ReferenceEquals(previous, _document))
+                    if (ReferenceEquals(previous, _document) &&
+                        await AppendAndShowAsync(previous, addedDocument, 0, page, TakeEndMark(addedDocument), viewport, keepPosition,
+                            cancellation.Token))
                     {
-                        var endsClosed = TakeEndMark(addedDocument);
-                        AppendNodes(previous, addedDocument, 0);
-                        _shownPage = (page, endsClosed);
-                        if (TryShowAppended(previous, viewport, keepPosition))
-                        {
-                            ApplyCount++;
-                            return;
-                        }
+                        ApplyCount++;
+                        return;
                     }
                 }
                 finally
@@ -217,15 +215,11 @@ public partial class OutputHtmlView : UserControl
             // Output that only grew is appended to the page shown, which lays out the new part only.
             var grew = result.KeptNodes >= 0 && ReferenceEquals(previous, _document) &&
                        previous!.Body?.ChildNodes.Length == result.KeptNodes;
-            if (grew)
+            if (grew && await AppendAndShowAsync(previous!, result.Document, result.KeptNodes, page, result.EndsClosed, viewport,
+                    keepPosition, cancellation.Token))
             {
-                AppendNodes(previous!, result.Document, result.KeptNodes);
-                _shownPage = (page, result.EndsClosed);
-                if (TryShowAppended(previous!, viewport, keepPosition))
-                {
-                    ApplyCount++;
-                    return;
-                }
+                ApplyCount++;
+                return;
             }
 
             var width = await Task.Run(() => MeasureDocumentWidth(result.Document, viewport), cancellation.Token);
@@ -295,6 +289,8 @@ public partial class OutputHtmlView : UserControl
     }
 
     // Whether the parser closed every element of the body before its end, so that markup appended later starts at the top level.
+    // Formatting the parser would reconstruct after a closed element (the b in <div><b>x</div>) is not carried over: the added
+    // part, parsed on its own, starts without it. Dump() output is well-formed, so only broken raw HTML shows it.
     private static bool TakeEndMark(IDocument document)
     {
         // The mark is the last node parsed: inside the innermost element left open, if any.
@@ -409,25 +405,56 @@ public partial class OutputHtmlView : UserControl
         return count;
     }
 
-    private static void AppendNodes(IDocument previous, IDocument next, int from)
+    // Appends the body nodes of next, from the given one on, to the page shown and shows them, a slice at a time: each slice is
+    // laid out on the UI thread, and input is handled between them. False if they cannot be laid out on their own (or within
+    // the width of the page); then the nodes of the slice that failed are removed again, and the whole page is to be laid out.
+    private async Task<bool> AppendAndShowAsync(IDocument previous, IDocument next, int from, ResultsPage page, bool endsClosed,
+        Size viewport, bool keepPosition, CancellationToken cancellationToken)
+    {
+        if (viewport.Width != _viewportWidth) return false;
+
+        // Until the last slice is shown the document holds part of the page only.
+        _shownPage = null;
+        var nodes = next.Body!.ChildNodes.Skip(from).ToArray();
+        for (var start = 0; start < nodes.Length; start += AppendedNodesPerSlice)
+        {
+            if (start > 0)
+            {
+                await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!ReferenceEquals(previous, _document)) return true;
+            }
+
+            var appended = AppendNodes(previous, nodes.Skip(start).Take(AppendedNodesPerSlice));
+            if (!TryShowAppended(previous, keepPosition))
+            {
+                foreach (var node in appended) node.RemoveFromParent();
+                return false;
+            }
+        }
+
+        _shownPage = (page, endsClosed);
+        return true;
+    }
+
+    private static List<INode> AppendNodes(IDocument previous, IEnumerable<INode> nodes)
     {
         var body = previous.Body!;
         var count = body.ChildNodes.Length;
-        var newNodes = next.Body!.ChildNodes;
         var selection = previous.GetSelection();
         var allSelected = ReferenceEquals(selection.AnchorNode, body) && selection.AnchorOffset == 0 &&
                           ReferenceEquals(selection.FocusNode, body) && selection.FocusOffset == count;
         // Keep the selected DOM nodes alive during streaming output.
-        for (var i = from; i < newNodes.Length; i++)
-            body.AppendChild(previous.Import(newNodes[i]!, true));
+        var appended = nodes.Select(node => body.AppendChild(previous.Import(node, true))).ToList();
         if (allSelected) selection.SelectAllChildren(body);
+        return appended;
     }
 
-    // Shows the page with the nodes appended to it, if they could be laid out on their own (within its width).
-    private bool TryShowAppended(IDocument document, Size viewport, bool keepPosition)
+    // Shows the page with the nodes appended to it, if they could be laid out on their own.
+    private bool TryShowAppended(IDocument document, bool keepPosition)
     {
         var device = (DefaultRenderDevice)document.Context.GetService<IRenderDevice>()!;
-        if (viewport.Width != _viewportWidth || HtmlControl.TryPrepareUpdatedDocument(document, device) is not { } prepared)
+        if (HtmlControl.TryPrepareUpdatedDocument(document, device) is not { } prepared)
             return false;
 
         var hasSelection = document.GetSelection().IsCollapsed == false;
@@ -727,7 +754,7 @@ public partial class OutputHtmlView : UserControl
         var harness = _document!.Context.GetDomHarness();
         harness.BeginTextSelection(point.X, point.Y, e.ClickCount, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
         e.Handled = true;
-        OutputHtml.RefreshDocument();
+        OutputHtml.RefreshSelection();
     }
 
     private void ExtendSelectionAtPageEdge(object? sender, PointerEventArgs e)
@@ -740,7 +767,7 @@ public partial class OutputHtmlView : UserControl
         point = edge ?? point;
         harness.ExtendTextSelection(point.X, point.Y);
         e.Handled = true;
-        OutputHtml.RefreshDocument();
+        OutputHtml.RefreshSelection();
     }
 
     private void EndSelectionAtPageEdge(object? sender, PointerReleasedEventArgs e)

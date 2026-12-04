@@ -569,6 +569,29 @@ public class OutputHtmlViewTests
         }
     }
 
+    // Output that cannot be laid out on its own (here a float, after two slices that can) is not left in the page shown:
+    // the whole page is laid out instead, with every node once.
+    [AvaloniaFact]
+    public async Task AppendedOutputThatCannotBeLaidOutAlone_Should_AppearOnce()
+    {
+        var (window, view) = await ShowFocusedAsync("""<div class="out">first</div>""");
+        try
+        {
+            ((OutputHtmlViewModel)view.DataContext!).Append(
+                string.Concat(Enumerable.Range(0, 40).Select(i => $"""<div class="out">line {i}</div>""")) +
+                """<div class="out" style="float:left">floated</div>""");
+            await FlushPendingApply(view);
+
+            var html = view.RenderedHtml;
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, ">line 39<"));
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, ">floated<"));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     [AvaloniaFact]
     public async Task ResultsDocument_Should_UseInlineContentWithoutAResourceLoader()
     {
