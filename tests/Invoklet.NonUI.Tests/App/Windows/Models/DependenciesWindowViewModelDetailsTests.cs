@@ -41,9 +41,9 @@ public class DependenciesWindowViewModelDetailsTests
 
     private static async Task SelectAsync(DependenciesWindowViewModel vm)
     {
-        vm.SearchText = "newtonsoft";
+        vm.Online.SearchText = "newtonsoft";
         await vm.PendingSearch;
-        vm.SelectedOnlinePackage = vm.OnlinePackages.Single();
+        vm.Online.SelectedPackage = vm.Online.Packages.Single();
         await vm.PendingVersions;
         await vm.PendingDetails;
     }
@@ -133,9 +133,9 @@ public class DependenciesWindowViewModelDetailsTests
                 ? late.Task
                 : Task.FromResult<PackageDetails?>(new PackageDetails([], "Apache-2.0", null, null));
         });
-        vm.SearchText = "newtonsoft";
+        vm.Online.SearchText = "newtonsoft";
         await vm.PendingSearch;
-        vm.SelectedOnlinePackage = vm.OnlinePackages.Single();
+        vm.Online.SelectedPackage = vm.Online.Packages.Single();
         await vm.PendingVersions;
         await firstRequested.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         Assert.True(vm.Metadata.IsLoading);

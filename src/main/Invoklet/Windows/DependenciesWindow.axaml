@@ -195,15 +195,15 @@
                     <Grid Grid.Row="0" Grid.Column="2" ColumnDefinitions="*,Auto,Auto,Auto">
                         <TextBox x:Name="SearchBox"
                                  Grid.Column="0"
-                                 Text="{Binding SearchText}"
+                                 Text="{Binding Online.SearchText}"
                                  PlaceholderText="Search online"
                                  AutomationProperties.Name="Search packages online"
                                  KeyDown="SearchBox_KeyDown">
                             <TextBox.InnerRightContent>
                                 <Button x:Name="ClearSearchButton"
                                         Content="✕"
-                                        Command="{Binding ClearSearchCommand}"
-                                        IsVisible="{Binding HasSearchText}"
+                                        Command="{Binding Online.ClearSearchCommand}"
+                                        IsVisible="{Binding Online.HasSearchText}"
                                         ToolTip.Tip="Clear search"
                                         AutomationProperties.Name="Clear search"
                                         Background="Transparent"
@@ -217,7 +217,7 @@
                                 Classes="field"
                                 IconData="{DynamicResource Icon.ChevronLeft}"
                                 Margin="6,0,0,0"
-                                Command="{Binding PreviousPageCommand}"
+                                Command="{Binding Online.PreviousPageCommand}"
                                 ToolTip.Tip="Previous page"
                                 AutomationProperties.Name="Previous page"/>
                         <tc:IconButton x:Name="NextPageButton"
@@ -225,7 +225,7 @@
                                 Classes="field"
                                 IconData="{DynamicResource Icon.ChevronRight}"
                                 Margin="2,0,0,0"
-                                Command="{Binding NextPageCommand}"
+                                Command="{Binding Online.NextPageCommand}"
                                 ToolTip.Tip="Next page"
                                 AutomationProperties.Name="Next page"/>
                         <ComboBox x:Name="SourceBox"
@@ -233,8 +233,8 @@
                                   Margin="6,0,0,0"
                                   MinWidth="120" MaxWidth="200"
                                   VerticalAlignment="Stretch"
-                                  ItemsSource="{Binding SourceOptions}"
-                                  SelectedItem="{Binding SelectedSourceOption}"
+                                  ItemsSource="{Binding Online.SourceOptions}"
+                                  SelectedItem="{Binding Online.SelectedSourceOption}"
                                   SelectionChanged="SourceBox_SelectionChanged"
                                   ToolTip.Tip="Package source to search"
                                   AutomationProperties.Name="Package source"/>
@@ -248,7 +248,7 @@
 
                     <ProgressBar Grid.Row="1" Grid.Column="2"
                                  IsIndeterminate="True"
-                                 IsVisible="{Binding ShowSearchProgress}"
+                                 IsVisible="{Binding Online.ShowSearchProgress}"
                                  Height="2" MinHeight="2"
                                  VerticalAlignment="Center"/>
 
@@ -285,14 +285,14 @@
                         <Panel>
                             <ListBox x:Name="OnlinePackageList"
                                      Classes="packages"
-                                     ItemsSource="{Binding OnlinePackages}"
-                                     SelectedItem="{Binding SelectedOnlinePackage}"
-                                     IsVisible="{Binding HasOnlinePackages}"
+                                     ItemsSource="{Binding Online.Packages}"
+                                     SelectedItem="{Binding Online.SelectedPackage}"
+                                     IsVisible="{Binding Online.HasPackages}"
                                      ItemTemplate="{StaticResource OnlinePackageRowTemplate}"
                                      AutomationProperties.Name="Online packages"/>
 
                             <StackPanel x:Name="OnlineLoader"
-                                        IsVisible="{Binding ShowOnlineLoader}"
+                                        IsVisible="{Binding Online.ShowLoader}"
                                         Spacing="8" Width="160"
                                         HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <ProgressBar IsIndeterminate="True" Height="4" MinHeight="4"/>
@@ -300,17 +300,17 @@
                             </StackPanel>
 
                             <TextBlock Classes="state"
-                                       Text="{Binding OnlineMessage}"
-                                       IsVisible="{Binding ShowOnlineMessage}"
+                                       Text="{Binding Online.Message}"
+                                       IsVisible="{Binding Online.ShowMessage}"
                                        MaxWidth="320" Margin="16"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
 
-                            <StackPanel IsVisible="{Binding HasSearchError}"
+                            <StackPanel IsVisible="{Binding Online.HasSearchError}"
                                         Spacing="8" MaxWidth="320" Margin="16"
                                         HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock Classes="error" Text="{Binding SearchError}" TextAlignment="Center"/>
+                                <TextBlock Classes="error" Text="{Binding Online.SearchError}" TextAlignment="Center"/>
                                 <Button Classes="secondary" Content="Retry"
-                                        Command="{Binding RetrySearchCommand}"
+                                        Command="{Binding Online.RetrySearchCommand}"
                                         HorizontalAlignment="Center"/>
                             </StackPanel>
                         </Panel>
@@ -421,8 +421,8 @@
 
                     <TextBlock Grid.Row="3" Grid.Column="2"
                                Classes="error"
-                               Text="{Binding SourcesError}"
-                               IsVisible="{Binding HasSourcesError}"
+                               Text="{Binding Online.SourcesError}"
+                               IsVisible="{Binding Online.HasSourcesError}"
                                Margin="0,6,0,0"/>
                 </Grid>
             </TabItem>

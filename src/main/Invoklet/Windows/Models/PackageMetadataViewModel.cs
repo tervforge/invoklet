@@ -5,6 +5,9 @@ using ReactiveUI;
 
 namespace Invoklet.Windows.Models;
 
+// One line of a package's dependency list: a target framework (header) or a package below it.
+public sealed record PackageDetailLine(string Text, bool IsHeader);
+
 // The part of the package card the sources describe: dependencies, license and project page of the selected package
 // at the selected version. Loaded off the UI thread; an answer for a package or version no longer selected is
 // dropped, and each part shows only when a source supplies it. Adding the package never waits for it.
