@@ -86,17 +86,7 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
                     // file-backed session fallback above.
                 }
                 foreach (var frame in frames)
-                {
-                    var vm = new EditorTabItemViewModel(frame.FilePath, AvailableSdks, _prefs, this,
-                        frame.Document?.FrontMatter.Language ?? MdRunLanguage.CSharp,
-                        frame.Document?.FrontMatter.Kind ?? MdRunKind.Statements)
-                    {
-                        RecoveryId = frame.Id,
-                        RestoredRecovery = frame,
-                    };
-                    if (frame.FilePath is not null) _openTabs[frame.FilePath] = vm;
-                    AddTab(vm);
-                }
+                    AddRecoveredTab(frame);
                 ActiveTab = Tabs.FirstOrDefault(t => t.RecoveryId == snapshot.ActiveTab) ?? Tabs.FirstOrDefault();
             }
             finally { _restoringSession = false; }
@@ -124,59 +114,36 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
 
     public void DismissRecoveryNotice() => RecoveryNotice = null;
 
-    // Unsaved drafts of Invoklet windows that closed while this one was not running. A draft of a file
-    // already open here (or in another imported draft) becomes an untitled copy that names the file,
-    // so neither version is overwritten; the others reopen their file, keeping the baseline they were
-    // edited against, so a later save still asks about changes on disk. Nothing is checkpointed here:
-    // the next checkpoint (closing a tab or the app) records the imports, and until then their
-    // sessions stay locked and unchanged, so a crash only offers the same drafts again.
+    // Opens the drafts of other Invoklet windows (RecoveryImportPlan). Nothing is checkpointed here: the next checkpoint
+    // (closing a tab or the app) records the imports, and until then their sessions stay locked and unchanged, so a crash
+    // only offers the same drafts again.
     private void AddImportedDrafts(IReadOnlyList<RecoveryImport> imports)
     {
-        var drafts = imports.SelectMany(i => i.Tabs).ToList();
-        if (drafts.Count == 0) return;
+        var plan = RecoveryImportPlan.For(imports, _openTabs.ContainsKey);
+        if (plan.Tabs.Count == 0) return;
         var active = ActiveTab;
-        var copies = 0;
         _restoringSession = true;
         try
         {
-            foreach (var draft in drafts)
-            {
-                var frame = draft;
-                if (draft.FilePath is { } path && _openTabs.ContainsKey(path))
-                {
-                    copies++;
-                    frame = draft with
-                    {
-                        FilePath = null,
-                        OriginalPath = path,
-                        Title = $"{Path.GetFileNameWithoutExtension(path)} (from another window)",
-                        BaselineKnown = false,
-                        DiskHash = null,
-                        IsDirty = true,
-                    };
-                }
-                else if (draft.FilePath is null) frame = draft with { IsDirty = true };
-                var vm = new EditorTabItemViewModel(frame.FilePath, AvailableSdks, _prefs, this,
-                    frame.Document?.FrontMatter.Language ?? MdRunLanguage.CSharp,
-                    frame.Document?.FrontMatter.Kind ?? MdRunKind.Statements)
-                {
-                    RecoveryId = frame.Id,
-                    RestoredRecovery = frame,
-                };
-                if (frame.FilePath is not null) _openTabs[frame.FilePath] = vm;
-                AddTab(vm);
-            }
+            foreach (var frame in plan.Tabs)
+                AddRecoveredTab(frame);
             if (active is not null) ActiveTab = active;
         }
         finally { _restoringSession = false; }
-        var notice = drafts.Count == 1
-            ? "Restored 1 unsaved draft from another Invoklet window."
-            : $"Restored {drafts.Count} unsaved drafts from other Invoklet windows.";
-        if (copies > 0)
-            notice += copies == 1
-                ? " Its file was already open here, so it is an untitled copy that names the file."
-                : $" {copies} of them are untitled copies because their files were already open here.";
-        _importNotice = notice;
+        _importNotice = plan.Notice;
+    }
+
+    private void AddRecoveredTab(RecoveryTab frame)
+    {
+        var vm = new EditorTabItemViewModel(frame.FilePath, AvailableSdks, _prefs, this,
+            frame.Document?.FrontMatter.Language ?? MdRunLanguage.CSharp,
+            frame.Document?.FrontMatter.Kind ?? MdRunKind.Statements)
+        {
+            RecoveryId = frame.Id,
+            RestoredRecovery = frame,
+        };
+        if (frame.FilePath is not null) _openTabs[frame.FilePath] = vm;
+        AddTab(vm);
     }
 
     private string? _importNotice;
@@ -326,10 +293,10 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
         if (_disposed) return;
         var tree = await _fileSystemService.GetFilesTreeAsync();
         var root = _fileSystemService.Folder;
-        var scripts = QuickOpenCatalog.Scripts(tree, root, _recentFiles.Paths, File.Exists, FilePathComparer, LastWrite);
+        var scripts = QuickOpenCatalog.Scripts(tree, root, _recentFiles.Paths, File.Exists, FilePathComparer, QuickOpenFiles.LastWrite);
         var content = new QuickOpenContent(
             [.. scripts, .. QuickOpenCatalog.Samples(Examples)],
-            ct => Task.Run(() => QuickOpenCatalog.OtherFiles(EnumerateOtherFiles(root, ct), root, LastWrite), ct),
+            ct => Task.Run(() => QuickOpenCatalog.OtherFiles(QuickOpenFiles.EnumerateFolder(root, ct), root, QuickOpenFiles.LastWrite), ct),
             ReadQuickOpenTextAsync,
             _prefs.Keyboard.KeyFor(KeyCommands.QuickOpen));
         if (await _windowService.ShowQuickOpenAsync(content) is not { } chosen) return;
@@ -348,44 +315,11 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
         }
     }
 
-    private static DateTime? LastWrite(string path)
-    {
-        try
-        {
-            return File.Exists(path) ? File.GetLastWriteTime(path) : null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
-
-    // Files of the scripts folder that are not scripts, without the folders that build and source control keep.
-    private static IEnumerable<string> EnumerateOtherFiles(string root, CancellationToken ct)
-    {
-        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
-        foreach (var path in Directory.EnumerateFiles(root, "*", options))
-        {
-            ct.ThrowIfCancellationRequested();
-            var relative = Path.GetRelativePath(root, path).Split(Path.DirectorySeparatorChar);
-            if (relative.Any(part => part is "bin" or "obj" or ".git" or "node_modules")) continue;
-            yield return path;
-        }
-    }
-
-    // A script or a file is read up to a megabyte; a sample is already in memory.
+    // A sample is already in memory.
     private async Task<string?> ReadQuickOpenTextAsync(QuickOpenEntry entry, CancellationToken ct)
     {
         if (entry.Kind == QuickOpenKind.Sample) return Examples.FirstOrDefault(e => e.Id == entry.Target)?.Text;
-        try
-        {
-            if (new FileInfo(entry.Target).Length > 1_048_576) return null;
-            return await File.ReadAllTextAsync(entry.Target, ct);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
+        return await QuickOpenFiles.ReadTextAsync(entry.Target, ct);
     }
 
     private async Task OpenFileCoreAsync()
