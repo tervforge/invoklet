@@ -588,29 +588,10 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
             },
             () => _disposed || _run.RestartRequested || _run.IsStoppedSince(stopGeneration),
             () => MdRunArguments.Resolve(s.MdRunDocument?.FrontMatter).Error);
-        switch (preflight)
+        if (preflight is not RunMayProceed)
         {
-            case RunBlockedByInvalidDocument invalid:
-                ClearOutput();
-                s.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(InvalidDocumentMessage(invalid.ParseError))}</div>");
-                SetStatus("Invalid document", "Invoklet.Status.ErrorBrush");
-                UpdateOutputUi();
-                return;
-            case RunBlockedBySaveFailure failure:
-                ClearOutput();
-                // The save's own words already say which file and why.
-                AppendError(new IOException(failure.Error));
-                UpdateOutputUi();
-                return;
-            case RunBlockedByArguments arguments:
-                ClearOutput();
-                _vm.HadRunError = true;
-                s.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(arguments.Message)}</div>");
-                SetStatus("Error", "Invoklet.Status.ErrorBrush");
-                UpdateOutputUi();
-                return;
-            case not RunMayProceed:
-                return;
+            ShowPreflightBlock(preflight);
+            return;
         }
 
         // Stop can be requested while the pre-run checks are completing. Do not create or expose
@@ -788,24 +769,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
                         s.ElapsedText = FormatElapsed(s.RunStopwatch.Elapsed);
 
                         _vm.DebugPanel.ClearStop();
-                        switch (RunEndDecision.Of(cancelled, s.UnhandledDebugException is not null,
-                                    runResult is { Succeeded: false }, _vm.HadRunError))
-                        {
-                            case RunEnd.Cancelled:
-                                SetStatus("Cancelled", "Invoklet.Status.CancelledBrush");
-                                break;
-                            case RunEnd.UnhandledException:
-                                _vm.HadRunError = true;
-                                SetStatus($"Unhandled {DebugPanelViewModel.ShortTypeName(s.UnhandledDebugException!)}", "Invoklet.Status.ErrorBrush");
-                                break;
-                            case RunEnd.Failed:
-                                failureShown = ReportRunFailure(runResult!, selection is not null, generation);
-                                break;
-                            case RunEnd.Succeeded:
-                                SetStatus("Success", "Invoklet.Status.SuccessBrush");
-                                break;
-                        }
-
+                        failureShown = ShowRunEnd(cancelled, runResult, selection is not null, generation);
                         UpdateOutputUi();
                         // Also when the script itself failed to compile: the restore before it may have succeeded.
                         RefreshIntelliSensePackages();
@@ -822,6 +786,56 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
             await failureShown;
             if (!_disposed) await SaveRunOutput();
         }
+    }
+
+    // Why the run did not start, in the output and the status; a stop or restart during the checks shows nothing.
+    private void ShowPreflightBlock(RunPreflightOutcome preflight)
+    {
+        var s = State;
+        switch (preflight)
+        {
+            case RunBlockedByInvalidDocument invalid:
+                ClearOutput();
+                s.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(InvalidDocumentMessage(invalid.ParseError))}</div>");
+                SetStatus("Invalid document", "Invoklet.Status.ErrorBrush");
+                UpdateOutputUi();
+                break;
+            case RunBlockedBySaveFailure failure:
+                ClearOutput();
+                // The save's own words already say which file and why.
+                AppendError(new IOException(failure.Error));
+                UpdateOutputUi();
+                break;
+            case RunBlockedByArguments arguments:
+                ClearOutput();
+                _vm.HadRunError = true;
+                s.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(arguments.Message)}</div>");
+                SetStatus("Error", "Invoklet.Status.ErrorBrush");
+                UpdateOutputUi();
+                break;
+        }
+    }
+
+    // The status a finished run ends with; for a failed run, the task that shows why.
+    private Task ShowRunEnd(bool cancelled, RunResult? runResult, bool isSelection, int generation)
+    {
+        var s = State;
+        switch (RunEndDecision.Of(cancelled, s.UnhandledDebugException is not null, runResult is { Succeeded: false }, _vm.HadRunError))
+        {
+            case RunEnd.Cancelled:
+                SetStatus("Cancelled", "Invoklet.Status.CancelledBrush");
+                break;
+            case RunEnd.UnhandledException:
+                _vm.HadRunError = true;
+                SetStatus($"Unhandled {DebugPanelViewModel.ShortTypeName(s.UnhandledDebugException!)}", "Invoklet.Status.ErrorBrush");
+                break;
+            case RunEnd.Failed:
+                return ReportRunFailure(runResult!, isSelection, generation);
+            case RunEnd.Succeeded:
+                SetStatus("Success", "Invoklet.Status.SuccessBrush");
+                break;
+        }
+        return Task.CompletedTask;
     }
 
     public void Dispose()
