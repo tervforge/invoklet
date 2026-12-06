@@ -59,9 +59,9 @@ public sealed class CliRunnerBoundaryTests : IDisposable
 
         // Act
         var run = CliRunner.RunAsync([path], services, new TestConsole(), new TestConsole(), cancel.Token);
-        await driver.Started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await driver.Started.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         await cancel.CancelAsync();
-        var exitCode = await run.WaitAsync(TimeSpan.FromSeconds(30));
+        var exitCode = await run.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(130, exitCode);

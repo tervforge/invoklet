@@ -363,6 +363,7 @@ public class App : Application
         services.AddSingleton<IRecoveryStore>(sp => sp.GetRequiredService<DiskRecoveryStore>());
         services.AddSingleton<ISessionSnapshotLoader, DiskSessionSnapshotLoader>();
         services.AddTransient<ISessionRecoveryCoordinator, SessionRecoveryCoordinator>();
+        services.AddSingleton<IDiskOperations, DiskOperations>();
         services.AddTransient<MainWindowViewModel>();
         // A rejected --plugins-dev is told on the Plugins page too, not only in the log: the window started without the mode.
         services.AddTransient(sp => new PluginsPageViewModel(sp.GetRequiredService<PluginSession>(), PluginStartup.ReadUserInventory,
@@ -387,10 +388,11 @@ public class App : Application
             ConnectionSchemaCache.DefaultFolder, DotnetConnectionTools.Default, sp.GetRequiredService<ISecretStore>().Find,
             sp.GetRequiredService<SecretAccessGate>().MayAccessOnUiThreadAsync));
         services.AddSingleton<IConnectionStore>(_ => new FileConnectionStore());
+        services.AddSingleton<IConnectionGroupingStore>(sp => new FileConnectionGroupingStore(sp.GetRequiredService<IConnectionStore>().FilePath));
         // Navigation rows and attached/collapsed state belong to one main-window session.
         services.AddTransient(sp => new ConnectionNavigationViewModel(
             sp.GetRequiredService<IConnectionStore>(), sp.GetRequiredService<ConnectionDriverRegistry>(),
-            secrets: sp.GetRequiredService<ISecretStore>(), schemas: sp.GetRequiredService<ConnectionSchemas>()));
+            sp.GetRequiredService<IConnectionGroupingStore>(), sp.GetRequiredService<ISecretStore>(), sp.GetRequiredService<ConnectionSchemas>()));
         services.AddTransient<ConnectionsWindowViewModel>();
         services.AddTransient<Windows_ConnectionsWindow>();
         services.AddTransient<SetupWizardViewModel>();

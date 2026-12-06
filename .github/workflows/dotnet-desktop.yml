@@ -59,7 +59,7 @@ jobs:
       - name: 🔍 Check formatting
         run: dotnet format --verify-no-changes --verbosity diagnostic
 
-      # The tests whose outcome cannot depend on the OS (marked Platform=Independent, see UNIT-TESTING-RULES.md) run here, in the first and
+      # The tests whose outcome cannot depend on the OS (marked Platform=Independent, see UNIT_TESTING_GUIDELINES.md) run here, in the first and
       # cheapest job, before any Windows or macOS minute is paid for. Those two lanes leave them out; build-linux runs the whole suite.
       - name: 📦 Cache NuGet packages
         uses: actions/cache@v5

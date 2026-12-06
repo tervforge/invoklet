@@ -26,8 +26,7 @@ public partial class EditorsTabItemControl : ITabCommandTarget
 
     void ITabCommandTarget.ClearResults()
     {
-        State.Output.Clear();
-        State.DumpContainerBlocks.Clear();
+        ClearOutput();
         // A run in progress still needs what it reported, to end with the right status.
         if (_vm.EnableRunButton) _vm.HadRunError = false;
         UpdateOutputUi();

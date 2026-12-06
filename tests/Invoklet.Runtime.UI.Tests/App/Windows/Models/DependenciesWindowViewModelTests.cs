@@ -258,7 +258,7 @@ public class DependenciesWindowViewModelTests
 
             // Enter is a new line in the text area — it neither closes nor applies the dialog.
             Assert.True(window.IsVisible);
-            Assert.Contains("System.Linq", vm.NamespacesText);
+            Assert.Contains("System.Linq", vm.Namespaces.Text);
             Assert.True(vm.HasChanges);
 
             // Invalid line: inline message, OK disabled, still open.
@@ -266,7 +266,7 @@ public class DependenciesWindowViewModelTests
             window.KeyTextInput("not a namespace");
             Dispatcher.UIThread.RunJobs();
             Assert.True(window.IsVisible);
-            Assert.True(vm.HasNamespaceError);
+            Assert.True(vm.Namespaces.HasError);
             Assert.False(Find<Button>(window, "OkButton").IsEnabled);
 
             window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
@@ -296,10 +296,10 @@ public class DependenciesWindowViewModelTests
             Assert.Equal("Save", save.Content);
             Assert.False(save.IsEffectivelyEnabled);
 
-            Assert.True(vm.AddReference("lib/My.dll"));
+            Assert.True(vm.References.Add("lib/My.dll"));
             Dispatcher.UIThread.RunJobs();
             Assert.True(save.IsEffectivelyEnabled);
-            ((System.Windows.Input.ICommand)vm.References.Single().RemoveCommand).Execute(null); // back to the original
+            ((System.Windows.Input.ICommand)vm.References.Items.Single().RemoveCommand).Execute(null); // back to the original
             Dispatcher.UIThread.RunJobs();
             Assert.False(save.IsEffectivelyEnabled);
 
@@ -326,7 +326,7 @@ public class DependenciesWindowViewModelTests
         {
             window.SetFrontMatter(rpad.FrontMatter);
             window.Show();
-            Assert.True(vm.AddReference("lib/My.dll"));
+            Assert.True(vm.References.Add("lib/My.dll"));
 
             Click(window, Find<Button>(window, "CancelButton"));
             Choose(SaveQuestion(window), answer);

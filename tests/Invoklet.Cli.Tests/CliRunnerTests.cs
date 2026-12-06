@@ -96,7 +96,7 @@ public class CliRunnerTests
         var path = Path.Combine(Path.GetTempPath(), $"Invoklet-cli-services-{Guid.NewGuid():N}.inv");
         try
         {
-            await File.WriteAllTextAsync(path, "---\nlanguage: csharp\n---\n\n```csharp run\nConsole.WriteLine(1);\n```\n");
+            await File.WriteAllTextAsync(path, "---\nlanguage: csharp\n---\n\n```csharp run\nConsole.WriteLine(1);\n```\n", TestContext.Current.CancellationToken);
             var sdks = new FakeSdkProvider();
             var services = CliServices.CreateDefault() with { Sdks = sdks };
             var stderr = new TestConsole();
@@ -116,7 +116,7 @@ public class CliRunnerTests
         var path = Path.Combine(Path.GetTempPath(), $"Invoklet-cli-services-{Guid.NewGuid():N}.inv");
         try
         {
-            await File.WriteAllTextAsync(path, "---\nlanguage: vb\n---\n\n```vb run\nConsole.WriteLine(1)\n```\n");
+            await File.WriteAllTextAsync(path, "---\nlanguage: vb\n---\n\n```vb run\nConsole.WriteLine(1)\n```\n", TestContext.Current.CancellationToken);
             var sdks = new FakeSdkProvider();
             var services = new CliServices(new LanguageHostRegistry(), sdks);
             var stderr = new TestConsole();
@@ -141,7 +141,7 @@ public class CliRunnerTests
             await File.WriteAllTextAsync(path,
                 "---\nlanguage: csharp\nkind: statements\n---\n\n```csharp run\n" +
                 "int unused = 1;\nConsole.Write(\"a\");\nConsole.Write(\"b\");\nConsole.WriteLine(\"c\");\n" +
-                "Console.Write(\"total: \");\n42.Dump();\nConsole.Write(\"end\");\n```\n");
+                "Console.Write(\"total: \");\n42.Dump();\nConsole.Write(\"end\");\n```\n", TestContext.Current.CancellationToken);
             var stdout = new TestConsole().Width(200);
             var stderr = new TestConsole().Width(200);
 
@@ -205,7 +205,7 @@ public class CliRunnerTests
         // Arrange
         var path = Path.Combine(Path.GetTempPath(), $"Invoklet-cli-quiet-{Guid.NewGuid():N}.inv");
         await File.WriteAllTextAsync(path,
-            "---\nlanguage: csharp\nkind: statements\n---\n\n```csharp run\nint unused = 1;\nmissingName++;\n```\n");
+            "---\nlanguage: csharp\nkind: statements\n---\n\n```csharp run\nint unused = 1;\nmissingName++;\n```\n", TestContext.Current.CancellationToken);
         var stderr = new TestConsole().Width(1000);
 
         try
@@ -228,7 +228,7 @@ public class CliRunnerTests
         {
             await File.WriteAllTextAsync(path,
                 "---\nlanguage: csharp\nkind: statements\n---\n\n```csharp run\n" +
-                "int unused = 1;\nConsole.WriteLine(\"script output\");\nmissingName++;\n```\n");
+                "int unused = 1;\nConsole.WriteLine(\"script output\");\nmissingName++;\n```\n", TestContext.Current.CancellationToken);
             var stdout = new TestConsole().Width(1000);
             var stderr = new TestConsole().Width(1000);
 
@@ -301,7 +301,7 @@ public class CliRunnerTests
         {
             var path = Path.Combine(folder, "a.inv");
             await File.WriteAllTextAsync(path, "---\nlanguage: csharp\nconnections:\n  - name: stock\n    driver: counting\n"
-                + "    params:\n      address: http://localhost:5000\n---\n\n```csharp run\n1.Dump();\n```\n");
+                + "    params:\n      address: http://localhost:5000\n---\n\n```csharp run\n1.Dump();\n```\n", TestContext.Current.CancellationToken);
             var driver = new CountingSchemaDriver();
             var drivers = new ConnectionDriverRegistry();
             drivers.Register(driver);
@@ -488,7 +488,7 @@ public class CliRunnerTests
             Plugins = new PluginSession([], [rejected, warnings]),
         };
         var path = Path.Combine(Path.GetTempPath(), $"Invoklet-plugin-diagnostics-{Guid.NewGuid():N}.inv");
-        await File.WriteAllTextAsync(path, "---\nlanguage: csharp\n---\n\n```csharp run\nConsole.WriteLine(1);\n```\n");
+        await File.WriteAllTextAsync(path, "---\nlanguage: csharp\n---\n\n```csharp run\nConsole.WriteLine(1);\n```\n", TestContext.Current.CancellationToken);
         try
         {
             var stderr = new TestConsole().Width(1000);
@@ -519,7 +519,7 @@ public class CliRunnerTests
         var path = Path.GetTempFileName();
         try
         {
-            await File.WriteAllTextAsync(path, "not a .inv document at all");
+            await File.WriteAllTextAsync(path, "not a .inv document at all", TestContext.Current.CancellationToken);
             var stdout = new TestConsole();
             var stderr = new TestConsole();
 
@@ -541,7 +541,7 @@ public class CliRunnerTests
         try
         {
             await File.WriteAllTextAsync(path,
-                "---\nlanguage: vb\nkind: nonsense\npackages:\n  Newtonsoft.Json: 13.0.3\n---\n\n```vb run\nConsole.WriteLine(1)\n```\n");
+                "---\nlanguage: vb\nkind: nonsense\npackages:\n  Newtonsoft.Json: 13.0.3\n---\n\n```vb run\nConsole.WriteLine(1)\n```\n", TestContext.Current.CancellationToken);
             var stdout = new TestConsole();
             // Wide enough that the diagnostic after the long temp path isn't wrapped mid-phrase.
             var stderr = new TestConsole().Width(1000);
@@ -567,7 +567,7 @@ public class CliRunnerTests
         var path = Path.GetTempFileName();
         try
         {
-            await File.WriteAllTextAsync(path, $"---\n{line}\n---\n\n```csharp run\nConsole.WriteLine(1);\n```\n");
+            await File.WriteAllTextAsync(path, $"---\n{line}\n---\n\n```csharp run\nConsole.WriteLine(1);\n```\n", TestContext.Current.CancellationToken);
             var stdout = new TestConsole();
             var stderr = new TestConsole().Width(1000);
 
@@ -606,7 +606,7 @@ public class CliRunnerTests
         var path = Path.Combine(Path.GetTempPath(), $"Invoklet-cli-exit-{Guid.NewGuid():N}.inv");
         try
         {
-            await File.WriteAllTextAsync(path, $"---\nlanguage: csharp\nkind: Statements\n---\n\n```csharp run\n{code}\n```\n");
+            await File.WriteAllTextAsync(path, $"---\nlanguage: csharp\nkind: Statements\n---\n\n```csharp run\n{code}\n```\n", TestContext.Current.CancellationToken);
             var stdout = new TestConsole();
             var stderr = new TestConsole().Width(1000);
 
@@ -647,7 +647,7 @@ public class CliRunnerTests
         try
         {
             await File.WriteAllTextAsync(path,
-                $"---\nlanguage: {language}\nkind: {kind}\narguments:\n  - name: value\n    type: string\n    default: \"from file\"\n---\n\n```{language} run\n{code}\n```\n");
+                $"---\nlanguage: {language}\nkind: {kind}\narguments:\n  - name: value\n    type: string\n    default: \"from file\"\n---\n\n```{language} run\n{code}\n```\n", TestContext.Current.CancellationToken);
 
             var fromFile = new TestConsole();
             var fromCommandLine = new TestConsole();
@@ -677,7 +677,7 @@ public class CliRunnerTests
         try
         {
             // As statements this doesn't compile (CS0201), as an expression it dumps 6.
-            await File.WriteAllTextAsync(path, "---\nlanguage: csharp\nkind: Statements\n---\n\n```csharp run\n1 + 5\n```\n");
+            await File.WriteAllTextAsync(path, "---\nlanguage: csharp\nkind: Statements\n---\n\n```csharp run\n1 + 5\n```\n", TestContext.Current.CancellationToken);
             var stdout = new TestConsole();
             var stderr = new TestConsole().Width(1000);
 
@@ -705,7 +705,7 @@ public class CliRunnerTests
         var path = Path.Combine(Path.GetTempPath(), $"Invoklet-cli-sdk-{Guid.NewGuid():N}.inv");
         try
         {
-            await File.WriteAllTextAsync(path, "---\nlanguage: csharp\nkind: Statements\n---\n\n```csharp run\nConsole.WriteLine(\"SCRIPT_EXECUTED\");\n```\n");
+            await File.WriteAllTextAsync(path, "---\nlanguage: csharp\nkind: Statements\n---\n\n```csharp run\nConsole.WriteLine(\"SCRIPT_EXECUTED\");\n```\n", TestContext.Current.CancellationToken);
             var stdout = new TestConsole();
             var stderr = new TestConsole().Width(1000);
 
@@ -736,7 +736,7 @@ public class CliRunnerTests
         var path = Path.Combine(Path.GetTempPath(), $"Invoklet-cli-compile-{Guid.NewGuid():N}.inv");
         try
         {
-            await File.WriteAllTextAsync(path, "---\nlanguage: csharp\n---\n\n```csharp run\nConsole.WriteLine(\"ran\");\nint x = \"no\";\n```\n");
+            await File.WriteAllTextAsync(path, "---\nlanguage: csharp\n---\n\n```csharp run\nConsole.WriteLine(\"ran\");\nint x = \"no\";\n```\n", TestContext.Current.CancellationToken);
             var stdout = new TestConsole();
             var stderr = new TestConsole().Width(1000);
 

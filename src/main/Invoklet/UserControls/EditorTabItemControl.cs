@@ -48,6 +48,7 @@ namespace Invoklet.UserControls;
 public partial class EditorsTabItemControl : UserControl, IDisposable
 {
     private readonly ILanguageHostRegistry _registry;
+    private readonly ScriptHostRunner _hostRunner;
     private readonly ConnectionDriverRegistry _connectionDrivers;
     private readonly ConnectionSchemas? _connectionSchemas;
     private readonly IPreferencesService _prefs;
@@ -72,6 +73,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
     // A popup, not a ToolTip: Avalonia closes a ToolTip on any mouse press, its own content
     // included, so the value tip's expand buttons could never be clicked.
     private IIntelliSenseService? _intelliSense;
+    private readonly IntelliSenseContextRefresher? _contextRefresher;
     private EditorInteractionSubscriptions? _editorInteractionSubscriptions;
     internal IIntelliSenseService? IntelliSenseForTests => _intelliSense;
     private bool _InvokletAnalyzers;
@@ -159,6 +161,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         _themeService = themeService;
         _windowService = windowService;
         _registry = registry;
+        _hostRunner = new ScriptHostRunner(registry);
         _prefs = prefs;
         _buildCache = buildCache;
         _runLogger = runLogger ?? NullLogger<EditorsTabItemControl>.Instance;
@@ -207,6 +210,9 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         UpdateZoomButton();
 
         _intelliSense = intelliSense;
+        if (intelliSense is not null)
+            _contextRefresher = new IntelliSenseContextRefresher(intelliSense, _timings.ContextRefreshCoalesce,
+                action => Dispatcher.InvokeAsync(action).GetTask(), _runLogger);
         _intelliSense?.UpdateIndentation(prefs.Editor.UseTabs, prefs.Editor.IndentationSize);
         _intelliSense?.UpdateAccessibilityModifiersStyle(prefs.CSharp.AccessibilityModifiersStyle);
         _InvokletAnalyzers = prefs.Experimental?.InvokletAnalyzers == true;
@@ -585,19 +591,19 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         switch (preflight)
         {
             case RunBlockedByInvalidDocument invalid:
-                s.Output.Clear();
+                ClearOutput();
                 s.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(InvalidDocumentMessage(invalid.ParseError))}</div>");
                 SetStatus("Invalid document", "Invoklet.Status.ErrorBrush");
                 UpdateOutputUi();
                 return;
             case RunBlockedBySaveFailure failure:
-                s.Output.Clear();
+                ClearOutput();
                 // The save's own words already say which file and why.
                 AppendError(new IOException(failure.Error));
                 UpdateOutputUi();
                 return;
             case RunBlockedByArguments arguments:
-                s.Output.Clear();
+                ClearOutput();
                 _vm.HadRunError = true;
                 s.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(arguments.Message)}</div>");
                 SetStatus("Error", "Invoklet.Status.ErrorBrush");
@@ -612,8 +618,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         if (_disposed || _run.IsStoppedSince(stopGeneration)) return;
 
         _vm.RunState = debug ? RunState.RunDebug : RunState.Run;
-        s.Output.Clear();
-        s.DumpContainerBlocks.Clear();
+        ClearOutput();
         _vm.HadRunError = false;
         s.UnhandledDebugException = null;
         _vm.DebugPanel.ClearStop();
@@ -723,32 +728,22 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
             {
                 var generatedConnections = GeneratedConnectionsFor(frontMatter, scriptDirectory);
                 runCts.Token.ThrowIfCancellationRequested();
-                await using var host = _registry.Create(language, request with { Connections = generatedConnections });
-                runHost = host;
-                s.RunningHost = host;
-                // The file the host compiles and its debugger reports breakpoints in.
-                var sourceFilePath = host.SourceFilePath ?? "";
-                s.SourceFilePath = sourceFilePath;
-                if (debug && host.Supports(LanguageHostCapabilities.Debug))
-                {
-                    foreach (var (line, condition, hitCondition) in enabledBreakpoints)
-                        BreakpointHostBridge.Add(host, sourceFilePath, line, condition, hitCondition);
-                    host.BreakpointHit += ctx =>
-                        PostRun(() => OnBreakpointHit(ctx), host);
-                    host.BreakpointVerified += (bp, verified, message) =>
-                        PostRun(() => _breakpoints.Verified(bp, verified, message), host);
-                    var hostResult = await HostExecutionAdapter.DebugAsync(host, script, @event => HandleHostEvent(host, @event), runCts.Token);
-                    if (hostResult.Error is not null) ExceptionDispatchInfo.Capture(hostResult.Error).Throw();
-                    cancelled = hostResult.Cancelled;
-                    runResult = hostResult.RunResult;
-                }
-                else
-                {
-                    var hostResult = await HostExecutionAdapter.RunAsync(host, script, @event => HandleHostEvent(host, @event), runCts.Token);
-                    if (hostResult.Error is not null) ExceptionDispatchInfo.Capture(hostResult.Error).Throw();
-                    cancelled = hostResult.Cancelled;
-                    runResult = hostResult.RunResult;
-                }
+                var hostResult = await _hostRunner.ExecuteAsync(
+                    new ScriptHostRun(language, request with { Connections = generatedConnections }, script, debug, enabledBreakpoints),
+                    new ScriptHostCallbacks(
+                        Started: host =>
+                        {
+                            runHost = host;
+                            s.RunningHost = host;
+                            s.SourceFilePath = host.SourceFilePath ?? "";
+                        },
+                        Event: HandleHostEvent,
+                        BreakpointHit: (host, ctx) => PostRun(() => OnBreakpointHit(ctx), host),
+                        BreakpointVerified: (host, bp, verified, message) => PostRun(() => _breakpoints.Verified(bp, verified, message), host)),
+                    runCts.Token);
+                if (hostResult.Error is not null) ExceptionDispatchInfo.Capture(hostResult.Error).Throw();
+                cancelled = hostResult.Cancelled;
+                runResult = hostResult.RunResult;
             }, runCts.Token);
         }
         catch (OperationCanceledException)
@@ -825,7 +820,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
             }
             // The run is over when what it says about its end is shown and its output is kept (off the UI thread, in the queue of the writes).
             await failureShown;
-            await SaveRunOutput();
+            if (!_disposed) await SaveRunOutput();
         }
     }
 
@@ -875,12 +870,14 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         _hasDebuggerSub?.Dispose();
         _selectedArgumentSetSub?.Dispose();
         _vm.DebugPanel.WatchExpressions.CollectionChanged -= OnWatchExpressionsCollectionChanged;
-        var contextRefreshCts = Interlocked.Exchange(ref _contextRefreshCts, null);
-        contextRefreshCts?.Cancel();
+        _contextRefresher?.Dispose();
         var schemaWarmupCts = Interlocked.Exchange(ref _connectionSchemaWarmupCts, null);
         schemaWarmupCts?.Cancel();
         _navigationCts?.Cancel();
         DisposePreview();
+        ResultsOutput.Release();
+        if (_run.InProgress) _ = SaveRunOutput();
+        ClearOutput();
         Cancel();
         CancelAllWatchEvaluations();
         // The run owns its CTS until its asynchronous cleanup has finished.
@@ -1395,6 +1392,12 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
     }
 
 
+    private void ClearOutput()
+    {
+        State.DumpContainerBlocks.Clear();
+        State.Output.Clear();
+    }
+
     private void AppendOutput(string data, OutputKind kind)
     {
         if (kind == OutputKind.DumpHtml)
@@ -1429,11 +1432,10 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
             if (idMatch.Success)
             {
                 var id = idMatch.Groups[1].Value;
-                if (State.DumpContainerBlocks.TryGetValue(id, out var previous))
-                    State.Output.Replace(previous, wrapped);
-                else
-                    State.Output.Append(wrapped);
-                State.DumpContainerBlocks[id] = wrapped;
+                var retained = State.DumpContainerBlocks.TryGetValue(id, out var previous)
+                    ? State.Output.Replace(previous, wrapped)
+                    : State.Output.Append(wrapped);
+                if (retained) State.DumpContainerBlocks[id] = wrapped;
             }
             else
             {
@@ -2194,29 +2196,15 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
     /// </summary>
     internal void RefreshIntelliSensePackages() => RefreshIntelliSenseContext(reanalyze: false);
 
-    // The latest refresh of the IntelliSense context; an older one still running is cancelled.
-    private CancellationTokenSource? _contextRefreshCts;
-    private int _contextRefreshReanalyzePending;
-
-    // Only the request is put together on the UI thread, from copies of the state it reads: the
-    // connections' code (the schemas come from disk), the contract assembly lookup and the reference
-    // resolution take as long as the script's schemas are large, so they run on a worker and the
-    // editor keeps typing meanwhile. A refresh that is overtaken by a newer one is dropped, never
-    // applied over it. The text is analysed again, once, only when asked and only for the newest.
-    // The latest refresh: complete when it has applied the context and, if it was asked to, the text has been analysed again. For a test to wait for instead of polling.
-    internal Task ContextRefreshTask { get; private set; } = Task.CompletedTask;
+    // The latest refresh of the editor's context, see IntelliSenseContextRefresher. For a test to wait for instead of polling.
+    internal Task ContextRefreshTask => _contextRefresher?.Completion ?? Task.CompletedTask;
 
     // The latest request for the refactorings at the caret: complete when its answer is on the lightbulb, or it was superseded. For a test to wait for instead of polling.
     internal Task RefactoringsTask { get; private set; } = Task.CompletedTask;
 
     private void RefreshIntelliSenseContext(bool reanalyze)
     {
-        if (_disposed || _intelliSense is not { } intelliSense) return;
-        if (reanalyze) Interlocked.Exchange(ref _contextRefreshReanalyzePending, 1);
-        var previousContextRefreshCts = Interlocked.Exchange(ref _contextRefreshCts, null);
-        previousContextRefreshCts?.Cancel();
-        var refresh = _contextRefreshCts = new CancellationTokenSource();
-        var token = refresh.Token;
+        if (_disposed || _contextRefresher is not { } refresher) return;
         var frontMatter = State.MdRunDocument?.FrontMatter;
         // The same request a run makes, so the editor reads the references and packages as the build does.
         // The lists are copied: the Dependencies window edits the front matter in place.
@@ -2232,39 +2220,15 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         var language = frontMatter?.Language ?? MdRunLanguage.CSharp;
         List<string> packageIds = frontMatter is null ? [] : [.. frontMatter.Packages.Keys];
         var scriptDirectory = ScriptDirectory;
-        ContextRefreshTask = Task.Run(async () =>
-        {
-            try
+        refresher.Refresh(baseRequest,
+            () => frontMatter is null ? null
+                : GeneratedConnections.For(connections, language, packageIds, _connectionDrivers, _connectionSchemas?.Cache, scriptDirectory,
+                    includeStartupValues: false),
+            reanalyze,
+            () =>
             {
-                // Coalesce metadata/SDK/schema bursts before doing the expensive projection and
-                // Roslyn context update. Cancellation remains owned by this captured refresh.
-                await Task.Delay(_timings.ContextRefreshCoalesce, token).ConfigureAwait(false);
-                token.ThrowIfCancellationRequested();
-                var generated = frontMatter is null ? null
-                    : GeneratedConnections.For(connections, language, packageIds, _connectionDrivers, _connectionSchemas?.Cache, scriptDirectory,
-                        includeStartupValues: false);
-                token.ThrowIfCancellationRequested();
-                await intelliSense.ApplyExecutionContextAsync(baseRequest with { Connections = generated }, token);
-                if (Volatile.Read(ref _contextRefreshReanalyzePending) == 1)
-                    await Dispatcher.InvokeAsync(() =>
-                    {
-                        // The classes the script's code refers to are new: analyse it again now rather than at the next keystroke.
-                        if (!_disposed && !token.IsCancellationRequested
-                            && Interlocked.Exchange(ref _contextRefreshReanalyzePending, 0) == 1)
-                            _intelliSense?.NotifyTextChanged(State.Editor.Text);
-                    });
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception ex)
-            {
-                _runLogger.LogWarning(ex, "Updating the editor's references failed");
-            }
-            finally
-            {
-                Interlocked.CompareExchange(ref _contextRefreshCts, null, refresh);
-                refresh.Dispose();
-            }
-        });
+                if (!_disposed) _intelliSense?.NotifyTextChanged(State.Editor.Text);
+            });
         EnsureConnectionSchemasInBackground();
     }
 
@@ -2400,13 +2364,10 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
 
     private void RefreshIntelliSenseArguments()
     {
-        if (_intelliSense is Invoklet.Languages.CSharp.IntelliSense.CSharpIntelliSenseService csharp)
-        {
-            var contract = State.MdRunDocument?.FrontMatter is { } frontMatter
-                ? MdRunArgumentContract.Build(frontMatter, out _)
-                : MdRunArgumentContract.Empty;
-            csharp.UpdateArgumentContract(contract);
-        }
+        if (_intelliSense is not { } intelliSense) return;
+        intelliSense.UpdateArgumentContract(State.MdRunDocument?.FrontMatter is { } frontMatter
+            ? MdRunArgumentContract.Build(frontMatter, out _)
+            : MdRunArgumentContract.Empty);
     }
 
     // Pushes this tab's front-matter `kind:` into its own IntelliSense instance, unconditionally

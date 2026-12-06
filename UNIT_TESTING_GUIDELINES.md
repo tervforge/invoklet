@@ -82,11 +82,24 @@ Never put assertions or verifications in the fixture or hidden assertion helpers
 - Use `[Fact]` for individual cases and `[Theory]` for variations of the same behavior.
 - Cover success, failure, and boundary scenarios according to the public or internal contract.
 - Place all Moq `Verify` calls in **Assert**, not in fixtures.
-- `await` async operations; avoid `.Wait()`, `.Result`, and arbitrary `Thread.Sleep`.
+- `await` async operations. Never use `Task.Run`, `Thread.Sleep`, `.Wait()`, `.Result`, or `GetAwaiter().GetResult()` in a test, its fixture, or its fakes: a blocked thread makes parallel tests wait for each other on a CI runner with few cores. A fake that must hang returns a task that never completes; a signal from the SUT is a `TaskCompletionSource` the test awaits; work the SUT sends to another thread goes through a dependency the fixture replaces.
+- Pass `TestContext.Current.CancellationToken` to calls that accept a `CancellationToken`.
 - Keep tests independent, deterministic, readable, and fast.
 - Assert expected results explicitly; never duplicate the production algorithm to calculate expected values.
 
-## 7. Example
+## 7. Platform-independent tests
+
+CI runs each lane per OS, and Windows and macOS runners cost more than Linux. Mark a test class `[Trait("Platform", "Independent")]` when its outcome cannot depend on the OS; such classes run once, on Linux, in the first CI job. Locally, `dotnet test --filter "Platform=Independent"` runs them.
+
+Mark a class only when all of this holds, and leave it unmarked when in doubt:
+
+- the test and its setup touch no file, folder, path string, process, environment variable, socket, window, or console, and call no `OperatingSystem` or `RuntimeInformation`;
+- the SUT does not choose by OS either (key defaults, fonts, scaling, keychain, desktop integration, SDK or package folders, file line endings);
+- it does not depend on the current culture.
+
+Split a class that needs a real file or process for only some of its tests. New logic that can be tested without the file system takes a seam (an interface or a delegate) so its tests can be marked.
+
+## 8. Example
 
 The example assumes `Order`, `OrderStatus`, `IOrderRepository`, and `INotificationService` are existing production types.
 
@@ -159,7 +172,7 @@ public sealed class OrderServiceTests
 
 The fixture arranges dependencies and data; the real SUT performs the action; the test makes all assertions and verifications.
 
-## 8. Code review checklist
+## 9. Code review checklist
 
 - [ ] One concrete SUT and its public or internal contract are tested.
 - [ ] Each test uses a real SUT; no partial SUT mocks or private-member access.
@@ -167,7 +180,8 @@ The fixture arranges dependencies and data; the real SUT performs the action; th
 - [ ] **All** injected dependencies are Moq mocks; no real infrastructure is used.
 - [ ] Every test creates its own fixture; all DI setup and test-data creation live there.
 - [ ] All `Assert`, `Verify`, and `VerifyNoOtherCalls` remain directly in test methods.
-- [ ] Tests follow AAA, cover meaningful cases, and are deterministic.
+- [ ] Tests follow AAA, cover meaningful cases, and are deterministic; nothing blocks or starts a thread.
+- [ ] OS-independent test classes carry `[Trait("Platform", "Independent")]`.
 - [ ] Only approved libraries are used; AutoFixture is optional and limited to fixture-based data generation.
 - [ ] Tests compile and pass, and fail when the public or internal contract is broken.
 

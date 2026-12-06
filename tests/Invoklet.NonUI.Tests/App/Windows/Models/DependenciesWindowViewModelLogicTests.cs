@@ -93,8 +93,8 @@ public class DependenciesWindowViewModelLogicTests
         await SearchAsync(vm, "json");
         await SelectAsync(vm, "Newtonsoft.Json");
         Execute(vm.AddPackageCommand);
-        Assert.True(vm.AddReference("$(NuGetPackageRoot)/x.dll"));
-        vm.NamespacesText = "System.Linq";
+        Assert.True(vm.References.Add("$(NuGetPackageRoot)/x.dll"));
+        vm.Namespaces.Text = "System.Linq";
 
         // Nothing reached the original yet.
         Assert.Equal(["Existing.Package"], fm.Packages.Keys);
@@ -137,18 +137,18 @@ public class DependenciesWindowViewModelLogicTests
     {
         var (vm, _, _) = CreateVm();
         Assert.False(vm.HasFrontMatter);
-        vm.NamespacesText = "System.Linq"; // no script: nothing to apply
+        vm.Namespaces.Text = "System.Linq"; // no script: nothing to apply
         Assert.False(vm.HasChanges);
         Assert.False(vm.ApplyChanges());
 
         var fm = NewFrontMatter();
         vm.SetFrontMatter(fm);
         Assert.True(vm.HasFrontMatter);
-        Assert.Equal("System.Text.Json", vm.NamespacesText); // loading replaces the draft text
-        vm.NamespacesText = "System.Text.Json\nSystem.Linq";
+        Assert.Equal("System.Text.Json", vm.Namespaces.Text); // loading replaces the draft text
+        vm.Namespaces.Text = "System.Text.Json\nSystem.Linq";
 
         vm.SetFrontMatter(fm); // the live stream re-sends the same object
-        Assert.Equal("System.Text.Json\nSystem.Linq", vm.NamespacesText);
+        Assert.Equal("System.Text.Json\nSystem.Linq", vm.Namespaces.Text);
         Assert.True(vm.HasChanges);
         vm.Dispose();
 
@@ -747,18 +747,18 @@ public class DependenciesWindowViewModelLogicTests
         var fm = NewFrontMatter();
         vm.SetFrontMatter(fm);
 
-        Assert.Equal(["../lib/My.dll"], vm.References.Select(r => r.Value)); // not made absolute
+        Assert.Equal(["../lib/My.dll"], vm.References.Items.Select(r => r.Value)); // not made absolute
 
-        Assert.False(vm.AddReference("   "));
-        Assert.NotNull(vm.ReferenceError);
-        Assert.False(vm.AddReference("../lib/My.dll"));
-        Assert.Contains("already", vm.ReferenceError);
+        Assert.False(vm.References.Add("   "));
+        Assert.NotNull(vm.References.Error);
+        Assert.False(vm.References.Add("../lib/My.dll"));
+        Assert.Contains("already", vm.References.Error);
 
-        vm.NewReference = "  $(MyDocuments)/Other.dll ";
-        Assert.Null(vm.ReferenceError); // editing clears the message
-        Execute(vm.AddReferenceCommand);
-        Assert.Equal("", vm.NewReference);
-        Assert.Equal(["../lib/My.dll", "$(MyDocuments)/Other.dll"], vm.References.Select(r => r.Value));
+        vm.References.NewReference = "  $(MyDocuments)/Other.dll ";
+        Assert.Null(vm.References.Error); // editing clears the message
+        Execute(vm.References.AddCommand);
+        Assert.Equal("", vm.References.NewReference);
+        Assert.Equal(["../lib/My.dll", "$(MyDocuments)/Other.dll"], vm.References.Items.Select(r => r.Value));
         vm.Dispose();
     }
 
@@ -772,10 +772,10 @@ public class DependenciesWindowViewModelLogicTests
         var (vm, _, _) = CreateVm();
         vm.SetFrontMatter(NewFrontMatter());
 
-        Assert.False(vm.AddReference(project));
+        Assert.False(vm.References.Add(project));
 
-        Assert.Contains("Project references aren't supported", vm.ReferenceError);
-        Assert.Equal(["../lib/My.dll"], vm.References.Select(r => r.Value));
+        Assert.Contains("Project references aren't supported", vm.References.Error);
+        Assert.Equal(["../lib/My.dll"], vm.References.Items.Select(r => r.Value));
         vm.Dispose();
     }
 
@@ -787,7 +787,7 @@ public class DependenciesWindowViewModelLogicTests
     [InlineData("@Generated.Ns_1", new[] { "@Generated.Ns_1" })]
     public void ParseNamespaces_Should_TakeOneNamespacePerLine(string text, string[] expected)
     {
-        var (names, error) = DependenciesWindowViewModel.ParseNamespaces(text);
+        var (names, error) = ScriptNamespacesViewModel.Parse(text);
 
         Assert.Null(error);
         Assert.Equal(expected, names);
@@ -800,15 +800,15 @@ public class DependenciesWindowViewModelLogicTests
         var fm = NewFrontMatter();
         vm.SetFrontMatter(fm);
 
-        vm.NamespacesText = "System.Text.Json\nSystem Linq";
+        vm.Namespaces.Text = "System.Text.Json\nSystem Linq";
 
-        Assert.True(vm.HasNamespaceError);
-        Assert.Contains("\"System Linq\"", vm.NamespaceError);
+        Assert.True(vm.Namespaces.HasError);
+        Assert.Contains("\"System Linq\"", vm.Namespaces.Error);
         Assert.False(vm.ApplyChanges());
         Assert.Equal(["System.Text.Json"], fm.Namespaces!);
 
-        vm.NamespacesText = "System.Text.Json\nSystem.Linq";
-        Assert.False(vm.HasNamespaceError);
+        vm.Namespaces.Text = "System.Text.Json\nSystem.Linq";
+        Assert.False(vm.Namespaces.HasError);
         Assert.True(vm.ApplyChanges());
         Assert.Equal(["System.Text.Json", "System.Linq"], fm.Namespaces!);
         vm.Dispose();
@@ -820,7 +820,7 @@ public class DependenciesWindowViewModelLogicTests
         var (vm, _, _) = CreateVm();
         vm.SetFrontMatter(NewFrontMatter());
 
-        vm.NamespacesText = "\n  using System.Text.Json;  \n\n";
+        vm.Namespaces.Text = "\n  using System.Text.Json;  \n\n";
 
         Assert.False(vm.HasChanges);
         vm.Dispose();
@@ -854,7 +854,7 @@ public class DependenciesWindowViewModelLogicTests
         Assert.False(vm.HasUnsafeOption);
         vm.AllowUnsafe = true;
         Assert.False(vm.HasChanges);
-        vm.NamespacesText = "System.Linq";
+        vm.Namespaces.Text = "System.Linq";
         Assert.True(vm.ApplyChanges());
         Assert.False(fm.AllowUnsafe);
     }

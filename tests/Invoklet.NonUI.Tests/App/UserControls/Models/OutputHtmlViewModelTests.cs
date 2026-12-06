@@ -65,6 +65,51 @@ public class OutputHtmlViewModelTests
         Assert.Equal([nameof(OutputHtmlViewModel.Content)], raisedFor);
     }
 
+    [Fact]
+    public void Append_OverTheLimit_OmitsWholeBlocksAndShowsOneNotice()
+    {
+        var fixture = new OutputHtmlViewModelFixture();
+        var model = fixture.CreateSut();
+        model.Append("<div>kept</div>");
+
+        var first = model.Append(fixture.OversizedBlock);
+        var second = model.Append(fixture.OversizedBlock);
+
+        Assert.False(first);
+        Assert.False(second);
+        Assert.StartsWith("<div>kept</div>", model.Content);
+        Assert.EndsWith("Some Results were omitted because the output limit was reached.</div>", model.Content);
+        Assert.Equal(2, model.Content.Split("</div>").Count(part => part.Length > 0));
+    }
+
+    [Fact]
+    public void Replace_OverTheLimit_PreservesTheOriginalBlock()
+    {
+        var fixture = new OutputHtmlViewModelFixture();
+        var model = fixture.CreateSut();
+        model.Append("<div>original</div>");
+
+        var replaced = model.Replace("<div>original</div>", fixture.OversizedBlock);
+
+        Assert.False(replaced);
+        Assert.StartsWith("<div>original</div>", model.Content);
+        Assert.Contains("output limit", model.Content);
+    }
+
+    [Fact]
+    public void Clear_AfterTheLimitWasReached_AcceptsOutputForTheNewRun()
+    {
+        var fixture = new OutputHtmlViewModelFixture();
+        var model = fixture.CreateSut();
+        model.Append(fixture.OversizedBlock);
+        model.Clear();
+
+        var retained = model.Append("<div>new run</div>");
+
+        Assert.True(retained);
+        Assert.Equal("<div>new run</div>", model.Content);
+    }
+
     // Correctness at a realistic scale (a script dumping thousands of output lines), not a
     // performance assertion — StringBuilder.Append's amortized-O(1) behavior is a documented BCL
     // guarantee, not something worth re-proving with a flaky wall-clock timing test here. This just
@@ -83,4 +128,11 @@ public class OutputHtmlViewModelTests
         Assert.Equal(lineCount * line.Length, vm.Content.Length);
         Assert.EndsWith(line, vm.Content);
     }
+}
+
+internal sealed class OutputHtmlViewModelFixture
+{
+    public string OversizedBlock { get; } = new('x', OutputHtmlViewModel.ContentLimit + 1);
+
+    public OutputHtmlViewModel CreateSut() => new();
 }

@@ -213,7 +213,7 @@ public sealed class ConnectionNavigationViewModel : ReactiveObject, IDisposable
 {
     private readonly IConnectionStore _store;
     private readonly ConnectionDriverRegistry? _drivers;
-    private readonly FileConnectionGroupingStore _groupStore;
+    private readonly IConnectionGroupingStore _groupStore;
     private readonly ISecretStore? _secrets;
     private readonly ConnectionSchemas? _schemas;
     private readonly HashSet<string> _collapsed = new(StringComparer.Ordinal);
@@ -233,7 +233,7 @@ public sealed class ConnectionNavigationViewModel : ReactiveObject, IDisposable
     private readonly Action<string>? _schemaFetchingChangedHandler;
 
     public ConnectionNavigationViewModel(IConnectionStore store, ConnectionDriverRegistry? drivers = null,
-        FileConnectionGroupingStore? groupStore = null, ISecretStore? secrets = null, ConnectionSchemas? schemas = null)
+        IConnectionGroupingStore? groupStore = null, ISecretStore? secrets = null, ConnectionSchemas? schemas = null)
     {
         _store = store;
         _drivers = drivers;

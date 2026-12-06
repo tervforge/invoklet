@@ -284,11 +284,12 @@ public class OutputHtmlViewTests
         try
         {
             var vm = (OutputHtmlViewModel)view.DataContext!;
+            var initialApplyCount = view.ApplyCount;
             for (var i = 0; i < 1000; i++)
                 vm.Append($"<div>{i}</div>");
             await FlushPendingApply(view);
 
-            Assert.Equal(2, view.ApplyCount); // one for the initial bind, one for the whole burst
+            Assert.Equal(initialApplyCount + 1, view.ApplyCount);
             var html = view.RenderedHtml;
             Assert.Contains("<body><div>0</div>", html);
             Assert.Contains("<div>999</div></body>", html);
@@ -325,6 +326,55 @@ public class OutputHtmlViewTests
             await FlushPendingApply(view);
 
             Assert.Contains("while-detached", view.RenderedHtml);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Clear_AfterDisplayingResults_DropsTheOldDocumentBeforeTheNextRun()
+    {
+        var (window, view) = await ShowFocusedAsync("<div>old output</div>");
+        try
+        {
+            var old = Assert.IsAssignableFrom<IDocument>(view.RenderedDocument);
+            var model = (OutputHtmlViewModel)view.DataContext!;
+
+            model.Clear();
+            await FlushPendingApply(view);
+
+            Assert.Null(view.RenderedDocument);
+
+            model.Append("<div>new output</div>");
+            await FlushPendingApply(view);
+
+            Assert.NotSame(old, view.RenderedDocument);
+            Assert.Contains("new output", view.RenderedHtml);
+            Assert.DoesNotContain("old output", view.RenderedHtml);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Release_WhileStillAttached_DropsTheDocumentAndStopsRenderingUpdates()
+    {
+        var (window, view) = await ShowFocusedAsync("<div>old output</div>");
+        try
+        {
+            var model = (OutputHtmlViewModel)view.DataContext!;
+            model.Append("<div>queued output</div>");
+
+            view.Release();
+            await FlushPendingApply(view);
+
+            Assert.Null(view.DataContext);
+            Assert.Null(view.RenderedDocument);
+            Assert.Null(view.FindControl<HtmlLabel>("OutputHtml")!.Document);
         }
         finally
         {
@@ -465,6 +515,77 @@ public class OutputHtmlViewTests
             Assert.Contains("Selected result", output.SelectedText);
             var scroll = view.FindControl<ScrollViewer>("OutputScroll")!;
             Assert.True(scroll.Extent.Width > scroll.Viewport.Width);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    // A script writing many results grows the page: the new results are appended to the page shown
+    // and laid out without the ones before them, instead of laying out the whole page again.
+    [AvaloniaFact]
+    public async Task AppendedOutput_Should_GrowThePageShown()
+    {
+        var (window, view) = await ShowFocusedAsync("""<div class="out">first</div>""");
+        try
+        {
+            var document = view.RenderedDocument;
+            var scroll = view.FindControl<ScrollViewer>("OutputScroll")!;
+            var height = scroll.Extent.Height;
+            var model = (OutputHtmlViewModel)view.DataContext!;
+
+            model.Append(string.Concat(Enumerable.Range(0, 100).Select(i => $"""<div class="out">line {i}</div>""")));
+            await FlushPendingApply(view);
+            window.UpdateLayout();
+
+            Assert.Same(document, view.RenderedDocument);
+            Assert.Contains("line 99", view.RenderedHtml);
+            Assert.True(scroll.Extent.Height > height + 500);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    // Output appended after markup left open goes inside it, as it would in the whole page parsed at once.
+    [AvaloniaTheory]
+    [InlineData("""<div class="out">closed</div>""", "<body><div class=\"out\">closed</div><p>next</p></body>")]
+    [InlineData("""<div class="out">open""", "<body><div class=\"out\">open<p>next</p></div></body>")]
+    public async Task AppendedOutput_Should_ParseAsPartOfTheWholePage(string first, string expected)
+    {
+        var (window, view) = await ShowFocusedAsync(first);
+        try
+        {
+            ((OutputHtmlViewModel)view.DataContext!).Append("<p>next</p>");
+            await FlushPendingApply(view);
+
+            Assert.Contains(expected, view.RenderedHtml);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    // Output that cannot be laid out on its own (here a float, after two slices that can) is not left in the page shown:
+    // the whole page is laid out instead, with every node once.
+    [AvaloniaFact]
+    public async Task AppendedOutputThatCannotBeLaidOutAlone_Should_AppearOnce()
+    {
+        var (window, view) = await ShowFocusedAsync("""<div class="out">first</div>""");
+        try
+        {
+            ((OutputHtmlViewModel)view.DataContext!).Append(
+                string.Concat(Enumerable.Range(0, 40).Select(i => $"""<div class="out">line {i}</div>""")) +
+                """<div class="out" style="float:left">floated</div>""");
+            await FlushPendingApply(view);
+
+            var html = view.RenderedHtml;
+            Assert.NotNull(html);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, ">line 39<"));
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, ">floated<"));
         }
         finally
         {
