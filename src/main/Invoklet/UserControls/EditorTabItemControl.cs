@@ -2399,13 +2399,10 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
 
     private void RefreshIntelliSenseArguments()
     {
-        if (_intelliSense is Invoklet.Languages.CSharp.IntelliSense.CSharpIntelliSenseService csharp)
-        {
-            var contract = State.MdRunDocument?.FrontMatter is { } frontMatter
-                ? MdRunArgumentContract.Build(frontMatter, out _)
-                : MdRunArgumentContract.Empty;
-            csharp.UpdateArgumentContract(contract);
-        }
+        if (_intelliSense is not { } intelliSense) return;
+        intelliSense.UpdateArgumentContract(State.MdRunDocument?.FrontMatter is { } frontMatter
+            ? MdRunArgumentContract.Build(frontMatter, out _)
+            : MdRunArgumentContract.Empty);
     }
 
     // Pushes this tab's front-matter `kind:` into its own IntelliSense instance, unconditionally

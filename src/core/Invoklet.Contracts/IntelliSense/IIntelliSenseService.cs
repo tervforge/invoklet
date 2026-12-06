@@ -207,6 +207,10 @@ public interface IIntelliSenseService : IDisposable
     // flagged as unused.
     void UpdateKind(MdRunKind kind);
 
+    // Call when the front matter's arguments change, so `Util.Args` completes and checks the members the run will have.
+    // Languages without typed script arguments keep the default.
+    void UpdateArgumentContract(MdRunArgumentContract? contract) { }
+
     // Turns Invoklet's own analyzers (RPAD… diagnostics) on or off; they are an experimental feature,
     // off until the host says otherwise. Takes effect on the next analysis pass (NotifyTextChanged).
     void UpdateInvokletAnalyzers(bool enabled) { }
