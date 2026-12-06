@@ -48,6 +48,7 @@ namespace Invoklet.UserControls;
 public partial class EditorsTabItemControl : UserControl, IDisposable
 {
     private readonly ILanguageHostRegistry _registry;
+    private readonly ScriptHostRunner _hostRunner;
     private readonly ConnectionDriverRegistry _connectionDrivers;
     private readonly ConnectionSchemas? _connectionSchemas;
     private readonly IPreferencesService _prefs;
@@ -159,6 +160,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         _themeService = themeService;
         _windowService = windowService;
         _registry = registry;
+        _hostRunner = new ScriptHostRunner(registry);
         _prefs = prefs;
         _buildCache = buildCache;
         _runLogger = runLogger ?? NullLogger<EditorsTabItemControl>.Instance;
@@ -722,32 +724,22 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
             {
                 var generatedConnections = GeneratedConnectionsFor(frontMatter, scriptDirectory);
                 runCts.Token.ThrowIfCancellationRequested();
-                await using var host = _registry.Create(language, request with { Connections = generatedConnections });
-                runHost = host;
-                s.RunningHost = host;
-                // The file the host compiles and its debugger reports breakpoints in.
-                var sourceFilePath = host.SourceFilePath ?? "";
-                s.SourceFilePath = sourceFilePath;
-                if (debug && host.Supports(LanguageHostCapabilities.Debug))
-                {
-                    foreach (var (line, condition, hitCondition) in enabledBreakpoints)
-                        BreakpointHostBridge.Add(host, sourceFilePath, line, condition, hitCondition);
-                    host.BreakpointHit += ctx =>
-                        PostRun(() => OnBreakpointHit(ctx), host);
-                    host.BreakpointVerified += (bp, verified, message) =>
-                        PostRun(() => _breakpoints.Verified(bp, verified, message), host);
-                    var hostResult = await HostExecutionAdapter.DebugAsync(host, script, @event => HandleHostEvent(host, @event), runCts.Token);
-                    if (hostResult.Error is not null) ExceptionDispatchInfo.Capture(hostResult.Error).Throw();
-                    cancelled = hostResult.Cancelled;
-                    runResult = hostResult.RunResult;
-                }
-                else
-                {
-                    var hostResult = await HostExecutionAdapter.RunAsync(host, script, @event => HandleHostEvent(host, @event), runCts.Token);
-                    if (hostResult.Error is not null) ExceptionDispatchInfo.Capture(hostResult.Error).Throw();
-                    cancelled = hostResult.Cancelled;
-                    runResult = hostResult.RunResult;
-                }
+                var hostResult = await _hostRunner.ExecuteAsync(
+                    new ScriptHostRun(language, request with { Connections = generatedConnections }, script, debug, enabledBreakpoints),
+                    new ScriptHostCallbacks(
+                        Started: host =>
+                        {
+                            runHost = host;
+                            s.RunningHost = host;
+                            s.SourceFilePath = host.SourceFilePath ?? "";
+                        },
+                        Event: HandleHostEvent,
+                        BreakpointHit: (host, ctx) => PostRun(() => OnBreakpointHit(ctx), host),
+                        BreakpointVerified: (host, bp, verified, message) => PostRun(() => _breakpoints.Verified(bp, verified, message), host)),
+                    runCts.Token);
+                if (hostResult.Error is not null) ExceptionDispatchInfo.Capture(hostResult.Error).Throw();
+                cancelled = hostResult.Cancelled;
+                runResult = hostResult.RunResult;
             }, runCts.Token);
         }
         catch (OperationCanceledException)
