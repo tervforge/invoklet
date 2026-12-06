@@ -1111,7 +1111,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
             return;
         }
 
-        ApplyRenameEdits(document, info.Spans, newName);
+        EditorNavigationMenus.ApplyRenameEdits(document, info.Spans, newName);
         editor.Focus();
 
         bool IsRenameCurrent()
@@ -1127,63 +1127,6 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         }
     }
 
-    // Split out from ShowRenameSymbolAsync so the actual edit-application logic (order-of-operations
-    // and undo-grouping, both easy to get subtly wrong) can be tested directly against a plain
-    // TextDocument, without needing a real modal dialog in the loop.
-    internal static void ApplyRenameEdits(TextDocument document, IReadOnlyList<IDocumentHighlightSpan> spans,
-        string newName)
-    {
-        // Descending order so replacing one span never shifts the offsets of spans still to come —
-        // Document.Replace is purely offset-based and doesn't adjust sibling calls for you.
-        // RunUpdate groups the whole sequence into a single undo step (Ctrl+Z undoes the entire
-        // rename, not one occurrence at a time).
-        using (document.RunUpdate())
-        {
-            foreach (var span in spans.OrderByDescending(s => s.Start))
-                document.Replace(span.Start, span.Length, newName);
-        }
-    }
-
-    // Shift+F12 (CodeTextEditor.FindReferencesRequested): see SymbolNavigator.FindReferencesAsync.
-    // internal (not private): same rationale as EditorTabsControl.BuildAllTabsMenu — lets tests
-    // inspect the built menu's items/click-wiring directly, since headless Avalonia has no reliable
-    // way to drive an actual popup open/click interaction.
-    internal static ContextMenu? BuildFindReferencesMenu(
-        IReadOnlyList<IDocumentHighlightSpan> highlights, CodeTextEditor editor)
-    {
-        if (highlights.Count == 0) return null;
-
-        var menu = new ContextMenu();
-        foreach (var span in highlights.OrderBy(h => h.Start))
-        {
-            var line = editor.Document.GetLineByOffset(span.Start);
-            var lineText = editor.Document.GetText(line).Trim();
-            var header = new TextBlock { Text = $"Line {line.LineNumber}: {lineText}" };
-
-            var item = new MenuItem { Header = header };
-            item.Click += (_, _) =>
-            {
-                editor.TextArea.Caret.Offset = span.Start;
-                editor.ScrollToLine(editor.TextArea.Caret.Line);
-                editor.Focus();
-            };
-            menu.Items.Add(item);
-        }
-
-        return menu;
-    }
-
-    // "Go to Definition"/"Go to Implementation" (F12) —
-    // CodeTextEditor.GoToDefinitionRequested. A single F12 binding covers both: implementations take
-    // priority when the symbol has any (same as pressing "Go to Implementation" in VS/Rider, minus a
-    // separate Ctrl+F12 — dropped after user feedback 2026-07-19 that modifier+F-key combos collide
-    // with desktop-environment global shortcuts often enough on Linux, e.g. KDE Plasma, that adding
-    // another one isn't a safe default); falling back to the symbol's own definition otherwise. A
-    // symbol declared in the script itself is a same-document caret jump (single-file scratchpad, no
-    // cross-file navigation to speak of); a definition outside the script has no source to jump to,
-    // so it's decompiled instead and shown in a separate, non-modal window (explicit user request:
-    // NOT another tab — the script keeps running/editable behind it, mirroring how dnSpy/ILSpy show a
-    // decompiled member without disturbing whatever else is open).
     internal int RedrawsRun => _analysis?.RedrawsRun ?? 0; // test observability
     internal SemanticHighlighter? SemanticHighlighterForTests => _analysis?.SemanticHighlighter;
 
@@ -1227,58 +1170,6 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         }
     }
 
-    // The editor as SymbolNavigator sees it; the menus stay here because they are controls.
-    private sealed class EditorNavigationTarget(CodeTextEditor editor) : INavigationTarget
-    {
-        public string Text => editor.Text;
-
-        public int CaretOffset => editor.TextArea.Caret.Offset;
-
-        public void JumpTo(int offset)
-        {
-            editor.TextArea.Caret.Offset = offset;
-            editor.ScrollToLine(editor.TextArea.Caret.Line);
-            editor.Focus();
-        }
-
-        public void ShowImplementations(IReadOnlyList<IImplementationLocation> implementations)
-            => Show(BuildGoToImplementationMenu(implementations, editor));
-
-        public void ShowReferences(IReadOnlyList<IDocumentHighlightSpan> references)
-            => Show(BuildFindReferencesMenu(references, editor));
-
-        private void Show(ContextMenu? menu)
-        {
-            if (menu is null) return;
-            editor.ContextMenu = menu;
-            menu.Open(editor);
-        }
-    }
-
-    // internal (not private): same rationale as BuildFindReferencesMenu — lets tests inspect the
-    // built menu's items/click-wiring directly, since headless Avalonia has no reliable way to drive
-    // an actual popup open/click interaction.
-    internal static ContextMenu? BuildGoToImplementationMenu(
-        IReadOnlyList<IImplementationLocation> implementations, CodeTextEditor editor)
-    {
-        if (implementations.Count == 0) return null;
-
-        var menu = new ContextMenu();
-        foreach (var impl in implementations.OrderBy(i => i.Offset))
-        {
-            var item = new MenuItem { Header = impl.DisplayName };
-            item.Click += (_, _) =>
-            {
-                editor.TextArea.Caret.Offset = impl.Offset;
-                editor.ScrollToLine(editor.TextArea.Caret.Line);
-                editor.Focus();
-            };
-            menu.Items.Add(item);
-        }
-
-        return menu;
-    }
-
     // ── Private ───────────────────────────────────────────────────────────────
 
     // A new navigation request replaces the one still running, as does closing the tab. Not disposed: the replaced
@@ -1302,13 +1193,24 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
     private async void OnFindReferencesRequested(object? sender, EventArgs e)
     {
         if (_disposed || _intelliSense is null) return;
-        await RunUiActionAsync(() => Navigator(_intelliSense).FindReferencesAsync(new EditorNavigationTarget(State.Editor), BeginNavigation()), "Find references");
+        await RunUiActionAsync(() => Navigator(_intelliSense).FindReferencesAsync(new EditorNavigationMenus.Target(State.Editor), BeginNavigation()), "Find references");
     }
 
+    // "Go to Definition"/"Go to Implementation" (F12) —
+    // CodeTextEditor.GoToDefinitionRequested. A single F12 binding covers both: implementations take
+    // priority when the symbol has any (same as pressing "Go to Implementation" in VS/Rider, minus a
+    // separate Ctrl+F12 — dropped after user feedback 2026-07-19 that modifier+F-key combos collide
+    // with desktop-environment global shortcuts often enough on Linux, e.g. KDE Plasma, that adding
+    // another one isn't a safe default); falling back to the symbol's own definition otherwise. A
+    // symbol declared in the script itself is a same-document caret jump (single-file scratchpad, no
+    // cross-file navigation to speak of); a definition outside the script has no source to jump to,
+    // so it's decompiled instead and shown in a separate, non-modal window (explicit user request:
+    // NOT another tab — the script keeps running/editable behind it, mirroring how dnSpy/ILSpy show a
+    // decompiled member without disturbing whatever else is open).
     private async void OnGoToDefinitionRequested(object? sender, EventArgs e)
     {
         if (_disposed || _intelliSense is null) return;
-        await RunUiActionAsync(() => Navigator(_intelliSense).GoToDefinitionAsync(new EditorNavigationTarget(State.Editor), BeginNavigation()), "Go to definition");
+        await RunUiActionAsync(() => Navigator(_intelliSense).GoToDefinitionAsync(new EditorNavigationMenus.Target(State.Editor), BeginNavigation()), "Go to definition");
     }
 
     private async Task RunUiActionAsync(Func<Task> action, string operation)
@@ -2498,31 +2400,8 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         await Dispatcher.InvokeAsync(() =>
         {
             if (_disposed) return;
-            if (intelliSense.ContextVersion != contextVersion || editor.Text != code)
-            {
-                SetStatus("Code fix cancelled because the script or its context changed. Try again.", "Invoklet.Status.CancelledBrush");
-                UpdateOutputUi();
-                return;
-            }
-            if (materialized is null)
-            {
-                SetStatus("Code fix could not be applied. Reopen the lightbulb menu to try again.", "Invoklet.Status.ErrorBrush");
-                UpdateOutputUi();
-                return;
-            }
-
-            // Usings go to the .inv front matter's `namespaces:` list (a project file, per
-            // docs/ImplementationPlanRPad.md), not the visible script — except for a plain script
-            // with no front matter to route them to, where they're folded into the text.
-            var hasProjectFile = State.MdRunDocument is not null;
-            var newCode = hasProjectFile
-                ? materialized.NewCode
-                : PrependUsings(materialized.UsingsToAdd, materialized.NewCode);
-
-            if (editor.Document.Text != newCode)
-                editor.Document.Text = newCode;
-            if (hasProjectFile && materialized.UsingsToAdd.Count > 0)
-                AddGlobalUsings(materialized.UsingsToAdd);
+            var stale = intelliSense.ContextVersion != contextVersion || editor.Text != code;
+            ApplyMaterializedFix("Code fix", stale, materialized, editor.Document, State.MdRunDocument is not null);
         });
     }
 
@@ -2544,29 +2423,37 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         await Dispatcher.InvokeAsync(() =>
         {
             if (_disposed) return;
-            if (!ReferenceEquals(editor.Document, document) || !ReferenceEquals(document.Version, version)
-                || !ReferenceEquals(State.MdRunDocument, script) || intelliSense.ContextVersion != contextVersion)
-            {
-                SetStatus("Fix All cancelled because the script or its context changed. Try again.", "Invoklet.Status.CancelledBrush");
-                UpdateOutputUi();
-                return;
-            }
-            if (materialized is null)
-            {
-                SetStatus("Fix All could not be applied. Reopen the lightbulb menu to try again.", "Invoklet.Status.ErrorBrush");
-                UpdateOutputUi();
-                return;
-            }
-
-            var newCode = script is not null
-                ? materialized.NewCode
-                : PrependUsings(materialized.UsingsToAdd, materialized.NewCode);
-
-            if (document.Text != newCode)
-                document.Text = newCode;
-            if (script is not null && materialized.UsingsToAdd.Count > 0)
-                AddGlobalUsings(materialized.UsingsToAdd);
+            var stale = !ReferenceEquals(editor.Document, document) || !ReferenceEquals(document.Version, version)
+                        || !ReferenceEquals(State.MdRunDocument, script) || intelliSense.ContextVersion != contextVersion;
+            ApplyMaterializedFix("Fix All", stale, materialized, document, script is not null);
         });
+    }
+
+    // Usings go to the .inv front matter's `namespaces:` list, not the visible script — except for a plain
+    // script with no front matter to route them to, where they're folded into the text.
+    private void ApplyMaterializedFix(string action, bool stale, IMaterializedFix? materialized, TextDocument document,
+        bool hasProjectFile)
+    {
+        if (stale)
+        {
+            SetStatus($"{action} cancelled because the script or its context changed. Try again.", "Invoklet.Status.CancelledBrush");
+            UpdateOutputUi();
+            return;
+        }
+        if (materialized is null)
+        {
+            SetStatus($"{action} could not be applied. Reopen the lightbulb menu to try again.", "Invoklet.Status.ErrorBrush");
+            UpdateOutputUi();
+            return;
+        }
+
+        var newCode = hasProjectFile
+            ? materialized.NewCode
+            : PrependUsings(materialized.UsingsToAdd, materialized.NewCode);
+        if (document.Text != newCode)
+            document.Text = newCode;
+        if (hasProjectFile && materialized.UsingsToAdd.Count > 0)
+            AddGlobalUsings(materialized.UsingsToAdd);
     }
 
     private static string PrependUsings(IReadOnlyList<string> usings, string code) =>

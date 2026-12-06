@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Invoklet.NonUI.Tests.App.UserControls.Models;
 
-// EditorsTabItemControl.ApplyRenameEdits is the actual
+// EditorNavigationMenus.ApplyRenameEdits is the actual
 // edit-application logic behind F2 rename, split out specifically so it's testable against a plain
 // TextDocument without a real modal RenameSymbolDialog in the loop (there's no existing seam to
 // stub ShowDialog in this codebase — see ShowGoToLine/GoToLineDialog, which has no test coverage
@@ -24,7 +24,7 @@ public class EditorTabItemControlRenameEditsTests
         var secondOccurrence = document.Text.IndexOf("value)", StringComparison.Ordinal);
         IReadOnlyList<IDocumentHighlightSpan> spans = [new TestSpan(0, 5), new TestSpan(secondOccurrence, 5)];
 
-        EditorsTabItemControl.ApplyRenameEdits(document, spans, "count");
+        EditorNavigationMenus.ApplyRenameEdits(document, spans, "count");
 
         Assert.Equal("count = 1;\nConsole.WriteLine(count);", document.Text);
     }
@@ -46,7 +46,7 @@ public class EditorTabItemControlRenameEditsTests
             new TestSpan(16, 5),
         ];
 
-        EditorsTabItemControl.ApplyRenameEdits(document, spans, "counter");
+        EditorNavigationMenus.ApplyRenameEdits(document, spans, "counter");
 
         Assert.Equal("counter + counter + counter", document.Text);
     }
@@ -57,7 +57,7 @@ public class EditorTabItemControlRenameEditsTests
         var document = new TextDocument("value + value");
         IReadOnlyList<IDocumentHighlightSpan> spans = [new TestSpan(0, 5), new TestSpan(8, 5)];
 
-        EditorsTabItemControl.ApplyRenameEdits(document, spans, "count");
+        EditorNavigationMenus.ApplyRenameEdits(document, spans, "count");
         Assert.Equal("count + count", document.Text);
 
         document.UndoStack.Undo();

@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Invoklet.Runtime.UI.Tests.App.UserControls.Models;
 
-// EditorsTabItemControl.BuildFindReferencesMenu builds
+// EditorNavigationMenus.BuildFindReferencesMenu builds
 // the clickable results list from the same IDocumentHighlightSpan data the highlight-occurrences
 // feature already computes (see CSharpIntelliSenseDocumentHighlightsTests.cs for symbol
 // resolution); internal specifically so these can inspect/click the built menu directly, the same
@@ -33,7 +33,7 @@ public class EditorTabItemControlFindReferencesTests
     {
         var (_, editor) = CreateEditor("value");
 
-        var menu = EditorsTabItemControl.BuildFindReferencesMenu([], editor);
+        var menu = EditorNavigationMenus.BuildFindReferencesMenu([], editor);
 
         Assert.Null(menu);
     }
@@ -45,7 +45,7 @@ public class EditorTabItemControlFindReferencesTests
         var secondOccurrence = editor.Document.Text.IndexOf("value)", StringComparison.Ordinal);
         IReadOnlyList<IDocumentHighlightSpan> highlights = [new TestSpan(0, 5), new TestSpan(secondOccurrence, 5)];
 
-        var menu = EditorsTabItemControl.BuildFindReferencesMenu(highlights, editor);
+        var menu = EditorNavigationMenus.BuildFindReferencesMenu(highlights, editor);
 
         Assert.NotNull(menu);
         var items = menu!.Items.OfType<MenuItem>().ToList();
@@ -60,7 +60,7 @@ public class EditorTabItemControlFindReferencesTests
         var (_, editor) = CreateEditor("value = 1;\nConsole.WriteLine(value);");
         var secondOccurrence = editor.Document.Text.IndexOf("value)", StringComparison.Ordinal);
         IReadOnlyList<IDocumentHighlightSpan> highlights = [new TestSpan(0, 5), new TestSpan(secondOccurrence, 5)];
-        var menu = EditorsTabItemControl.BuildFindReferencesMenu(highlights, editor);
+        var menu = EditorNavigationMenus.BuildFindReferencesMenu(highlights, editor);
         var secondItem = (MenuItem)menu!.Items[1]!;
 
         secondItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
