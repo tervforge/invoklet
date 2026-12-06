@@ -100,7 +100,7 @@ public sealed class UtilSecretRequestTests
         using var answers = new InFlightReadReplies(UtilSecretRequestFixture.Found(oldValue), timeout);
         using var fixture = new UtilSecretRequestFixture(answers);
         var read = Task.Factory.StartNew(() => Util.GetSecret(fixture.Name), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-        await answers.ReadStarted.WaitAsync(timeout);
+        await answers.ReadStarted.WaitAsync(timeout, TestContext.Current.CancellationToken);
         var writeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var write = Task.Factory.StartNew(() =>
         {
@@ -109,13 +109,13 @@ public sealed class UtilSecretRequestTests
         }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         try
         {
-            await writeStarted.Task.WaitAsync(timeout);
+            await writeStarted.Task.WaitAsync(timeout, TestContext.Current.CancellationToken);
         }
         finally
         {
             answers.ReleaseRead();
         }
-        await Task.WhenAll(read, write).WaitAsync(timeout);
+        await Task.WhenAll(read, write).WaitAsync(timeout, TestContext.Current.CancellationToken);
 
         Assert.Equal(oldValue, await read);
         if (value is null)

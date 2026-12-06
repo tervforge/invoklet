@@ -61,7 +61,7 @@ public class UtilCacheTests
         try
         {
             Util.Cache(() => "first", key, TimeSpan.FromMilliseconds(1));
-            await Task.Delay(50);
+            await Task.Delay(50, TestContext.Current.CancellationToken);
 
             var second = Util.Cache(() => "second", key);
 
