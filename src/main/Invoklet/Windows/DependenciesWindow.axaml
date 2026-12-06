@@ -340,17 +340,17 @@
 
                                     <TextBlock Text="Version" FontSize="12" Margin="0,4,0,0"/>
                                     <ComboBox x:Name="VersionBox"
-                                              ItemsSource="{Binding AvailableVersions}"
-                                              SelectedItem="{Binding SelectedVersion}"
+                                              ItemsSource="{Binding Versions.Items}"
+                                              SelectedItem="{Binding Versions.Selected}"
                                               HorizontalAlignment="Stretch"
                                               AutomationProperties.Name="Version"/>
                                     <TextBlock Classes="hint"
                                                Text="Loading versions…"
-                                               IsVisible="{Binding IsLoadingVersions}"/>
-                                    <StackPanel IsVisible="{Binding HasVersionsError}" Spacing="6">
-                                        <TextBlock Classes="error" Text="{Binding VersionsError}"/>
+                                               IsVisible="{Binding Versions.IsLoading}"/>
+                                    <StackPanel IsVisible="{Binding Versions.HasError}" Spacing="6">
+                                        <TextBlock Classes="error" Text="{Binding Versions.Error}"/>
                                         <Button Classes="secondary" Content="Retry"
-                                                Command="{Binding RetryVersionsCommand}"
+                                                Command="{Binding Versions.RetryCommand}"
                                                 AutomationProperties.Name="Retry loading versions"/>
                                     </StackPanel>
 

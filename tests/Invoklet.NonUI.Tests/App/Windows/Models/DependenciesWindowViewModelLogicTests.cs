@@ -168,7 +168,7 @@ public class DependenciesWindowViewModelLogicTests
 
         Assert.True(vm.IsSelectedInScript);
         Assert.Equal("1.2.3", vm.SelectedScriptVersion);
-        Assert.Equal("1.2.3", vm.SelectedVersion); // the script's own version is preselected
+        Assert.Equal("1.2.3", vm.Versions.Selected); // the script's own version is preselected
         Assert.False(CanExecute(vm.AddPackageCommand));
         Assert.False(CanExecute(vm.UpdatePackageCommand)); // same version: nothing to update
         var row = vm.OnlinePackages.Single();
@@ -190,7 +190,7 @@ public class DependenciesWindowViewModelLogicTests
 
         await SearchAsync(vm, "existing");
         await SelectAsync(vm, "existing.package");
-        vm.SelectedVersion = "2.0.0";
+        vm.Versions.Selected = "2.0.0";
         Execute(vm.UpdatePackageCommand);
 
         Assert.Equal("2.0.0", vm.SelectedScriptVersion);
@@ -234,8 +234,8 @@ public class DependenciesWindowViewModelLogicTests
 
         await SelectLocalAsync(vm, "Ranged.Package");
 
-        Assert.Equal("[1.0,2.0)", vm.SelectedVersion);
-        Assert.Equal(["[1.0,2.0)", "3.0.0", "2.0.0"], vm.AvailableVersions);
+        Assert.Equal("[1.0,2.0)", vm.Versions.Selected);
+        Assert.Equal(["[1.0,2.0)", "3.0.0", "2.0.0"], vm.Versions.Items);
         Assert.False(CanExecute(vm.UpdatePackageCommand));
         Assert.False(vm.ApplyChanges());
         Assert.Equal("[1.0,2.0)", fm.Packages["Ranged.Package"].Version);
@@ -251,13 +251,13 @@ public class DependenciesWindowViewModelLogicTests
         vm.SetFrontMatter(NewFrontMatter());
         await SearchAsync(vm, "Existing");
         await SelectAsync(vm, "Existing.Package");
-        vm.SelectedVersion = "1.5.0";
+        vm.Versions.Selected = "1.5.0";
 
         await SelectLocalAsync(vm, "Existing.Package");
 
         Assert.Equal("Existing.Package", vm.SelectedPackage?.Id);
         Assert.Null(vm.SelectedOnlinePackage); // one selection at a time across both lists
-        Assert.Equal("1.5.0", vm.SelectedVersion);
+        Assert.Equal("1.5.0", vm.Versions.Selected);
         vm.Dispose();
     }
 
@@ -272,9 +272,9 @@ public class DependenciesWindowViewModelLogicTests
 
         await SelectLocalAsync(vm, "Cached.Package");
 
-        Assert.True(vm.HasVersionsError);
-        Assert.Contains("offline", vm.VersionsError);
-        Assert.Equal("4.5.6", vm.SelectedVersion);
+        Assert.True(vm.Versions.HasError);
+        Assert.Contains("offline", vm.Versions.Error);
+        Assert.Equal("4.5.6", vm.Versions.Selected);
         Execute(vm.AddPackageCommand);
         vm.ApplyChanges();
         Assert.Equal("4.5.6", fm.Packages["Cached.Package"].Version);
@@ -282,11 +282,11 @@ public class DependenciesWindowViewModelLogicTests
         // Retry on request.
         search.Setup(s => s.GetVersionsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<string>)["5.0.0", "4.5.6"]);
-        Execute(vm.RetryVersionsCommand);
+        Execute(vm.Versions.RetryCommand);
         await vm.PendingVersions;
-        Assert.False(vm.HasVersionsError);
-        Assert.Equal(["5.0.0", "4.5.6"], vm.AvailableVersions);
-        Assert.Equal("4.5.6", vm.SelectedVersion);
+        Assert.False(vm.Versions.HasError);
+        Assert.Equal(["5.0.0", "4.5.6"], vm.Versions.Items);
+        Assert.Equal("4.5.6", vm.Versions.Selected);
         vm.Dispose();
     }
 
@@ -305,15 +305,15 @@ public class DependenciesWindowViewModelLogicTests
 
         vm.SelectedOnlinePackage = vm.OnlinePackages.Single(p => p.Id == "A.Package");
         var pendingA = vm.PendingVersions;
-        Assert.True(vm.IsLoadingVersions);
+        Assert.True(vm.Versions.IsLoading);
         await SelectAsync(vm, "B.Package");
 
         slowA.SetResult(["9.9.9", "1.0.0"]); // service ignored the cancellation
         await pendingA;
 
-        Assert.Equal(["2.0.0"], vm.AvailableVersions);
-        Assert.Equal("2.0.0", vm.SelectedVersion);
-        Assert.False(vm.IsLoadingVersions);
+        Assert.Equal(["2.0.0"], vm.Versions.Items);
+        Assert.Equal("2.0.0", vm.Versions.Selected);
+        Assert.False(vm.Versions.IsLoading);
         vm.Dispose();
     }
 
@@ -481,12 +481,12 @@ public class DependenciesWindowViewModelLogicTests
         await SearchAsync(vm, "existing");
         await SelectAsync(vm, "Existing.Package");
 
-        Assert.Equal(["2.0.0", "1.2.3", "1.0.0-rc+build"], vm.AvailableVersions); // the script's prerelease stays
+        Assert.Equal(["2.0.0", "1.2.3", "1.0.0-rc+build"], vm.Versions.Items); // the script's prerelease stays
 
         vm.IncludePrerelease = true;
         await vm.PendingSearch;
-        Assert.Equal(["3.0.0-beta.1", "2.0.0", "1.2.3", "1.0.0-rc+build"], vm.AvailableVersions);
-        Assert.Equal("1.0.0-rc+build", vm.SelectedVersion);
+        Assert.Equal(["3.0.0-beta.1", "2.0.0", "1.2.3", "1.0.0-rc+build"], vm.Versions.Items);
+        Assert.Equal("1.0.0-rc+build", vm.Versions.Selected);
         vm.Dispose();
     }
 
@@ -496,7 +496,7 @@ public class DependenciesWindowViewModelLogicTests
     [InlineData("1.0.0+build-7", false)]
     [InlineData("1.0.0-rc.1+build", true)]
     public void IsPrerelease_Should_IgnoreBuildMetadata(string version, bool expected)
-        => Assert.Equal(expected, DependenciesWindowViewModel.IsPrerelease(version));
+        => Assert.Equal(expected, PackageVersionsViewModel.IsPrerelease(version));
 
     [Fact]
     public async Task Paging_Should_RequestTheNextAndPreviousPages_AndResetOnANewQuery()

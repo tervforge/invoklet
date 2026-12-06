@@ -174,20 +174,14 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
     private IReadOnlyList<CachedPackageInfo>? _cachedPackages;
     private bool _cacheLoadAttempted;
 
-    // Server versions of the package in the details column, before the prerelease filter.
-    private IReadOnlyList<string>? _serverVersions;
-
     // Every request carries the generation it started in; a late answer from an older generation
     // (even one from a service that ignores its CancellationToken) is dropped.
     private readonly LatestRequest _searchRequest = new();
-    private readonly LatestRequest _versionsRequest = new();
-    private bool _selectingPackage;
 
     // While a bound collection is rebuilt the view pushes a null selection back; ignore it and
     // re-assert the VM's own selection afterwards.
     private bool _rebuildingOnline;
     private bool _rebuildingLocal;
-    private bool _rebuildingVersions;
     private bool _rebuildingSources;
 
     private string _searchText = "";
@@ -205,9 +199,6 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
     private PackageListItemViewModel? _selectedPackage;
     private string? _detailsId;
     private string? _selectedScriptVersion;
-    private string? _selectedVersion;
-    private bool _isLoadingVersions;
-    private string? _versionsError;
     private bool _hasChanges;
 
     // ── Script / draft ─────────────────────────────────────────────────────────
@@ -255,7 +246,7 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         {
             if (_includePrerelease == value) return;
             this.RaiseAndSetIfChanged(ref _includePrerelease, value);
-            RefreshVersions();
+            Versions.IncludePrerelease = value;
             TriggerSearch(immediate: true);
         }
     }
@@ -440,48 +431,19 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         ? $"In this script: {v}"
         : "Not in this script";
 
-    public ObservableCollection<string> AvailableVersions { get; } = [];
 
-    public string? SelectedVersion
-    {
-        get => _selectedVersion;
-        set
-        {
-            if (_rebuildingVersions) return;
-            var changed = !string.Equals(_selectedVersion, value, StringComparison.Ordinal);
-            this.RaiseAndSetIfChanged(ref _selectedVersion, value);
-            // Its dependencies differ from version to version.
-            if (changed && !_selectingPackage) LoadDetails();
-        }
-    }
-
-    public bool IsLoadingVersions
-    {
-        get => _isLoadingVersions;
-        private set => this.RaiseAndSetIfChanged(ref _isLoadingVersions, value);
-    }
-
-    public string? VersionsError
-    {
-        get => _versionsError;
-        private set
-        {
-            this.RaiseAndSetIfChanged(ref _versionsError, value);
-            this.RaisePropertyChanged(nameof(HasVersionsError));
-        }
-    }
-
-    public bool HasVersionsError => VersionsError is not null;
+    /// <summary>The package card's version picker.</summary>
+    public PackageVersionsViewModel Versions { get; }
 
     // ── Package metadata: dependencies, license, project page ─────────────────
 
     public PackageMetadataViewModel Metadata { get; }
 
-    private void LoadDetails() => Metadata.Load(_detailsId, SelectedVersion);
+    private void LoadDetails() => Metadata.Load(_detailsId, Versions.Selected);
 
     // Awaited by tests; the UI never needs them.
     internal Task PendingSearch { get; private set; } = Task.CompletedTask;
-    internal Task PendingVersions { get; private set; } = Task.CompletedTask;
+    internal Task PendingVersions => Versions.Pending;
     internal Task PendingDetails => Metadata.Pending;
 
     // ── Compilation ────────────────────────────────────────────────────────────
@@ -518,7 +480,6 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
     public ReactiveCommand<Unit, Unit> ClearSearchCommand { get; }
     public ReactiveCommand<Unit, Unit> RetrySearchCommand { get; }
     public ReactiveCommand<Unit, Unit> RetryLocalCommand { get; }
-    public ReactiveCommand<Unit, Unit> RetryVersionsCommand { get; }
     public ReactiveCommand<Unit, Unit> NextPageCommand { get; }
     public ReactiveCommand<Unit, Unit> PreviousPageCommand { get; }
     public ReactiveCommand<Unit, Unit> AddPackageCommand { get; }
@@ -554,6 +515,8 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         };
         _search = search;
         Metadata = new PackageMetadataViewModel(search);
+        Versions = new PackageVersionsViewModel(search, () => KnownVersions(SelectedPackage));
+        Versions.SelectionChanged += LoadDetails;
         _cache = cache;
         _sources = sources;
         _searchRunner = new PackageSearchRunner(search, searchDebounce);
@@ -568,11 +531,11 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         var hasFrontMatter = this.WhenAnyValue(x => x.HasFrontMatter);
 
         var canAdd = this.WhenAnyValue(
-            x => x.HasFrontMatter, x => x.SelectedPackage, x => x.SelectedScriptVersion, x => x.SelectedVersion,
+            x => x.HasFrontMatter, x => x.SelectedPackage, x => x.SelectedScriptVersion, x => x.Versions.Selected,
             (fm, selected, scriptVersion, version) =>
                 fm && selected is not null && scriptVersion is null && !string.IsNullOrWhiteSpace(version));
         var canUpdate = this.WhenAnyValue(
-            x => x.HasFrontMatter, x => x.SelectedPackage, x => x.SelectedScriptVersion, x => x.SelectedVersion,
+            x => x.HasFrontMatter, x => x.SelectedPackage, x => x.SelectedScriptVersion, x => x.Versions.Selected,
             (fm, selected, scriptVersion, version) =>
                 fm && selected is not null && scriptVersion is not null && !string.IsNullOrWhiteSpace(version)
                 && !string.Equals(scriptVersion, version, StringComparison.Ordinal));
@@ -584,8 +547,6 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         RetrySearchCommand = ReactiveCommand.Create(() => TriggerSearch(immediate: true, resetPage: false),
             this.WhenAnyValue(x => x.HasSearchError)).DisposeWith(_disposables);
         RetryLocalCommand = ReactiveCommand.Create(RetryLocal, this.WhenAnyValue(x => x.HasLocalError))
-            .DisposeWith(_disposables);
-        RetryVersionsCommand = ReactiveCommand.Create(LoadVersions, this.WhenAnyValue(x => x.HasVersionsError))
             .DisposeWith(_disposables);
         NextPageCommand = ReactiveCommand.Create(NextPage, this.WhenAnyValue(x => x.HasNextPage))
             .DisposeWith(_disposables);
@@ -695,12 +656,12 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
 
     private void AddSelectedPackage()
     {
-        if (SelectedPackage is { } item) AddPackage(item.Id, SelectedVersion);
+        if (SelectedPackage is { } item) AddPackage(item.Id, Versions.Selected);
     }
 
     private void UpdateSelectedPackage()
     {
-        if (SelectedPackage is { } item) UpdatePackage(item.Id, SelectedVersion);
+        if (SelectedPackage is { } item) UpdatePackage(item.Id, Versions.Selected);
     }
 
     private void RemoveSelectedPackage()
@@ -1017,17 +978,9 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         if (sameId) return;
 
         _detailsId = item?.Id;
-        _serverVersions = null;
         SelectedScriptVersion = item is null ? null : FindDraft(item.Id)?.Version;
 
-        // A different package: its versions replace the old list entirely.
-        var known = KnownVersions(item);
-        _selectedVersion = null;
-        ReplaceVersions(known);
-        _selectingPackage = true;
-        try { SelectedVersion = SelectedScriptVersion ?? known.FirstOrDefault(); }
-        finally { _selectingPackage = false; }
-        LoadVersions();
+        Versions.Show(_detailsId, SelectedScriptVersion);
         LoadDetails();
     }
 
@@ -1045,106 +998,6 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
             .ToList();
     }
 
-    // SemVer: a "-" before any "+build" metadata marks a prerelease.
-    internal static bool IsPrerelease(string version)
-    {
-        var plus = version.IndexOf('+');
-        return (plus < 0 ? version : version[..plus]).Contains('-');
-    }
-
-    // Known versions always stay selectable (first, when the server doesn't list them); server versions
-    // follow Include Prerelease, newest first.
-    private List<string> ComposeVersions()
-    {
-        var server = _serverVersions ?? [];
-        var known = KnownVersions(SelectedPackage);
-        var extras = known.Where(v => !server.Contains(v, StringComparer.OrdinalIgnoreCase));
-        var visibleServer = server.Where(v =>
-            IncludePrerelease || !IsPrerelease(v) || known.Contains(v, StringComparer.OrdinalIgnoreCase));
-        return extras.Concat(visibleServer).ToList();
-    }
-
-    private void RefreshVersions()
-    {
-        if (_serverVersions is null || SelectedPackage is null) return;
-        ReplaceVersions(ComposeVersions());
-        if (SelectedVersion is null && AvailableVersions.Count > 0)
-            SelectedVersion = AvailableVersions[0];
-    }
-
-    // Never removes the selected version: a ComboBox whose selected item is cleared out from under it
-    // drops the selection and doesn't pick it back up. Everything else is removed and the new list
-    // is built around the kept item.
-    private void ReplaceVersions(IReadOnlyList<string> versions)
-    {
-        var keep = SelectedVersion;
-        var desired = versions.ToList();
-        if (keep is not null && !desired.Contains(keep, StringComparer.Ordinal))
-            desired.Insert(0, keep);
-
-        _rebuildingVersions = true;
-        try
-        {
-            for (var i = AvailableVersions.Count - 1; i >= 0; i--)
-                if (!string.Equals(AvailableVersions[i], keep, StringComparison.Ordinal))
-                    AvailableVersions.RemoveAt(i);
-
-            for (var i = 0; i < desired.Count; i++)
-                if (i >= AvailableVersions.Count || !string.Equals(AvailableVersions[i], desired[i], StringComparison.Ordinal))
-                    AvailableVersions.Insert(i, desired[i]);
-        }
-        finally
-        {
-            _rebuildingVersions = false;
-        }
-
-        this.RaisePropertyChanged(nameof(SelectedVersion));
-    }
-
-    private bool IsCurrentVersions(int generation) => !_disposed && _versionsRequest.IsCurrent(generation);
-
-    private void LoadVersions()
-    {
-        var generation = _versionsRequest.Invalidate();
-
-        VersionsError = null;
-        if (_detailsId is null)
-        {
-            IsLoadingVersions = false;
-            PendingVersions = Task.CompletedTask;
-            return;
-        }
-
-        PendingVersions = LoadVersionsAsync(_detailsId, generation, _versionsRequest.NewToken());
-    }
-
-    private async Task LoadVersionsAsync(string id, int generation, CancellationToken ct)
-    {
-        IsLoadingVersions = true;
-
-        IReadOnlyList<string> versions;
-        try
-        {
-            versions = await Task.Run(() => _search.GetVersionsAsync(id, ct), CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            // Known versions stay selectable — a failed lookup never blocks adding them.
-            if (!IsCurrentVersions(generation)) return;
-            VersionsError = $"Couldn't load versions: {ex.Message}";
-            IsLoadingVersions = false;
-            return;
-        }
-
-        if (!IsCurrentVersions(generation)) return;
-
-        _serverVersions = versions;
-        ReplaceVersions(ComposeVersions());
-        if (SelectedVersion is null && AvailableVersions.Count > 0)
-            SelectedVersion = AvailableVersions[0];
-        IsLoadingVersions = false;
-    }
-
     // ── Dispose ────────────────────────────────────────────────────────────────
 
     public void Dispose()
@@ -1153,7 +1006,7 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         _disposed = true;
 
         _searchRequest.Dispose();
-        _versionsRequest.Dispose();
+        Versions.Dispose();
         Metadata.Dispose();
 
         References.Dispose();

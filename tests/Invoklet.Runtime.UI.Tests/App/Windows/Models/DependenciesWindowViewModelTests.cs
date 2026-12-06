@@ -103,16 +103,16 @@ public class DependenciesWindowViewModelTests
 
             // Select through the real ListBox -> details/versions/buttons via bindings.
             Find<ListBox>(window, "OnlinePackageList").SelectedIndex = 0;
-            await WaitUntilAsync(() => !vm.IsLoadingVersions && vm.AvailableVersions.Count == 3);
+            await WaitUntilAsync(() => !vm.Versions.IsLoading && vm.Versions.Items.Count == 3);
             Assert.Equal("Newtonsoft.Json", vm.SelectedPackage?.Id);
-            Assert.Equal("13.0.3", vm.SelectedVersion);
+            Assert.Equal("13.0.3", vm.Versions.Selected);
             Assert.Equal("13.0.3", Find<ComboBox>(window, "VersionBox").SelectedItem);
             var add = Find<Button>(window, "AddPackageButton");
             Assert.True(add.IsEffectivelyEnabled);
             Assert.False(Find<Button>(window, "RemovePackageButton").IsEffectivelyEnabled);
 
             Find<ComboBox>(window, "VersionBox").SelectedItem = "13.0.1";
-            Assert.Equal("13.0.1", vm.SelectedVersion);
+            Assert.Equal("13.0.1", vm.Versions.Selected);
             Click(window, add);
 
             Assert.True(vm.IsSelectedInScript);
@@ -183,7 +183,7 @@ public class DependenciesWindowViewModelTests
             window.KeyTextInput("Newtonsoft.Json");
             await WaitUntilAsync(() => vm.OnlinePackages.Count == 1);
             Find<ListBox>(window, "OnlinePackageList").SelectedIndex = 0;
-            await WaitUntilAsync(() => !vm.IsLoadingVersions && !vm.Metadata.IsLoading && vm.AvailableVersions.Count == 3);
+            await WaitUntilAsync(() => !vm.Versions.IsLoading && !vm.Metadata.IsLoading && vm.Versions.Items.Count == 3);
 
             Assert.False(Find<StackPanel>(window, "DetailsLicensePanel").IsEffectivelyVisible);
             Assert.False(Find<StackPanel>(window, "DetailsProjectPanel").IsEffectivelyVisible);
@@ -380,7 +380,7 @@ public class DependenciesWindowViewModelTests
             vm.SearchText = "json";
             await WaitUntilAsync(() => vm.OnlinePackages.Count == 1);
             Find<ListBox>(window, "OnlinePackageList").SelectedIndex = 0;
-            await WaitUntilAsync(() => !vm.IsLoadingVersions);
+            await WaitUntilAsync(() => !vm.Versions.IsLoading);
             window.UpdateLayout();
 
             var client = new Rect(window.ClientSize);

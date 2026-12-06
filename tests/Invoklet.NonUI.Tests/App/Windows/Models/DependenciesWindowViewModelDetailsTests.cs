@@ -140,7 +140,7 @@ public class DependenciesWindowViewModelDetailsTests
         await firstRequested.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         Assert.True(vm.Metadata.IsLoading);
 
-        vm.SelectedVersion = "12.0.3";
+        vm.Versions.Selected = "12.0.3";
         await vm.PendingDetails;
         late.SetResult(Full()); // the first answer arrives after the user moved on
         await Task.Delay(50, TestContext.Current.CancellationToken);
@@ -162,9 +162,9 @@ public class DependenciesWindowViewModelDetailsTests
         });
         await SelectAsync(vm);
 
-        vm.SelectedVersion = "12.0.3";
+        vm.Versions.Selected = "12.0.3";
         await vm.PendingDetails;
-        vm.SelectedVersion = "13.0.3";
+        vm.Versions.Selected = "13.0.3";
         await vm.PendingDetails;
 
         Assert.Equal(2, calls);
