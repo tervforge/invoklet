@@ -363,6 +363,7 @@ public class App : Application
         services.AddSingleton<IRecoveryStore>(sp => sp.GetRequiredService<DiskRecoveryStore>());
         services.AddSingleton<ISessionSnapshotLoader, DiskSessionSnapshotLoader>();
         services.AddTransient<ISessionRecoveryCoordinator, SessionRecoveryCoordinator>();
+        services.AddSingleton<IDiskOperations, DiskOperations>();
         services.AddTransient<MainWindowViewModel>();
         // A rejected --plugins-dev is told on the Plugins page too, not only in the log: the window started without the mode.
         services.AddTransient(sp => new PluginsPageViewModel(sp.GetRequiredService<PluginSession>(), PluginStartup.ReadUserInventory,
