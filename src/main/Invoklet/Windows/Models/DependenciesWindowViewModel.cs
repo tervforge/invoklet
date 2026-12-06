@@ -181,10 +181,6 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
     // (even one from a service that ignores its CancellationToken) is dropped.
     private readonly LatestRequest _searchRequest = new();
     private readonly LatestRequest _versionsRequest = new();
-    private readonly LatestRequest _detailsRequest = new();
-    // What the sources said about a package version, so going back to one needs no new request;
-    // null is also an answer (no source supplies it). Dropped when the sources change.
-    private readonly Dictionary<string, PackageDetails?> _detailsCache = new(StringComparer.OrdinalIgnoreCase);
     private bool _selectingPackage;
 
     // While a bound collection is rebuilt the view pushes a null selection back; ignore it and
@@ -479,146 +475,14 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
 
     // ── Package metadata: dependencies, license, project page ─────────────────
 
-    // Opens a web address of the card in the browser; set by the window. Only http(s) addresses the
-    // card itself showed are opened.
-    internal Func<Uri, Task>? LinkLauncher { get; set; }
+    public PackageMetadataViewModel Metadata { get; }
 
-    public bool IsLoadingDetails
-    {
-        get;
-        private set => this.RaiseAndSetIfChanged(ref field, value);
-    }
-
-    public string? DetailsError
-    {
-        get;
-        private set { this.RaiseAndSetIfChanged(ref field, value); this.RaisePropertyChanged(nameof(HasDetailsError)); }
-    }
-
-    public bool HasDetailsError => DetailsError is not null;
-
-    // What the sources supplied for the selected package version; null while loading or when they supply nothing.
-    private PackageDetails? Details
-    {
-        get;
-        set
-        {
-            field = value;
-            this.RaisePropertyChanged(nameof(DetailsLicense));
-            this.RaisePropertyChanged(nameof(HasDetailsLicense));
-            this.RaisePropertyChanged(nameof(DetailsLicenseUrl));
-            this.RaisePropertyChanged(nameof(HasDetailsLicenseLink));
-            this.RaisePropertyChanged(nameof(DetailsProjectUrl));
-            this.RaisePropertyChanged(nameof(HasDetailsProjectUrl));
-            this.RaisePropertyChanged(nameof(DetailsDependencies));
-            this.RaisePropertyChanged(nameof(HasDetailsDependencies));
-            this.RaisePropertyChanged(nameof(DetailsHaveNoDependencies));
-        }
-    }
-
-    // A license given only as an address is shown as that address.
-    public string? DetailsLicense => Details is { } d ? d.License ?? d.LicenseUrl : null;
-    public bool HasDetailsLicense => DetailsLicense is not null;
-    public string? DetailsLicenseUrl => Details?.LicenseUrl;
-    public bool HasDetailsLicenseLink => DetailsLicenseUrl is not null;
-    public string? DetailsProjectUrl => Details?.ProjectUrl;
-    public bool HasDetailsProjectUrl => DetailsProjectUrl is not null;
-
-    // One line per framework and one per dependency below it.
-    public IReadOnlyList<PackageDetailLine> DetailsDependencies => Details is null ? [] :
-    [
-        .. Details.DependencyGroups.SelectMany(g => g.Dependencies
-            .Select(d => new PackageDetailLine(d.VersionRange.Length == 0 ? d.Id : $"{d.Id} ({d.VersionRange})", false))
-            .Prepend(new PackageDetailLine(g.TargetFramework, true))),
-    ];
-
-    public bool HasDetailsDependencies => DetailsDependencies.Count > 0;
-
-    // Said only when a source did describe the package: otherwise nothing is known.
-    public bool DetailsHaveNoDependencies => Details is { DependencyGroups.Count: 0 };
-
-    public ReactiveCommand<string, Unit> OpenLinkCommand { get; }
-
-    private async Task OpenLinkAsync(string address)
-    {
-        var allowed = address == DetailsLicenseUrl || address == DetailsProjectUrl;
-        if (!allowed || LinkLauncher is not { } launcher || !Uri.TryCreate(address, UriKind.Absolute, out var uri)
-            || uri.Scheme is not ("http" or "https"))
-            return;
-        try
-        {
-            await launcher(uri);
-        }
-        catch (Exception ex)
-        {
-            DetailsError = $"Couldn't open the link: {ex.Message}";
-        }
-    }
-
-    private string DetailsKey(string id, string? version) => id + "|" + (version ?? "");
-
-    // Asks the sources about the selected package at the selected version, off the UI thread; an answer
-    // for a package or version no longer selected is dropped.
-    private bool IsCurrentDetails(int generation) => !_disposed && _detailsRequest.IsCurrent(generation);
-
-    private void LoadDetails()
-    {
-        var generation = _detailsRequest.Invalidate();
-
-        DetailsError = null;
-        if (_detailsId is null)
-        {
-            IsLoadingDetails = false;
-            Details = null;
-            PendingDetails = Task.CompletedTask;
-            return;
-        }
-
-        var id = _detailsId;
-        var version = SelectedVersion;
-        if (_detailsCache.TryGetValue(DetailsKey(id, version), out var cached))
-        {
-            IsLoadingDetails = false;
-            Details = cached;
-            PendingDetails = Task.CompletedTask;
-            return;
-        }
-
-        Details = null;
-        PendingDetails = LoadDetailsAsync(id, version, generation, _detailsRequest.NewToken());
-    }
-
-    private async Task LoadDetailsAsync(string id, string? version, int generation, CancellationToken ct)
-    {
-        IsLoadingDetails = true;
-        PackageDetails? details;
-        try
-        {
-            details = await Task.Run(() => _search.GetDetailsAsync(id, version, ct), CancellationToken.None);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        catch (Exception ex)
-        {
-            // The card still works without it; adding the package never waits for this.
-            if (!IsCurrentDetails(generation)) return;
-            DetailsError = $"Couldn't load the package details: {ex.Message}";
-            IsLoadingDetails = false;
-            return;
-        }
-
-        if (!IsCurrentDetails(generation)) return;
-        _detailsCache[DetailsKey(id, version)] = details;
-        Details = details;
-        IsLoadingDetails = false;
-    }
+    private void LoadDetails() => Metadata.Load(_detailsId, SelectedVersion);
 
     // Awaited by tests; the UI never needs them.
     internal Task PendingSearch { get; private set; } = Task.CompletedTask;
     internal Task PendingVersions { get; private set; } = Task.CompletedTask;
-    internal Task PendingDetails { get; private set; } = Task.CompletedTask;
+    internal Task PendingDetails => Metadata.Pending;
 
     // ── Compilation ────────────────────────────────────────────────────────────
 
@@ -688,8 +552,8 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
             UpdateHasChanges();
             this.RaisePropertyChanged(nameof(CanApply));
         };
-        OpenLinkCommand = ReactiveCommand.CreateFromTask<string>(OpenLinkAsync).DisposeWith(_disposables);
         _search = search;
+        Metadata = new PackageMetadataViewModel(search);
         _cache = cache;
         _sources = sources;
         _searchRunner = new PackageSearchRunner(search, searchDebounce);
@@ -1034,7 +898,7 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         this.RaisePropertyChanged(nameof(SelectedSourceOption));
 
         // Another source may describe a package differently.
-        _detailsCache.Clear();
+        Metadata.ClearCache();
         if (_detailsId is not null) LoadDetails();
 
         if (SearchText.Trim().Length > 0)
@@ -1290,7 +1154,7 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
 
         _searchRequest.Dispose();
         _versionsRequest.Dispose();
-        _detailsRequest.Dispose();
+        Metadata.Dispose();
 
         References.Dispose();
         _disposables.Dispose();

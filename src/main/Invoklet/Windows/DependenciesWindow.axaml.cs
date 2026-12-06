@@ -32,7 +32,7 @@ public partial class DependenciesWindow : Window
                 menu.Items.Add(new MenuItem { Header = driver.DisplayName, Command = viewModel.Connections.NewCommand, CommandParameter = driver });
             NewConnectionButton.Flyout = menu;
         }
-        viewModel.LinkLauncher = async uri =>
+        viewModel.Metadata.LinkLauncher = async uri =>
         {
             if (!await Launcher.LaunchUriAsync(uri))
                 throw new InvalidOperationException("No application opened the address.");

@@ -373,33 +373,33 @@
                                     </WrapPanel>
 
                                     <!-- What the sources say about the package at the selected version; each part appears only when supplied. -->
-                                    <TextBlock Classes="hint" Text="Loading package details…" IsVisible="{Binding IsLoadingDetails}"/>
-                                    <TextBlock Classes="error" Text="{Binding DetailsError}" IsVisible="{Binding HasDetailsError}" TextWrapping="Wrap"/>
-                                    <StackPanel x:Name="DetailsLicensePanel" IsVisible="{Binding HasDetailsLicense}" Spacing="2">
+                                    <TextBlock Classes="hint" Text="Loading package details…" IsVisible="{Binding Metadata.IsLoading}"/>
+                                    <TextBlock Classes="error" Text="{Binding Metadata.Error}" IsVisible="{Binding Metadata.HasError}" TextWrapping="Wrap"/>
+                                    <StackPanel x:Name="DetailsLicensePanel" IsVisible="{Binding Metadata.HasLicense}" Spacing="2">
                                         <TextBlock Text="License" FontSize="12"/>
-                                        <TextBlock Text="{Binding DetailsLicense}" TextWrapping="Wrap" FontSize="13"
-                                                   IsVisible="{Binding !HasDetailsLicenseLink}"/>
-                                        <Button x:Name="LicenseLinkButton" Classes="link" Command="{Binding OpenLinkCommand}"
-                                                CommandParameter="{Binding DetailsLicenseUrl}" IsVisible="{Binding HasDetailsLicenseLink}"
+                                        <TextBlock Text="{Binding Metadata.License}" TextWrapping="Wrap" FontSize="13"
+                                                   IsVisible="{Binding !Metadata.HasLicenseLink}"/>
+                                        <Button x:Name="LicenseLinkButton" Classes="link" Command="{Binding Metadata.OpenLinkCommand}"
+                                                CommandParameter="{Binding Metadata.LicenseUrl}" IsVisible="{Binding Metadata.HasLicenseLink}"
                                                 AutomationProperties.Name="Open the license"
-                                                ToolTip.Tip="{Binding DetailsLicenseUrl}">
-                                            <TextBlock Text="{Binding DetailsLicense}"/>
+                                                ToolTip.Tip="{Binding Metadata.LicenseUrl}">
+                                            <TextBlock Text="{Binding Metadata.License}"/>
                                         </Button>
                                     </StackPanel>
-                                    <StackPanel x:Name="DetailsProjectPanel" IsVisible="{Binding HasDetailsProjectUrl}" Spacing="2">
+                                    <StackPanel x:Name="DetailsProjectPanel" IsVisible="{Binding Metadata.HasProjectUrl}" Spacing="2">
                                         <TextBlock Text="Project page" FontSize="12"/>
-                                        <Button x:Name="ProjectLinkButton" Classes="link" Command="{Binding OpenLinkCommand}"
-                                                CommandParameter="{Binding DetailsProjectUrl}"
+                                        <Button x:Name="ProjectLinkButton" Classes="link" Command="{Binding Metadata.OpenLinkCommand}"
+                                                CommandParameter="{Binding Metadata.ProjectUrl}"
                                                 AutomationProperties.Name="Open the project page"
-                                                ToolTip.Tip="{Binding DetailsProjectUrl}">
-                                            <TextBlock Text="{Binding DetailsProjectUrl}"/>
+                                                ToolTip.Tip="{Binding Metadata.ProjectUrl}">
+                                            <TextBlock Text="{Binding Metadata.ProjectUrl}"/>
                                         </Button>
                                     </StackPanel>
                                     <StackPanel x:Name="DetailsDependenciesPanel" Spacing="2">
                                         <TextBlock Text="Dependencies" FontSize="12"
-                                                   IsVisible="{Binding HasDetailsDependencies}"/>
-                                        <ItemsControl x:Name="DetailsDependencyList" ItemsSource="{Binding DetailsDependencies}"
-                                                      IsVisible="{Binding HasDetailsDependencies}">
+                                                   IsVisible="{Binding Metadata.HasDependencies}"/>
+                                        <ItemsControl x:Name="DetailsDependencyList" ItemsSource="{Binding Metadata.Dependencies}"
+                                                      IsVisible="{Binding Metadata.HasDependencies}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate DataType="viewModels:PackageDetailLine">
                                                     <Panel>
@@ -412,7 +412,7 @@
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
                                         <TextBlock x:Name="NoDependenciesText" Classes="hint" Text="No dependencies."
-                                                   IsVisible="{Binding DetailsHaveNoDependencies}"/>
+                                                   IsVisible="{Binding Metadata.HasNoDependencies}"/>
                                     </StackPanel>
                                 </StackPanel>
                             </ScrollViewer>

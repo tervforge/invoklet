@@ -56,15 +56,15 @@ public class DependenciesWindowViewModelDetailsTests
         await SelectAsync(vm);
 
         Assert.Equal(["net8.0", "System.Memory (>= 4.5.5)", "netstandard2.0", "A (>= 1.0.0)", "B"],
-            vm.DetailsDependencies.Select(l => l.Text));
-        Assert.Equal([true, false, true, false, false], vm.DetailsDependencies.Select(l => l.IsHeader));
-        Assert.True(vm.HasDetailsDependencies);
-        Assert.False(vm.DetailsHaveNoDependencies);
-        Assert.Equal("MIT", vm.DetailsLicense);
-        Assert.Equal("https://licenses.nuget.org/MIT", vm.DetailsLicenseUrl);
-        Assert.Equal("https://www.newtonsoft.com/json", vm.DetailsProjectUrl);
-        Assert.False(vm.IsLoadingDetails);
-        Assert.Null(vm.DetailsError);
+            vm.Metadata.Dependencies.Select(l => l.Text));
+        Assert.Equal([true, false, true, false, false], vm.Metadata.Dependencies.Select(l => l.IsHeader));
+        Assert.True(vm.Metadata.HasDependencies);
+        Assert.False(vm.Metadata.HasNoDependencies);
+        Assert.Equal("MIT", vm.Metadata.License);
+        Assert.Equal("https://licenses.nuget.org/MIT", vm.Metadata.LicenseUrl);
+        Assert.Equal("https://www.newtonsoft.com/json", vm.Metadata.ProjectUrl);
+        Assert.False(vm.Metadata.IsLoading);
+        Assert.Null(vm.Metadata.Error);
         search.Verify(s => s.GetDetailsAsync("Newtonsoft.Json", "13.0.3", It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -75,11 +75,11 @@ public class DependenciesWindowViewModelDetailsTests
 
         await SelectAsync(vm);
 
-        Assert.False(vm.HasDetailsDependencies);
-        Assert.False(vm.DetailsHaveNoDependencies); // nothing is known, so nothing is claimed
-        Assert.False(vm.HasDetailsLicense);
-        Assert.False(vm.HasDetailsProjectUrl);
-        Assert.False(vm.IsLoadingDetails);
+        Assert.False(vm.Metadata.HasDependencies);
+        Assert.False(vm.Metadata.HasNoDependencies); // nothing is known, so nothing is claimed
+        Assert.False(vm.Metadata.HasLicense);
+        Assert.False(vm.Metadata.HasProjectUrl);
+        Assert.False(vm.Metadata.IsLoading);
     }
 
     [Fact]
@@ -89,8 +89,8 @@ public class DependenciesWindowViewModelDetailsTests
 
         await SelectAsync(vm);
 
-        Assert.True(vm.DetailsHaveNoDependencies);
-        Assert.False(vm.HasDetailsDependencies);
+        Assert.True(vm.Metadata.HasNoDependencies);
+        Assert.False(vm.Metadata.HasDependencies);
     }
 
     [Fact]
@@ -100,8 +100,8 @@ public class DependenciesWindowViewModelDetailsTests
 
         await SelectAsync(vm);
 
-        Assert.Equal("https://example.test/license", vm.DetailsLicense);
-        Assert.True(vm.HasDetailsLicenseLink);
+        Assert.Equal("https://example.test/license", vm.Metadata.License);
+        Assert.True(vm.Metadata.HasLicenseLink);
     }
 
     [Fact]
@@ -111,9 +111,9 @@ public class DependenciesWindowViewModelDetailsTests
 
         await SelectAsync(vm);
 
-        Assert.Equal("Couldn't load the package details: The package source could not be reached.", vm.DetailsError);
-        Assert.False(vm.IsLoadingDetails);
-        Assert.False(vm.HasDetailsDependencies);
+        Assert.Equal("Couldn't load the package details: The package source could not be reached.", vm.Metadata.Error);
+        Assert.False(vm.Metadata.IsLoading);
+        Assert.False(vm.Metadata.HasDependencies);
         Assert.True(await vm.AddPackageCommand.CanExecute.FirstAsync());
         vm.AddPackageCommand.Execute().Subscribe();
         Assert.True(vm.ApplyChanges());
@@ -138,7 +138,7 @@ public class DependenciesWindowViewModelDetailsTests
         vm.SelectedOnlinePackage = vm.OnlinePackages.Single();
         await vm.PendingVersions;
         await firstRequested.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-        Assert.True(vm.IsLoadingDetails);
+        Assert.True(vm.Metadata.IsLoading);
 
         vm.SelectedVersion = "12.0.3";
         await vm.PendingDetails;
@@ -146,9 +146,9 @@ public class DependenciesWindowViewModelDetailsTests
         await Task.Delay(50, TestContext.Current.CancellationToken);
 
         Assert.Equal(["13.0.3", "12.0.3"], requested);
-        Assert.Equal("Apache-2.0", vm.DetailsLicense);
-        Assert.False(vm.HasDetailsDependencies);
-        Assert.False(vm.IsLoadingDetails);
+        Assert.Equal("Apache-2.0", vm.Metadata.License);
+        Assert.False(vm.Metadata.HasDependencies);
+        Assert.False(vm.Metadata.IsLoading);
     }
 
     [Fact]
@@ -168,7 +168,7 @@ public class DependenciesWindowViewModelDetailsTests
         await vm.PendingDetails;
 
         Assert.Equal(2, calls);
-        Assert.Equal("MIT", vm.DetailsLicense);
+        Assert.Equal("MIT", vm.Metadata.License);
     }
 
     [Fact]
@@ -176,17 +176,17 @@ public class DependenciesWindowViewModelDetailsTests
     {
         var (vm, _) = CreateVm((_, _, _) => Task.FromResult<PackageDetails?>(Full()));
         var opened = new List<Uri>();
-        vm.LinkLauncher = uri =>
+        vm.Metadata.LinkLauncher = uri =>
         {
             opened.Add(uri);
             return Task.CompletedTask;
         };
         await SelectAsync(vm);
 
-        await vm.OpenLinkCommand.Execute("https://www.newtonsoft.com/json");
-        await vm.OpenLinkCommand.Execute("https://licenses.nuget.org/MIT");
-        await vm.OpenLinkCommand.Execute("https://elsewhere.test/");
-        await vm.OpenLinkCommand.Execute("file:///etc/passwd");
+        await vm.Metadata.OpenLinkCommand.Execute("https://www.newtonsoft.com/json");
+        await vm.Metadata.OpenLinkCommand.Execute("https://licenses.nuget.org/MIT");
+        await vm.Metadata.OpenLinkCommand.Execute("https://elsewhere.test/");
+        await vm.Metadata.OpenLinkCommand.Execute("file:///etc/passwd");
 
         Assert.Equal(["https://www.newtonsoft.com/json", "https://licenses.nuget.org/MIT"], opened.Select(u => u.AbsoluteUri));
     }
@@ -195,11 +195,11 @@ public class DependenciesWindowViewModelDetailsTests
     public async Task ALinkThatCantBeOpened_Should_BeReported()
     {
         var (vm, _) = CreateVm((_, _, _) => Task.FromResult<PackageDetails?>(Full()));
-        vm.LinkLauncher = _ => throw new InvalidOperationException("No application opened the address.");
+        vm.Metadata.LinkLauncher = _ => throw new InvalidOperationException("No application opened the address.");
         await SelectAsync(vm);
 
-        await vm.OpenLinkCommand.Execute("https://www.newtonsoft.com/json");
+        await vm.Metadata.OpenLinkCommand.Execute("https://www.newtonsoft.com/json");
 
-        Assert.Equal("Couldn't open the link: No application opened the address.", vm.DetailsError);
+        Assert.Equal("Couldn't open the link: No application opened the address.", vm.Metadata.Error);
     }
 }

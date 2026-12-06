@@ -139,7 +139,7 @@ public class DependenciesWindowViewModelTests
         var vm = CreateVm(details: details);
         var window = new DependenciesWindow(vm);
         var opened = new List<Uri>();
-        vm.LinkLauncher = uri =>
+        vm.Metadata.LinkLauncher = uri =>
         {
             opened.Add(uri);
             return Task.CompletedTask;
@@ -151,7 +151,7 @@ public class DependenciesWindowViewModelTests
             window.KeyTextInput("Newtonsoft.Json");
             await WaitUntilAsync(() => vm.OnlinePackages.Count == 1);
             Find<ListBox>(window, "OnlinePackageList").SelectedIndex = 0;
-            await WaitUntilAsync(() => !vm.IsLoadingDetails && vm.HasDetailsDependencies);
+            await WaitUntilAsync(() => !vm.Metadata.IsLoading && vm.Metadata.HasDependencies);
 
             Assert.True(Find<StackPanel>(window, "DetailsLicensePanel").IsEffectivelyVisible);
             Assert.True(Find<StackPanel>(window, "DetailsProjectPanel").IsEffectivelyVisible);
@@ -183,7 +183,7 @@ public class DependenciesWindowViewModelTests
             window.KeyTextInput("Newtonsoft.Json");
             await WaitUntilAsync(() => vm.OnlinePackages.Count == 1);
             Find<ListBox>(window, "OnlinePackageList").SelectedIndex = 0;
-            await WaitUntilAsync(() => !vm.IsLoadingVersions && !vm.IsLoadingDetails && vm.AvailableVersions.Count == 3);
+            await WaitUntilAsync(() => !vm.IsLoadingVersions && !vm.Metadata.IsLoading && vm.AvailableVersions.Count == 3);
 
             Assert.False(Find<StackPanel>(window, "DetailsLicensePanel").IsEffectivelyVisible);
             Assert.False(Find<StackPanel>(window, "DetailsProjectPanel").IsEffectivelyVisible);
