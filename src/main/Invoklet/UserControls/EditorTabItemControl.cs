@@ -73,6 +73,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
     // A popup, not a ToolTip: Avalonia closes a ToolTip on any mouse press, its own content
     // included, so the value tip's expand buttons could never be clicked.
     private IIntelliSenseService? _intelliSense;
+    private readonly IntelliSenseContextRefresher? _contextRefresher;
     private EditorInteractionSubscriptions? _editorInteractionSubscriptions;
     internal IIntelliSenseService? IntelliSenseForTests => _intelliSense;
     private bool _InvokletAnalyzers;
@@ -209,6 +210,9 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         UpdateZoomButton();
 
         _intelliSense = intelliSense;
+        if (intelliSense is not null)
+            _contextRefresher = new IntelliSenseContextRefresher(intelliSense, _timings.ContextRefreshCoalesce,
+                action => Dispatcher.InvokeAsync(action).GetTask(), _runLogger);
         _intelliSense?.UpdateIndentation(prefs.Editor.UseTabs, prefs.Editor.IndentationSize);
         _intelliSense?.UpdateAccessibilityModifiersStyle(prefs.CSharp.AccessibilityModifiersStyle);
         _InvokletAnalyzers = prefs.Experimental?.InvokletAnalyzers == true;
@@ -866,8 +870,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         _hasDebuggerSub?.Dispose();
         _selectedArgumentSetSub?.Dispose();
         _vm.DebugPanel.WatchExpressions.CollectionChanged -= OnWatchExpressionsCollectionChanged;
-        var contextRefreshCts = Interlocked.Exchange(ref _contextRefreshCts, null);
-        contextRefreshCts?.Cancel();
+        _contextRefresher?.Dispose();
         var schemaWarmupCts = Interlocked.Exchange(ref _connectionSchemaWarmupCts, null);
         schemaWarmupCts?.Cancel();
         _navigationCts?.Cancel();
@@ -2193,29 +2196,15 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
     /// </summary>
     internal void RefreshIntelliSensePackages() => RefreshIntelliSenseContext(reanalyze: false);
 
-    // The latest refresh of the IntelliSense context; an older one still running is cancelled.
-    private CancellationTokenSource? _contextRefreshCts;
-    private int _contextRefreshReanalyzePending;
-
-    // Only the request is put together on the UI thread, from copies of the state it reads: the
-    // connections' code (the schemas come from disk), the contract assembly lookup and the reference
-    // resolution take as long as the script's schemas are large, so they run on a worker and the
-    // editor keeps typing meanwhile. A refresh that is overtaken by a newer one is dropped, never
-    // applied over it. The text is analysed again, once, only when asked and only for the newest.
-    // The latest refresh: complete when it has applied the context and, if it was asked to, the text has been analysed again. For a test to wait for instead of polling.
-    internal Task ContextRefreshTask { get; private set; } = Task.CompletedTask;
+    // The latest refresh of the editor's context, see IntelliSenseContextRefresher. For a test to wait for instead of polling.
+    internal Task ContextRefreshTask => _contextRefresher?.Completion ?? Task.CompletedTask;
 
     // The latest request for the refactorings at the caret: complete when its answer is on the lightbulb, or it was superseded. For a test to wait for instead of polling.
     internal Task RefactoringsTask { get; private set; } = Task.CompletedTask;
 
     private void RefreshIntelliSenseContext(bool reanalyze)
     {
-        if (_disposed || _intelliSense is not { } intelliSense) return;
-        if (reanalyze) Interlocked.Exchange(ref _contextRefreshReanalyzePending, 1);
-        var previousContextRefreshCts = Interlocked.Exchange(ref _contextRefreshCts, null);
-        previousContextRefreshCts?.Cancel();
-        var refresh = _contextRefreshCts = new CancellationTokenSource();
-        var token = refresh.Token;
+        if (_disposed || _contextRefresher is not { } refresher) return;
         var frontMatter = State.MdRunDocument?.FrontMatter;
         // The same request a run makes, so the editor reads the references and packages as the build does.
         // The lists are copied: the Dependencies window edits the front matter in place.
@@ -2231,39 +2220,15 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         var language = frontMatter?.Language ?? MdRunLanguage.CSharp;
         List<string> packageIds = frontMatter is null ? [] : [.. frontMatter.Packages.Keys];
         var scriptDirectory = ScriptDirectory;
-        ContextRefreshTask = Task.Run(async () =>
-        {
-            try
+        refresher.Refresh(baseRequest,
+            () => frontMatter is null ? null
+                : GeneratedConnections.For(connections, language, packageIds, _connectionDrivers, _connectionSchemas?.Cache, scriptDirectory,
+                    includeStartupValues: false),
+            reanalyze,
+            () =>
             {
-                // Coalesce metadata/SDK/schema bursts before doing the expensive projection and
-                // Roslyn context update. Cancellation remains owned by this captured refresh.
-                await Task.Delay(_timings.ContextRefreshCoalesce, token).ConfigureAwait(false);
-                token.ThrowIfCancellationRequested();
-                var generated = frontMatter is null ? null
-                    : GeneratedConnections.For(connections, language, packageIds, _connectionDrivers, _connectionSchemas?.Cache, scriptDirectory,
-                        includeStartupValues: false);
-                token.ThrowIfCancellationRequested();
-                await intelliSense.ApplyExecutionContextAsync(baseRequest with { Connections = generated }, token);
-                if (Volatile.Read(ref _contextRefreshReanalyzePending) == 1)
-                    await Dispatcher.InvokeAsync(() =>
-                    {
-                        // The classes the script's code refers to are new: analyse it again now rather than at the next keystroke.
-                        if (!_disposed && !token.IsCancellationRequested
-                            && Interlocked.Exchange(ref _contextRefreshReanalyzePending, 0) == 1)
-                            _intelliSense?.NotifyTextChanged(State.Editor.Text);
-                    });
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception ex)
-            {
-                _runLogger.LogWarning(ex, "Updating the editor's references failed");
-            }
-            finally
-            {
-                Interlocked.CompareExchange(ref _contextRefreshCts, null, refresh);
-                refresh.Dispose();
-            }
-        });
+                if (!_disposed) _intelliSense?.NotifyTextChanged(State.Editor.Text);
+            });
         EnsureConnectionSchemasInBackground();
     }
 
