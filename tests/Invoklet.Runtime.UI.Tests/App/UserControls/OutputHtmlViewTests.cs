@@ -583,6 +583,7 @@ public class OutputHtmlViewTests
             await FlushPendingApply(view);
 
             var html = view.RenderedHtml;
+            Assert.NotNull(html);
             Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, ">line 39<"));
             Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, ">floated<"));
         }
