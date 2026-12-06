@@ -296,10 +296,10 @@ public class DependenciesWindowViewModelTests
             Assert.Equal("Save", save.Content);
             Assert.False(save.IsEffectivelyEnabled);
 
-            Assert.True(vm.AddReference("lib/My.dll"));
+            Assert.True(vm.References.Add("lib/My.dll"));
             Dispatcher.UIThread.RunJobs();
             Assert.True(save.IsEffectivelyEnabled);
-            ((System.Windows.Input.ICommand)vm.References.Single().RemoveCommand).Execute(null); // back to the original
+            ((System.Windows.Input.ICommand)vm.References.Items.Single().RemoveCommand).Execute(null); // back to the original
             Dispatcher.UIThread.RunJobs();
             Assert.False(save.IsEffectivelyEnabled);
 
@@ -326,7 +326,7 @@ public class DependenciesWindowViewModelTests
         {
             window.SetFrontMatter(rpad.FrontMatter);
             window.Show();
-            Assert.True(vm.AddReference("lib/My.dll"));
+            Assert.True(vm.References.Add("lib/My.dll"));
 
             Click(window, Find<Button>(window, "CancelButton"));
             Choose(SaveQuestion(window), answer);

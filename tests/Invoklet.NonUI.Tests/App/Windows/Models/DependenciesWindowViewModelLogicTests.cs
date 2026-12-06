@@ -93,7 +93,7 @@ public class DependenciesWindowViewModelLogicTests
         await SearchAsync(vm, "json");
         await SelectAsync(vm, "Newtonsoft.Json");
         Execute(vm.AddPackageCommand);
-        Assert.True(vm.AddReference("$(NuGetPackageRoot)/x.dll"));
+        Assert.True(vm.References.Add("$(NuGetPackageRoot)/x.dll"));
         vm.NamespacesText = "System.Linq";
 
         // Nothing reached the original yet.
@@ -747,18 +747,18 @@ public class DependenciesWindowViewModelLogicTests
         var fm = NewFrontMatter();
         vm.SetFrontMatter(fm);
 
-        Assert.Equal(["../lib/My.dll"], vm.References.Select(r => r.Value)); // not made absolute
+        Assert.Equal(["../lib/My.dll"], vm.References.Items.Select(r => r.Value)); // not made absolute
 
-        Assert.False(vm.AddReference("   "));
-        Assert.NotNull(vm.ReferenceError);
-        Assert.False(vm.AddReference("../lib/My.dll"));
-        Assert.Contains("already", vm.ReferenceError);
+        Assert.False(vm.References.Add("   "));
+        Assert.NotNull(vm.References.Error);
+        Assert.False(vm.References.Add("../lib/My.dll"));
+        Assert.Contains("already", vm.References.Error);
 
-        vm.NewReference = "  $(MyDocuments)/Other.dll ";
-        Assert.Null(vm.ReferenceError); // editing clears the message
-        Execute(vm.AddReferenceCommand);
-        Assert.Equal("", vm.NewReference);
-        Assert.Equal(["../lib/My.dll", "$(MyDocuments)/Other.dll"], vm.References.Select(r => r.Value));
+        vm.References.NewReference = "  $(MyDocuments)/Other.dll ";
+        Assert.Null(vm.References.Error); // editing clears the message
+        Execute(vm.References.AddCommand);
+        Assert.Equal("", vm.References.NewReference);
+        Assert.Equal(["../lib/My.dll", "$(MyDocuments)/Other.dll"], vm.References.Items.Select(r => r.Value));
         vm.Dispose();
     }
 
@@ -772,10 +772,10 @@ public class DependenciesWindowViewModelLogicTests
         var (vm, _, _) = CreateVm();
         vm.SetFrontMatter(NewFrontMatter());
 
-        Assert.False(vm.AddReference(project));
+        Assert.False(vm.References.Add(project));
 
-        Assert.Contains("Project references aren't supported", vm.ReferenceError);
-        Assert.Equal(["../lib/My.dll"], vm.References.Select(r => r.Value));
+        Assert.Contains("Project references aren't supported", vm.References.Error);
+        Assert.Equal(["../lib/My.dll"], vm.References.Items.Select(r => r.Value));
         vm.Dispose();
     }
 

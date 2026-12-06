@@ -429,9 +429,10 @@
 
             <!-- ─── References ────────────────────────────────────────────────── -->
             <TabItem Header="References">
-                <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="0,12,0,0">
+                <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="0,12,0,0"
+                      DataContext="{Binding References}" x:DataType="viewModels:ScriptReferencesViewModel">
                     <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" Margin="0,8,0,0"
-                          IsEnabled="{Binding HasFrontMatter}">
+                          IsEnabled="{Binding IsEnabled}">
                         <TextBox x:Name="ReferenceBox"
                                  Grid.Column="0"
                                  Text="{Binding NewReference}"
@@ -446,24 +447,24 @@
                         <tc:IconButton Classes="field" Grid.Column="2"
                                 IconData="{DynamicResource Icon.Plus}"
                                 Margin="8,0,0,0"
-                                Command="{Binding AddReferenceCommand}"
+                                Command="{Binding AddCommand}"
                                 ToolTip.Tip="Add the reference"
                                 AutomationProperties.Name="Add the reference"/>
                     </Grid>
                     <TextBlock Grid.Row="1" Classes="error"
-                               Text="{Binding ReferenceError}"
-                               IsVisible="{Binding HasReferenceError}"
+                               Text="{Binding Error}"
+                               IsVisible="{Binding HasError}"
                                Margin="0,6,0,0"/>
                     <Border Grid.Row="2" Classes="pane" Margin="0,8,0,0">
                         <Panel>
                             <TextBlock Classes="state"
                                        Text="No references. Add a path above."
-                                       IsVisible="{Binding ShowNoReferencesHint}"
+                                       IsVisible="{Binding ShowEmptyHint}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             <ListBox Classes="entries"
-                                     ItemsSource="{Binding References}"
-                                     SelectedItem="{Binding SelectedReference}"
-                                     IsVisible="{Binding HasReferences}"
+                                     ItemsSource="{Binding Items}"
+                                     SelectedItem="{Binding Selected}"
+                                     IsVisible="{Binding HasItems}"
                                      Background="Transparent"
                                      BorderThickness="0"
                                      AutomationProperties.Name="References"

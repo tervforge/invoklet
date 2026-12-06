@@ -149,7 +149,7 @@ public partial class DependenciesWindow : Window
     {
         if (e.Key != Key.Return || ViewModel is not { } vm) return;
         e.Handled = true;
-        Execute(vm.AddReferenceCommand);
+        Execute(vm.References.AddCommand);
     }
 
     // Delete (Backspace on a Mac keyboard) removes the selected reference.
@@ -174,11 +174,11 @@ public partial class DependenciesWindow : Window
             });
             foreach (var file in files)
                 if (file.TryGetLocalPath() is { } path)
-                    vm.AddReference(path);
+                    vm.References.Add(path);
         }
         catch (Exception ex)
         {
-            vm.ReferenceError = $"Couldn't open the file picker: {ex.Message}";
+            vm.References.Error = $"Couldn't open the file picker: {ex.Message}";
         }
     }
 

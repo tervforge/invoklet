@@ -213,11 +213,8 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
     private bool _isLoadingVersions;
     private string? _versionsError;
     private bool _hasChanges;
-    private string _newReference = "";
-    private string? _referenceError;
     private string _namespacesText = "";
     private string? _namespaceError;
-    private DependencyEntryViewModel? _selectedReference;
 
     // ── Script / draft ─────────────────────────────────────────────────────────
 
@@ -625,40 +622,6 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
     internal Task PendingVersions { get; private set; } = Task.CompletedTask;
     internal Task PendingDetails { get; private set; } = Task.CompletedTask;
 
-    // ── References ─────────────────────────────────────────────────────────────
-
-    public ObservableCollection<DependencyEntryViewModel> References { get; } = [];
-    public bool HasReferences => References.Count > 0;
-    public bool ShowNoReferencesHint => HasFrontMatter && !HasReferences;
-
-    public string NewReference
-    {
-        get => _newReference;
-        set
-        {
-            this.RaiseAndSetIfChanged(ref _newReference, value ?? "");
-            ReferenceError = null;
-        }
-    }
-
-    public string? ReferenceError
-    {
-        get => _referenceError;
-        internal set
-        {
-            this.RaiseAndSetIfChanged(ref _referenceError, value);
-            this.RaisePropertyChanged(nameof(HasReferenceError));
-        }
-    }
-
-    public bool HasReferenceError => ReferenceError is not null;
-
-    public DependencyEntryViewModel? SelectedReference
-    {
-        get => _selectedReference;
-        set => this.RaiseAndSetIfChanged(ref _selectedReference, value);
-    }
-
     // ── Namespace imports ──────────────────────────────────────────────────────
 
     // Edited as plain text, one namespace per line; parsed by ParseNamespaces on every edit (for the
@@ -695,6 +658,9 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
     /// <summary>The Connections tab: the script's <c>connections:</c>.</summary>
     public ScriptConnectionsViewModel Connections { get; }
 
+    /// <summary>The References tab: the assemblies the script references.</summary>
+    public ScriptReferencesViewModel References { get; } = new();
+
     /// <summary>The Arguments tab: typed declarations, their named sets and the one runs use.</summary>
     public ScriptArgumentsViewModel Arguments { get; } = new();
 
@@ -724,7 +690,6 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
     public ReactiveCommand<PackageListItemViewModel, Unit> AddRowCommand { get; }
     public ReactiveCommand<PackageListItemViewModel, Unit> UpdateRowCommand { get; }
     public ReactiveCommand<PackageListItemViewModel, Unit> RemoveRowCommand { get; }
-    public ReactiveCommand<Unit, Unit> AddReferenceCommand { get; }
 
     // ── Constructor ────────────────────────────────────────────────────────────
 
@@ -756,11 +721,7 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         _sources = sources;
         _searchRunner = new PackageSearchRunner(search, searchDebounce);
 
-        References.CollectionChanged += (_, _) =>
-        {
-            this.RaisePropertyChanged(nameof(HasReferences));
-            this.RaisePropertyChanged(nameof(ShowNoReferencesHint));
-        };
+        References.Edited += UpdateHasChanges;
 
         var hasFrontMatter = this.WhenAnyValue(x => x.HasFrontMatter);
 
@@ -794,7 +755,6 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         AddRowCommand = ReactiveCommand.Create<PackageListItemViewModel>(AddRowPackage).DisposeWith(_disposables);
         UpdateRowCommand = ReactiveCommand.Create<PackageListItemViewModel>(UpdateRowPackage).DisposeWith(_disposables);
         RemoveRowCommand = ReactiveCommand.Create<PackageListItemViewModel>(RemoveRowPackage).DisposeWith(_disposables);
-        AddReferenceCommand = ReactiveCommand.Create(AddReferenceFromInput, hasFrontMatter).DisposeWith(_disposables);
 
         ReloadSources();
         RebuildLocal();
@@ -815,11 +775,10 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         _draft.Load(fm);
         _targetSdk = fm?.TargetSdk.ToString();
 
-        ResetEntries(References, fm?.References, RemoveReference);
+        References.Load(fm);
         _namespacesText = fm?.Namespaces is { Count: > 0 } namespaces
             ? string.Join(Environment.NewLine, namespaces)
             : "";
-        ReferenceError = null;
         NamespaceError = null;
         _allowUnsafe = fm?.AllowUnsafe ?? false;
         Connections.Load(fm);
@@ -828,18 +787,8 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         this.RaisePropertyChanged(nameof(HasFrontMatter));
         this.RaisePropertyChanged(nameof(HasUnsafeOption));
         this.RaisePropertyChanged(nameof(AllowUnsafe));
-        this.RaisePropertyChanged(nameof(ShowNoReferencesHint));
         this.RaisePropertyChanged(nameof(NamespacesText));
         OnDraftPackagesChanged();
-    }
-
-    private static void ResetEntries(ObservableCollection<DependencyEntryViewModel> target, List<string>? source,
-        Action<DependencyEntryViewModel> remove)
-    {
-        target.Clear();
-        if (source is null) return;
-        foreach (var value in source)
-            target.Add(new DependencyEntryViewModel(value, remove));
     }
 
     // Copies the draft's packages/references/namespaces/arguments (and, for C#, the unsafe setting) into the
@@ -853,7 +802,7 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
 
         _draft.ApplyTo(fm);
 
-        fm.References = DependencyDraft.CopyBack(fm.References, References.Select(e => e.Value));
+        References.ApplyTo(fm);
         fm.Namespaces = DependencyDraft.CopyBack(fm.Namespaces, ParseNamespaces(_namespacesText).Names);
         if (HasUnsafeOption) fm.AllowUnsafe = _allowUnsafe;
         fm.Connections = Connections.ToList();
@@ -866,7 +815,7 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         if (_original is not { } fm) return false;
 
         return _draft.DiffersFrom(fm)
-               || !(fm.References ?? []).SequenceEqual(References.Select(r => r.Value), StringComparer.Ordinal)
+               || References.HasChanges
                || !(fm.Namespaces ?? []).SequenceEqual(ParseNamespaces(_namespacesText).Names, StringComparer.Ordinal)
                || (HasUnsafeOption && fm.AllowUnsafe != _allowUnsafe)
                || Connections.HasChanges
@@ -1358,56 +1307,6 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         IsLoadingVersions = false;
     }
 
-    // ── References ─────────────────────────────────────────────────────────────
-
-    private void AddReferenceFromInput()
-    {
-        if (AddReference(NewReference))
-            NewReference = "";
-    }
-
-    private static readonly HashSet<string> ProjectFileExtensions =
-        new([".csproj", ".vbproj", ".fsproj"], StringComparer.OrdinalIgnoreCase);
-
-    // Stored exactly as entered (macros/relative paths kept); nothing is compiled or copied here.
-    internal bool AddReference(string? value)
-    {
-        if (!HasFrontMatter) return false;
-
-        var reference = value?.Trim() ?? "";
-        if (reference.Length == 0)
-        {
-            ReferenceError = "Enter the path to a .dll.";
-            return false;
-        }
-
-        // Scripts compile in-process with Roslyn (no MSBuild), which can't build another project;
-        // project references are to be redesigned.
-        if (ProjectFileExtensions.Contains(Path.GetExtension(reference)))
-        {
-            ReferenceError = "Project references aren't supported. Reference the project's built .dll instead.";
-            return false;
-        }
-
-        if (References.Any(r => string.Equals(r.Value, reference, StringComparison.Ordinal)))
-        {
-            ReferenceError = $"\"{reference}\" is already referenced.";
-            return false;
-        }
-
-        References.Add(new DependencyEntryViewModel(reference, RemoveReference));
-        ReferenceError = null;
-        UpdateHasChanges();
-        return true;
-    }
-
-    private void RemoveReference(DependencyEntryViewModel entry)
-    {
-        if (!HasFrontMatter) return;
-        References.Remove(entry);
-        UpdateHasChanges();
-    }
-
     // ── Namespace imports ──────────────────────────────────────────────────────
 
     private static readonly string[] ImportPrefixes = ["global using ", "using ", "Imports "];
@@ -1450,8 +1349,7 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         _versionsRequest.Dispose();
         _detailsRequest.Dispose();
 
-        foreach (var entry in References)
-            entry.RemoveCommand.Dispose();
+        References.Dispose();
         _disposables.Dispose();
         GC.SuppressFinalize(this);
     }
