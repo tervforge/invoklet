@@ -496,11 +496,12 @@
 
             <!-- ─── Namespace Imports ─────────────────────────────────────────── -->
             <TabItem Header="Namespace Imports">
-                <Grid RowDefinitions="*,Auto" Margin="0,12,0,0">
+                <Grid RowDefinitions="*,Auto" Margin="0,12,0,0"
+                      DataContext="{Binding Namespaces}" x:DataType="viewModels:ScriptNamespacesViewModel">
                     <TextBox x:Name="NamespacesBox"
                              Grid.Row="0"
-                             Text="{Binding NamespacesText}"
-                             IsEnabled="{Binding HasFrontMatter}"
+                             Text="{Binding Text}"
+                             IsEnabled="{Binding IsEnabled}"
                              AcceptsReturn="True"
                              TextWrapping="NoWrap"
                              VerticalContentAlignment="Top"
@@ -511,8 +512,8 @@
                              ScrollViewer.VerticalScrollBarVisibility="Auto"/>
 
                     <TextBlock Grid.Row="1" Classes="error"
-                               Text="{Binding NamespaceError}"
-                               IsVisible="{Binding HasNamespaceError}"
+                               Text="{Binding Error}"
+                               IsVisible="{Binding HasError}"
                                Margin="0,6,0,0"/>
                 </Grid>
             </TabItem>

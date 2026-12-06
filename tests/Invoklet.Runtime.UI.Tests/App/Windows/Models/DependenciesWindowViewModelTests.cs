@@ -258,7 +258,7 @@ public class DependenciesWindowViewModelTests
 
             // Enter is a new line in the text area — it neither closes nor applies the dialog.
             Assert.True(window.IsVisible);
-            Assert.Contains("System.Linq", vm.NamespacesText);
+            Assert.Contains("System.Linq", vm.Namespaces.Text);
             Assert.True(vm.HasChanges);
 
             // Invalid line: inline message, OK disabled, still open.
@@ -266,7 +266,7 @@ public class DependenciesWindowViewModelTests
             window.KeyTextInput("not a namespace");
             Dispatcher.UIThread.RunJobs();
             Assert.True(window.IsVisible);
-            Assert.True(vm.HasNamespaceError);
+            Assert.True(vm.Namespaces.HasError);
             Assert.False(Find<Button>(window, "OkButton").IsEnabled);
 
             window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);

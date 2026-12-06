@@ -213,8 +213,6 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
     private bool _isLoadingVersions;
     private string? _versionsError;
     private bool _hasChanges;
-    private string _namespacesText = "";
-    private string? _namespaceError;
 
     // ── Script / draft ─────────────────────────────────────────────────────────
 
@@ -231,7 +229,7 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
     }
 
     // The Save button: something changed and nothing blocks applying it.
-    public bool CanApply => HasChanges && !HasNamespaceError && !Arguments.HasError;
+    public bool CanApply => HasChanges && !Namespaces.HasError && !Arguments.HasError;
 
     // ── Online column ──────────────────────────────────────────────────────────
 
@@ -622,34 +620,6 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
     internal Task PendingVersions { get; private set; } = Task.CompletedTask;
     internal Task PendingDetails { get; private set; } = Task.CompletedTask;
 
-    // ── Namespace imports ──────────────────────────────────────────────────────
-
-    // Edited as plain text, one namespace per line; parsed by ParseNamespaces on every edit (for the
-    // inline error) and when comparing/applying.
-    public string NamespacesText
-    {
-        get => _namespacesText;
-        set
-        {
-            this.RaiseAndSetIfChanged(ref _namespacesText, value ?? "");
-            NamespaceError = ParseNamespaces(_namespacesText).Error;
-            UpdateHasChanges();
-        }
-    }
-
-    public string? NamespaceError
-    {
-        get => _namespaceError;
-        private set
-        {
-            this.RaiseAndSetIfChanged(ref _namespaceError, value);
-            this.RaisePropertyChanged(nameof(HasNamespaceError));
-            this.RaisePropertyChanged(nameof(CanApply));
-        }
-    }
-
-    public bool HasNamespaceError => NamespaceError is not null;
-
     // ── Compilation ────────────────────────────────────────────────────────────
 
     // C# only: Visual Basic has no unsafe code, so its scripts get no such option.
@@ -660,6 +630,9 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
 
     /// <summary>The References tab: the assemblies the script references.</summary>
     public ScriptReferencesViewModel References { get; } = new();
+
+    /// <summary>The Namespace Imports tab: the script's <c>namespaces:</c>.</summary>
+    public ScriptNamespacesViewModel Namespaces { get; } = new();
 
     /// <summary>The Arguments tab: typed declarations, their named sets and the one runs use.</summary>
     public ScriptArgumentsViewModel Arguments { get; } = new();
@@ -722,6 +695,11 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         _searchRunner = new PackageSearchRunner(search, searchDebounce);
 
         References.Edited += UpdateHasChanges;
+        Namespaces.Edited += () =>
+        {
+            UpdateHasChanges();
+            this.RaisePropertyChanged(nameof(CanApply));
+        };
 
         var hasFrontMatter = this.WhenAnyValue(x => x.HasFrontMatter);
 
@@ -776,10 +754,7 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         _targetSdk = fm?.TargetSdk.ToString();
 
         References.Load(fm);
-        _namespacesText = fm?.Namespaces is { Count: > 0 } namespaces
-            ? string.Join(Environment.NewLine, namespaces)
-            : "";
-        NamespaceError = null;
+        Namespaces.Load(fm);
         _allowUnsafe = fm?.AllowUnsafe ?? false;
         Connections.Load(fm);
         Arguments.Load(fm);
@@ -787,7 +762,6 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         this.RaisePropertyChanged(nameof(HasFrontMatter));
         this.RaisePropertyChanged(nameof(HasUnsafeOption));
         this.RaisePropertyChanged(nameof(AllowUnsafe));
-        this.RaisePropertyChanged(nameof(NamespacesText));
         OnDraftPackagesChanged();
     }
 
@@ -797,13 +771,13 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
     public bool ApplyChanges()
     {
         // An invalid namespace line blocks applying (OK is disabled too) rather than being dropped.
-        if (_disposed || _applied || _original is not { } fm || HasNamespaceError || Arguments.HasError || !ComputeHasChanges()) return false;
+        if (_disposed || _applied || _original is not { } fm || Namespaces.HasError || Arguments.HasError || !ComputeHasChanges()) return false;
         _applied = true;
 
         _draft.ApplyTo(fm);
 
         References.ApplyTo(fm);
-        fm.Namespaces = DependencyDraft.CopyBack(fm.Namespaces, ParseNamespaces(_namespacesText).Names);
+        Namespaces.ApplyTo(fm);
         if (HasUnsafeOption) fm.AllowUnsafe = _allowUnsafe;
         fm.Connections = Connections.ToList();
         Arguments.ApplyTo(fm);
@@ -816,7 +790,7 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
 
         return _draft.DiffersFrom(fm)
                || References.HasChanges
-               || !(fm.Namespaces ?? []).SequenceEqual(ParseNamespaces(_namespacesText).Names, StringComparer.Ordinal)
+               || Namespaces.HasChanges
                || (HasUnsafeOption && fm.AllowUnsafe != _allowUnsafe)
                || Connections.HasChanges
                || Arguments.HasChanges;
@@ -1305,37 +1279,6 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         if (SelectedVersion is null && AvailableVersions.Count > 0)
             SelectedVersion = AvailableVersions[0];
         IsLoadingVersions = false;
-    }
-
-    // ── Namespace imports ──────────────────────────────────────────────────────
-
-    private static readonly string[] ImportPrefixes = ["global using ", "using ", "Imports "];
-
-    // One namespace per line. Deliberately no identifier grammar (namespaces are case-sensitive and
-    // may use @-escapes): blank lines are skipped, a pasted `using X;` / `global using X;` /
-    // `Imports X` is reduced to the name, exact duplicates collapse, and only a line still containing
-    // whitespace is rejected.
-    internal static (List<string> Names, string? Error) ParseNamespaces(string text)
-    {
-        var names = new List<string>();
-        foreach (var rawLine in text.Split('\n'))
-        {
-            var line = rawLine.Trim();
-            if (line.EndsWith(';')) line = line[..^1].TrimEnd();
-            foreach (var prefix in ImportPrefixes)
-            {
-                if (!line.StartsWith(prefix, StringComparison.Ordinal)) continue;
-                line = line[prefix.Length..].TrimStart();
-                break;
-            }
-
-            if (line.Length == 0) continue;
-            if (line.Any(char.IsWhiteSpace))
-                return (names, $"\"{line}\" is not a namespace. Enter one namespace per line, e.g. System.Text.Json.");
-            if (!names.Contains(line, StringComparer.Ordinal))
-                names.Add(line);
-        }
-        return (names, null);
     }
 
     // ── Dispose ────────────────────────────────────────────────────────────────

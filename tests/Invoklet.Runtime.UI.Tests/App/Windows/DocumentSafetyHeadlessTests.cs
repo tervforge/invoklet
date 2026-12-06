@@ -251,7 +251,7 @@ public class DocumentSafetyHeadlessTests
                     new Mock<INuGetSourceStore>().Object);
                 using (stream!.Subscribe(vm.SetFrontMatter))
                 {
-                    vm.NamespacesText += "\nSystem.Linq";
+                    vm.Namespaces.Text += "\nSystem.Linq";
                     Assert.True(vm.HasChanges);
                     if (apply) vm.ApplyChanges();
                 }
