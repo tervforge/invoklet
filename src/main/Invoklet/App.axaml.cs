@@ -388,10 +388,11 @@ public class App : Application
             ConnectionSchemaCache.DefaultFolder, DotnetConnectionTools.Default, sp.GetRequiredService<ISecretStore>().Find,
             sp.GetRequiredService<SecretAccessGate>().MayAccessOnUiThreadAsync));
         services.AddSingleton<IConnectionStore>(_ => new FileConnectionStore());
+        services.AddSingleton<IConnectionGroupingStore>(sp => new FileConnectionGroupingStore(sp.GetRequiredService<IConnectionStore>().FilePath));
         // Navigation rows and attached/collapsed state belong to one main-window session.
         services.AddTransient(sp => new ConnectionNavigationViewModel(
             sp.GetRequiredService<IConnectionStore>(), sp.GetRequiredService<ConnectionDriverRegistry>(),
-            secrets: sp.GetRequiredService<ISecretStore>(), schemas: sp.GetRequiredService<ConnectionSchemas>()));
+            sp.GetRequiredService<IConnectionGroupingStore>(), sp.GetRequiredService<ISecretStore>(), sp.GetRequiredService<ConnectionSchemas>()));
         services.AddTransient<ConnectionsWindowViewModel>();
         services.AddTransient<Windows_ConnectionsWindow>();
         services.AddTransient<SetupWizardViewModel>();

@@ -518,7 +518,7 @@ public sealed class ConnectionsWindowViewModel : ViewModelBase, IDisposable
     private readonly ConnectionSchemas? _schemas;
     private readonly IReadOnlyList<string> _secretNames;
     private readonly ISecretStore _secrets;
-    private readonly FileConnectionGroupingStore _groupStore;
+    private readonly IConnectionGroupingStore _groupStore;
     // A damaged groups file is left as it is rather than replaced by an empty one on Save.
     private readonly bool _groupingUnreadable;
     public ConnectionGroupingModel Grouping { get; }
@@ -641,11 +641,11 @@ public sealed class ConnectionsWindowViewModel : ViewModelBase, IDisposable
     public ReactiveCommand<Unit, Unit> BrowseCommand { get; }
 
     public ConnectionsWindowViewModel(IConnectionStore store, ConnectionDriverRegistry drivers, ISecretStore secrets,
-        ConnectionSchemas? schemas = null)
+        ConnectionSchemas? schemas = null, IConnectionGroupingStore? groupStore = null)
     {
         _schemas = schemas;
         _store = store;
-        _groupStore = new FileConnectionGroupingStore(store.FilePath);
+        _groupStore = groupStore ?? new FileConnectionGroupingStore(store.FilePath);
         try { Grouping = new ConnectionGroupingModel(_groupStore.Load()); }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
         {

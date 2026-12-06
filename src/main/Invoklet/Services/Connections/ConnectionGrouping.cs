@@ -180,11 +180,20 @@ public sealed class ConnectionGroupingModel
     }
 }
 
+/// <summary>Where the groups of the connection list are kept.</summary>
+public interface IConnectionGroupingStore
+{
+    /// <exception cref="InvalidDataException">The groups are damaged or from a newer Invoklet; they are left as they are.</exception>
+    ConnectionGroupingSnapshot Load();
+
+    void Save(ConnectionGroupingSnapshot snapshot);
+}
+
 /// <summary>
 /// The groups in a file next to <c>connections.json</c>, so a Invoklet without groups reads the
 /// connection list unchanged. Written to a temporary file and moved into place.
 /// </summary>
-public sealed class FileConnectionGroupingStore
+public sealed class FileConnectionGroupingStore : IConnectionGroupingStore
 {
     private const int FormatVersion = 1;
     private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
