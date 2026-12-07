@@ -44,7 +44,7 @@ using IBreakpoint = Invoklet.Contracts.Debugging.IBreakpoint;
 
 namespace Invoklet.UserControls;
 
-public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEventView
+public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEventView, IScriptRunSessionView
 {
     private readonly ILanguageHostRegistry _registry;
     private readonly ScriptHostRunner _hostRunner;
@@ -553,15 +553,55 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
 
     private async Task RunCoreAsync(bool debug, DotnetSdk platform, string? selection)
     {
-        var s = State;
         if (_disposed || !_run.CanBegin) return;
         // A script that is still being read back from disk must not run as an empty one.
         if (_contentReleased && !await TryRestoreContentAsync()) return;
-        var stopGeneration = _run.StopGeneration;
+        var s = State;
+        await new ScriptRunSession(_run, this).RunAsync(new ScriptRunStart(debug, platform, selection is not null), attempt =>
+        {
+            var events = new RunEventRouter(_run, attempt.Generation, _ui, () => s.RunningHost, this);
+            var input = new ScriptRunInput(ResolveLanguageId(), selection ?? s.Editor.Text, selection is not null, debug,
+                s.MdRunDocument?.CaptureSnapshot().FrontMatter, _vm.FilePath, ScriptDirectory,
+                ScriptRunInput.FingerprintOf(selection is not null, _vm.IsDirty, _vm.RequiresBaselineConfirmation, _vm.DiskState?.Hash));
+            var execution = new ScriptRunExecution(_hostRunner, _connectionSchemas,
+                fm => BuildRunRequest(platform, EnsureWorkDirectory(), fm), GeneratedConnectionsFor);
+            return execution.ExecuteAsync(input,
+                connections =>
+                {
+                    _run.ReachStage(attempt.Generation, RunStage.ReadingConnectionSchemas);
+                    ShowRunStage(RunStage.ReadingConnectionSchemas, string.Join(", ", connections.Select(c => c.Name)));
+                },
+                _breakpoints.StartRun,
+                new ScriptHostCallbacks(
+                    Started: host =>
+                    {
+                        attempt.Started(host);
+                        s.SourceFilePath = host.SourceFilePath ?? "";
+                    },
+                    Event: events.Handle,
+                    BreakpointHit: (host, ctx) => events.Post(() => OnBreakpointHit(ctx), host),
+                    BreakpointVerified: (host, bp, verified, message) => events.Post(() => _breakpoints.Verified(bp, verified, message), host)),
+                attempt.Token);
+        });
+    }
 
-        // The checks before the run; see RunPreflight.
-        var preflight = await new RunPreflight().CheckAsync(
-            new RunPreflightInput(s.DocumentParseError, _vm.FilePath, selection is not null),
+    bool IScriptRunSessionView.IsClosed => _disposed;
+
+    CancellationTokenSource? IScriptRunSessionView.RunCts
+    {
+        get => State.RunCts;
+        set => State.RunCts = value;
+    }
+
+    ILanguageHost? IScriptRunSessionView.RunningHost
+    {
+        get => State.RunningHost;
+        set => State.RunningHost = value;
+    }
+
+    Task<RunPreflightOutcome> IScriptRunSessionView.CheckAsync(ScriptRunStart start, Func<bool> stopped) =>
+        new RunPreflight().CheckAsync(
+            new RunPreflightInput(State.DocumentParseError, _vm.FilePath, start.IsSelection),
             async () =>
             {
                 _run.BeginSaving();
@@ -574,104 +614,20 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
                     _run.EndSaving();
                 }
             },
-            () => _disposed || _run.RestartRequested || _run.IsStoppedSince(stopGeneration),
-            () => MdRunArguments.Resolve(s.MdRunDocument?.FrontMatter).Error);
-        if (preflight is not RunMayProceed)
-        {
-            ShowPreflightBlock(preflight);
-            return;
-        }
+            stopped,
+            () => MdRunArguments.Resolve(State.MdRunDocument?.FrontMatter).Error);
 
-        // Stop can be requested while the pre-run checks are completing. Do not create or expose
-        // a fresh CTS after that stop generation has already been invalidated.
-        if (_disposed || _run.IsStoppedSince(stopGeneration)) return;
+    void IScriptRunSessionView.ShowBlocked(RunPreflightOutcome outcome) => ShowPreflightBlock(outcome);
+    void IScriptRunSessionView.ShowStarting(ScriptRunStart start) => ShowRunStarting(start.Debug, start.Platform);
+    void IScriptRunSessionView.ShowCancelledBeforeStart() => ShowCancelledBeforeStart();
+    void IScriptRunSessionView.ShowFailure(Exception error, RunStage? stage) => ReportRunFailure(error, stage);
+    Task IScriptRunSessionView.FlushAsync() => Dispatcher.InvokeAsync(() => { }).GetTask();
+    void IScriptRunSessionView.InvalidateHoverTooltip() => InvalidateHoverTooltip();
 
-        ShowRunStarting(debug, platform);
+    Task IScriptRunSessionView.ShowFinished(bool cancelled, RunResult? result, bool isSelection, int generation) =>
+        ShowRunFinished(cancelled, result, isSelection, generation);
 
-        s.RunCts?.Dispose();
-        var runCts = new CancellationTokenSource();
-        if (_disposed || _run.IsStoppedSince(stopGeneration))
-        {
-            runCts.Dispose();
-            if (!_disposed && !_run.Restarting) ShowCancelledBeforeStart();
-            return;
-        }
-        s.RunCts = runCts;
-        var generation = _run.Begin();
-        var events = new RunEventRouter(_run, generation, _ui, () => s.RunningHost, this);
-
-        var cancelled = false;
-        var failureShown = Task.CompletedTask;
-        RunResult? runResult = null; // stays null for a debug run — DAP doesn't report an exit code here yet
-        ILanguageHost? runHost = null;
-        try
-        {
-            var frontMatter = s.MdRunDocument?.CaptureSnapshot().FrontMatter;
-            var input = new ScriptRunInput(ResolveLanguageId(), selection ?? s.Editor.Text, selection is not null, debug, frontMatter,
-                _vm.FilePath, ScriptDirectory,
-                ScriptRunInput.FingerprintOf(selection is not null, _vm.IsDirty, _vm.RequiresBaselineConfirmation, _vm.DiskState?.Hash));
-            var execution = new ScriptRunExecution(_hostRunner, _connectionSchemas,
-                fm => BuildRunRequest(platform, EnsureWorkDirectory(), fm), GeneratedConnectionsFor);
-            var outcome = await execution.ExecuteAsync(input,
-                connections =>
-                {
-                    _run.ReachStage(generation, RunStage.ReadingConnectionSchemas);
-                    ShowRunStage(RunStage.ReadingConnectionSchemas, string.Join(", ", connections.Select(c => c.Name)));
-                },
-                _breakpoints.StartRun,
-                new ScriptHostCallbacks(
-                    Started: host =>
-                    {
-                        runHost = host;
-                        s.RunningHost = host;
-                        s.SourceFilePath = host.SourceFilePath ?? "";
-                    },
-                    Event: events.Handle,
-                    BreakpointHit: (host, ctx) => events.Post(() => OnBreakpointHit(ctx), host),
-                    BreakpointVerified: (host, bp, verified, message) => events.Post(() => _breakpoints.Verified(bp, verified, message), host)),
-                runCts.Token);
-            cancelled = outcome.Cancelled;
-            runResult = outcome.Result;
-        }
-        catch (OperationCanceledException)
-        {
-            cancelled = true;
-        }
-        catch (Exception ex)
-        {
-            ReportRunFailure(ex, _run.StageReached);
-        }
-        finally
-        {
-            // What the host posted before it returned comes first: its output, its IL, the stage it reached. A host that finishes at once
-            // leaves the run's continuation on this thread without a turn of the queue, and its end would be shown before them.
-            await Dispatcher.InvokeAsync(() => { }).GetTask();
-
-            // A debuggee can terminate without going through ResumeDebug/Stop. Invalidate the
-            // snapshot and remove any tooltip before the session is torn down.
-            InvalidateHoverTooltip();
-            try
-            {
-                if (ReferenceEquals(s.RunningHost, runHost)) s.RunningHost = null;
-                try { await runCts.CancelAsync(); }
-                finally
-                {
-                    // Stop invalidates queued callbacks, but this run still owns its final UI cleanup.
-                    if (!_disposed && ReferenceEquals(s.RunCts, runCts))
-                        failureShown = ShowRunFinished(cancelled, runResult, selection is not null, generation);
-                }
-            }
-            finally
-            {
-                if (ReferenceEquals(s.RunCts, runCts)) s.RunCts = null;
-                runCts.Dispose();
-                _run.End();
-            }
-            // The run is over when what it says about its end is shown and its output is kept (off the UI thread, in the queue of the writes).
-            await failureShown;
-            if (!_disposed) await SaveRunOutput();
-        }
-    }
+    Task IScriptRunSessionView.SaveOutputAsync() => SaveRunOutput();
 
     // A run that passed its checks: a fresh output, the running status and the clock.
     private void ShowRunStarting(bool debug, DotnetSdk platform)
