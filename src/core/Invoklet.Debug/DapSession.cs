@@ -99,9 +99,6 @@ public sealed class DapSession : IDapSession
     // of leaving the session waiting forever for events that can't come.
     private static readonly HashSet<string> FatalCommands = ["initialize", "launch", "attach", "configurationDone"];
 
-    // Preference order for "break on uncaught exceptions": the standard DAP/vsdbg id, then netcoredbg's.
-    private static readonly string[] UncaughtExceptionFilterIds = ["unhandled", "user-unhandled"];
-
     // Mirrors ChildProcess.CurrentQueryPathEnvVar (Invoklet.Build.Core) and
     // Invoklet.Runtime.Util.CurrentQueryPathEnvVar; duplicated, not shared (this assembly has no
     // reference to either — same precedent as RsPrefix/InputRequestPrefix mirroring across the same
@@ -331,7 +328,7 @@ public sealed class DapSession : IDapSession
             {
                 if (root.TryGetProperty("body", out var capabilities))
                 {
-                    _declaredExceptionFilters = ReadExceptionFilterIds(capabilities);
+                    _declaredExceptionFilters = DapExceptionFilters.Declared(capabilities);
                     _supportsExceptionInfo = capabilities.ValueKind == JsonValueKind.Object
                         && capabilities.TryGetProperty("supportsExceptionInfoRequest", out var exceptionInfo)
                         && exceptionInfo.ValueKind == JsonValueKind.True;
@@ -883,7 +880,7 @@ public sealed class DapSession : IDapSession
 
     private async Task SendExceptionBreakpointsAsync(CancellationToken ct)
     {
-        var filters = SelectExceptionFilters(
+        var filters = DapExceptionFilters.Select(
             _declaredExceptionFilters, _breakOnAllExceptions, _breakOnUncaughtExceptions, out var warning);
         if (warning is not null)
             ReportDebuggerWarning(warning);
@@ -899,53 +896,6 @@ public sealed class DapSession : IDapSession
         // breaking is lost, so tell the user instead of aborting the session.
         if (doc is not null && !IsSuccess(doc.RootElement))
             ReportDebuggerWarning($"Exception breakpoints could not be set: {GetStr(doc.RootElement, "message") ?? "unknown error"}");
-    }
-
-    /// <summary>
-    /// Maps Invoklet's two exception-breaking settings onto filter ids the adapter actually declared.
-    /// "Uncaught" prefers the standard <c>unhandled</c> id and falls back to netcoredbg's
-    /// <c>user-unhandled</c>; a setting with no declared counterpart is dropped with a warning
-    /// rather than sent and rejected.
-    /// </summary>
-    private static List<string> SelectExceptionFilters(
-        IReadOnlyCollection<string> declared, bool breakOnAll, bool breakOnUncaught, out string? warning)
-    {
-        warning = null;
-        if (breakOnAll)
-        {
-            if (declared.Contains("all")) return ["all"];
-            warning = "The debugger doesn't support breaking on all exceptions";
-        }
-
-        if (breakOnAll || breakOnUncaught)
-        {
-            foreach (var id in UncaughtExceptionFilterIds)
-            {
-                if (declared.Contains(id))
-                {
-                    if (warning is not null) warning += $"; breaking on '{id}' exceptions instead.";
-                    return [id];
-                }
-            }
-
-            warning = (warning ?? "The debugger doesn't support breaking on uncaught exceptions")
-                + $"; exception breakpoints are disabled (declared filters: {(declared.Count > 0 ? string.Join(", ", declared) : "none")}).";
-        }
-
-        return [];
-    }
-
-    private static IReadOnlyList<string> ReadExceptionFilterIds(JsonElement capabilities)
-    {
-        if (capabilities.ValueKind != JsonValueKind.Object
-            || !capabilities.TryGetProperty("exceptionBreakpointFilters", out var filtersEl)
-            || filtersEl.ValueKind != JsonValueKind.Array)
-            return [];
-
-        return filtersEl.EnumerateArray()
-            .Select(f => f.ValueKind == JsonValueKind.Object ? GetStr(f, "filter") : null)
-            .OfType<string>()
-            .ToList();
     }
 
     private LaunchRequestArguments BuildLaunchArguments()
