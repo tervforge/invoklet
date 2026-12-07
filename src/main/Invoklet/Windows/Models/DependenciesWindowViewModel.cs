@@ -19,9 +19,6 @@ namespace Invoklet.Windows.Models;
 // the parameter — not commands per row: a local cache can hold hundreds of packages, and creating
 // three ReactiveCommands per row on every list rebuild stalled the UI. Version is what the row offers: the latest version from the search
 // result, the locally cached one, or — for the script's own packages — the script's version.
-// One line of a package's dependency list: a target framework (header) or a package below it.
-public sealed record PackageDetailLine(string Text, bool IsHeader);
-
 public sealed class PackageListItemViewModel : ReactiveObject
 {
     private string? _scriptVersion;
@@ -154,10 +151,7 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
     // "finished typing"; Enter still searches immediately (SearchNow).
     private static readonly TimeSpan DefaultSearchDebounce = TimeSpan.FromMilliseconds(500);
 
-    private readonly IPackageSearchService _search;
     private readonly ILocalPackageCacheService _cache;
-    private readonly INuGetSourceStore _sources;
-    private readonly PackageSearchRunner _searchRunner;
     private readonly CompositeDisposable _disposables = new();
 
     private MdRunFrontMatter? _original;
@@ -166,52 +160,23 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
     private bool _applied;
     private bool _disposed;
 
-    // Online results, the query/page they belong to; the local cache is read once (Retry re-reads).
-    private IReadOnlyList<PackageSearchResult> _onlineResults = [];
-    private string? _onlineQuery;
-    private int _skip;
-    private bool _hasNextPage;
+    // The local cache is read once (Retry re-reads).
     private IReadOnlyList<CachedPackageInfo>? _cachedPackages;
     private bool _cacheLoadAttempted;
 
-    // Server versions of the package in the details column, before the prerelease filter.
-    private IReadOnlyList<string>? _serverVersions;
-
-    // Every request carries the generation it started in; a late answer from an older generation
-    // (even one from a service that ignores its CancellationToken) is dropped.
-    private readonly LatestRequest _searchRequest = new();
-    private readonly LatestRequest _versionsRequest = new();
-    private readonly LatestRequest _detailsRequest = new();
-    // What the sources said about a package version, so going back to one needs no new request;
-    // null is also an answer (no source supplies it). Dropped when the sources change.
-    private readonly Dictionary<string, PackageDetails?> _detailsCache = new(StringComparer.OrdinalIgnoreCase);
-    private bool _selectingPackage;
 
     // While a bound collection is rebuilt the view pushes a null selection back; ignore it and
     // re-assert the VM's own selection afterwards.
-    private bool _rebuildingOnline;
     private bool _rebuildingLocal;
-    private bool _rebuildingVersions;
-    private bool _rebuildingSources;
 
-    private string _searchText = "";
     private string _localFilter = "";
     private bool _includePrerelease;
-    private PackageSourceOption _selectedSourceOption = PackageSourceOption.AllSources;
-    private string? _sourcesError;
-    private bool _isSearching;
-    private string? _searchError;
-    private string? _onlineMessage;
     private string? _localMessage;
     private string? _localError;
-    private PackageListItemViewModel? _selectedOnlinePackage;
     private PackageListItemViewModel? _selectedLocalPackage;
     private PackageListItemViewModel? _selectedPackage;
     private string? _detailsId;
     private string? _selectedScriptVersion;
-    private string? _selectedVersion;
-    private bool _isLoadingVersions;
-    private string? _versionsError;
     private bool _hasChanges;
 
     // ── Script / draft ─────────────────────────────────────────────────────────
@@ -233,24 +198,8 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
 
     // ── Online column ──────────────────────────────────────────────────────────
 
-    // Replaced as a whole on every rebuild (one change notification), never edited item by item.
-    public IReadOnlyList<PackageListItemViewModel> OnlinePackages { get; private set; } = [];
-    public bool HasOnlinePackages => OnlinePackages.Count > 0;
-
-    public string SearchText
-    {
-        get => _searchText;
-        set
-        {
-            value ??= "";
-            if (_searchText == value) return;
-            this.RaiseAndSetIfChanged(ref _searchText, value);
-            this.RaisePropertyChanged(nameof(HasSearchText));
-            TriggerSearch(immediate: false);
-        }
-    }
-
-    public bool HasSearchText => SearchText.Length > 0;
+    /// <summary>The online column: search, package source, paging and results.</summary>
+    public PackageSearchViewModel Online { get; }
 
     public bool IncludePrerelease
     {
@@ -259,96 +208,8 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         {
             if (_includePrerelease == value) return;
             this.RaiseAndSetIfChanged(ref _includePrerelease, value);
-            RefreshVersions();
-            TriggerSearch(immediate: true);
-        }
-    }
-
-    public ObservableCollection<PackageSourceOption> SourceOptions { get; } = [];
-
-    // The configure item is never selected here — the view opens the configurator instead and puts
-    // the previous source back.
-    public PackageSourceOption SelectedSourceOption
-    {
-        get => _selectedSourceOption;
-        set
-        {
-            if (_rebuildingSources || value is null || value.IsConfigure || ReferenceEquals(value, _selectedSourceOption))
-                return;
-            this.RaiseAndSetIfChanged(ref _selectedSourceOption, value);
-            TriggerSearch(immediate: true);
-        }
-    }
-
-    // Failure to read Invoklet's NuGet.Config; search then has no named sources to offer.
-    public string? SourcesError
-    {
-        get => _sourcesError;
-        private set
-        {
-            this.RaiseAndSetIfChanged(ref _sourcesError, value);
-            this.RaisePropertyChanged(nameof(HasSourcesError));
-        }
-    }
-
-    public bool HasSourcesError => SourcesError is not null;
-
-    public bool IsSearching
-    {
-        get => _isSearching;
-        private set
-        {
-            this.RaiseAndSetIfChanged(ref _isSearching, value);
-            this.RaisePropertyChanged(nameof(ShowSearchProgress));
-            this.RaisePropertyChanged(nameof(ShowOnlineLoader));
-        }
-    }
-
-    public bool ShowSearchProgress => IsSearching;
-
-    // The loader in place of the online list: a search runs and there is nothing (current) to show —
-    // a first search, or a page change, which drops the old page right away.
-    public bool ShowOnlineLoader => IsSearching && OnlinePackages.Count == 0;
-
-    // Failure of the online search, with Retry.
-    public string? SearchError
-    {
-        get => _searchError;
-        private set
-        {
-            this.RaiseAndSetIfChanged(ref _searchError, value);
-            this.RaisePropertyChanged(nameof(HasSearchError));
-        }
-    }
-
-    public bool HasSearchError => SearchError is not null;
-
-    // Informational state of the online list (idle / searching / nothing found); never an error.
-    public string? OnlineMessage
-    {
-        get => _onlineMessage;
-        private set
-        {
-            this.RaiseAndSetIfChanged(ref _onlineMessage, value);
-            this.RaisePropertyChanged(nameof(ShowOnlineMessage));
-        }
-    }
-
-    public bool ShowOnlineMessage => OnlineMessage is not null;
-
-    public bool HasPreviousPage => _skip > 0 && _onlineQuery is not null;
-    public bool HasNextPage => _hasNextPage && _onlineQuery is not null;
-
-    public PackageListItemViewModel? SelectedOnlinePackage
-    {
-        get => _selectedOnlinePackage;
-        set
-        {
-            if (_rebuildingOnline) return;
-            this.RaiseAndSetIfChanged(ref _selectedOnlinePackage, value);
-            if (value is null) return;
-            ClearLocalSelection();
-            SetSelectedPackage(value);
+            Versions.IncludePrerelease = value;
+            Online.IncludePrerelease = value;
         }
     }
 
@@ -404,7 +265,7 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
             if (_rebuildingLocal) return;
             this.RaiseAndSetIfChanged(ref _selectedLocalPackage, value);
             if (value is null) return;
-            ClearOnlineSelection();
+            Online.ClearSelection();
             SetSelectedPackage(value);
         }
     }
@@ -444,181 +305,20 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         ? $"In this script: {v}"
         : "Not in this script";
 
-    public ObservableCollection<string> AvailableVersions { get; } = [];
 
-    public string? SelectedVersion
-    {
-        get => _selectedVersion;
-        set
-        {
-            if (_rebuildingVersions) return;
-            var changed = !string.Equals(_selectedVersion, value, StringComparison.Ordinal);
-            this.RaiseAndSetIfChanged(ref _selectedVersion, value);
-            // Its dependencies differ from version to version.
-            if (changed && !_selectingPackage) LoadDetails();
-        }
-    }
-
-    public bool IsLoadingVersions
-    {
-        get => _isLoadingVersions;
-        private set => this.RaiseAndSetIfChanged(ref _isLoadingVersions, value);
-    }
-
-    public string? VersionsError
-    {
-        get => _versionsError;
-        private set
-        {
-            this.RaiseAndSetIfChanged(ref _versionsError, value);
-            this.RaisePropertyChanged(nameof(HasVersionsError));
-        }
-    }
-
-    public bool HasVersionsError => VersionsError is not null;
+    /// <summary>The package card's version picker.</summary>
+    public PackageVersionsViewModel Versions { get; }
 
     // ── Package metadata: dependencies, license, project page ─────────────────
 
-    // Opens a web address of the card in the browser; set by the window. Only http(s) addresses the
-    // card itself showed are opened.
-    internal Func<Uri, Task>? LinkLauncher { get; set; }
+    public PackageMetadataViewModel Metadata { get; }
 
-    public bool IsLoadingDetails
-    {
-        get;
-        private set => this.RaiseAndSetIfChanged(ref field, value);
-    }
-
-    public string? DetailsError
-    {
-        get;
-        private set { this.RaiseAndSetIfChanged(ref field, value); this.RaisePropertyChanged(nameof(HasDetailsError)); }
-    }
-
-    public bool HasDetailsError => DetailsError is not null;
-
-    // What the sources supplied for the selected package version; null while loading or when they supply nothing.
-    private PackageDetails? Details
-    {
-        get;
-        set
-        {
-            field = value;
-            this.RaisePropertyChanged(nameof(DetailsLicense));
-            this.RaisePropertyChanged(nameof(HasDetailsLicense));
-            this.RaisePropertyChanged(nameof(DetailsLicenseUrl));
-            this.RaisePropertyChanged(nameof(HasDetailsLicenseLink));
-            this.RaisePropertyChanged(nameof(DetailsProjectUrl));
-            this.RaisePropertyChanged(nameof(HasDetailsProjectUrl));
-            this.RaisePropertyChanged(nameof(DetailsDependencies));
-            this.RaisePropertyChanged(nameof(HasDetailsDependencies));
-            this.RaisePropertyChanged(nameof(DetailsHaveNoDependencies));
-        }
-    }
-
-    // A license given only as an address is shown as that address.
-    public string? DetailsLicense => Details is { } d ? d.License ?? d.LicenseUrl : null;
-    public bool HasDetailsLicense => DetailsLicense is not null;
-    public string? DetailsLicenseUrl => Details?.LicenseUrl;
-    public bool HasDetailsLicenseLink => DetailsLicenseUrl is not null;
-    public string? DetailsProjectUrl => Details?.ProjectUrl;
-    public bool HasDetailsProjectUrl => DetailsProjectUrl is not null;
-
-    // One line per framework and one per dependency below it.
-    public IReadOnlyList<PackageDetailLine> DetailsDependencies => Details is null ? [] :
-    [
-        .. Details.DependencyGroups.SelectMany(g => g.Dependencies
-            .Select(d => new PackageDetailLine(d.VersionRange.Length == 0 ? d.Id : $"{d.Id} ({d.VersionRange})", false))
-            .Prepend(new PackageDetailLine(g.TargetFramework, true))),
-    ];
-
-    public bool HasDetailsDependencies => DetailsDependencies.Count > 0;
-
-    // Said only when a source did describe the package: otherwise nothing is known.
-    public bool DetailsHaveNoDependencies => Details is { DependencyGroups.Count: 0 };
-
-    public ReactiveCommand<string, Unit> OpenLinkCommand { get; }
-
-    private async Task OpenLinkAsync(string address)
-    {
-        var allowed = address == DetailsLicenseUrl || address == DetailsProjectUrl;
-        if (!allowed || LinkLauncher is not { } launcher || !Uri.TryCreate(address, UriKind.Absolute, out var uri)
-            || uri.Scheme is not ("http" or "https"))
-            return;
-        try
-        {
-            await launcher(uri);
-        }
-        catch (Exception ex)
-        {
-            DetailsError = $"Couldn't open the link: {ex.Message}";
-        }
-    }
-
-    private string DetailsKey(string id, string? version) => id + "|" + (version ?? "");
-
-    // Asks the sources about the selected package at the selected version, off the UI thread; an answer
-    // for a package or version no longer selected is dropped.
-    private bool IsCurrentDetails(int generation) => !_disposed && _detailsRequest.IsCurrent(generation);
-
-    private void LoadDetails()
-    {
-        var generation = _detailsRequest.Invalidate();
-
-        DetailsError = null;
-        if (_detailsId is null)
-        {
-            IsLoadingDetails = false;
-            Details = null;
-            PendingDetails = Task.CompletedTask;
-            return;
-        }
-
-        var id = _detailsId;
-        var version = SelectedVersion;
-        if (_detailsCache.TryGetValue(DetailsKey(id, version), out var cached))
-        {
-            IsLoadingDetails = false;
-            Details = cached;
-            PendingDetails = Task.CompletedTask;
-            return;
-        }
-
-        Details = null;
-        PendingDetails = LoadDetailsAsync(id, version, generation, _detailsRequest.NewToken());
-    }
-
-    private async Task LoadDetailsAsync(string id, string? version, int generation, CancellationToken ct)
-    {
-        IsLoadingDetails = true;
-        PackageDetails? details;
-        try
-        {
-            details = await Task.Run(() => _search.GetDetailsAsync(id, version, ct), CancellationToken.None);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        catch (Exception ex)
-        {
-            // The card still works without it; adding the package never waits for this.
-            if (!IsCurrentDetails(generation)) return;
-            DetailsError = $"Couldn't load the package details: {ex.Message}";
-            IsLoadingDetails = false;
-            return;
-        }
-
-        if (!IsCurrentDetails(generation)) return;
-        _detailsCache[DetailsKey(id, version)] = details;
-        Details = details;
-        IsLoadingDetails = false;
-    }
+    private void LoadDetails() => Metadata.Load(_detailsId, Versions.Selected);
 
     // Awaited by tests; the UI never needs them.
-    internal Task PendingSearch { get; private set; } = Task.CompletedTask;
-    internal Task PendingVersions { get; private set; } = Task.CompletedTask;
-    internal Task PendingDetails { get; private set; } = Task.CompletedTask;
+    internal Task PendingSearch => Online.Pending;
+    internal Task PendingVersions => Versions.Pending;
+    internal Task PendingDetails => Metadata.Pending;
 
     // ── Compilation ────────────────────────────────────────────────────────────
 
@@ -651,12 +351,7 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
 
     // ── Commands ───────────────────────────────────────────────────────────────
 
-    public ReactiveCommand<Unit, Unit> ClearSearchCommand { get; }
-    public ReactiveCommand<Unit, Unit> RetrySearchCommand { get; }
     public ReactiveCommand<Unit, Unit> RetryLocalCommand { get; }
-    public ReactiveCommand<Unit, Unit> RetryVersionsCommand { get; }
-    public ReactiveCommand<Unit, Unit> NextPageCommand { get; }
-    public ReactiveCommand<Unit, Unit> PreviousPageCommand { get; }
     public ReactiveCommand<Unit, Unit> AddPackageCommand { get; }
     public ReactiveCommand<Unit, Unit> UpdatePackageCommand { get; }
     public ReactiveCommand<Unit, Unit> RemovePackageCommand { get; }
@@ -688,11 +383,16 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
             UpdateHasChanges();
             this.RaisePropertyChanged(nameof(CanApply));
         };
-        OpenLinkCommand = ReactiveCommand.CreateFromTask<string>(OpenLinkAsync).DisposeWith(_disposables);
-        _search = search;
+        Metadata = new PackageMetadataViewModel(search);
+        Versions = new PackageVersionsViewModel(search, () => KnownVersions(SelectedPackage));
+        Versions.SelectionChanged += LoadDetails;
         _cache = cache;
-        _sources = sources;
-        _searchRunner = new PackageSearchRunner(search, searchDebounce);
+        Online = new PackageSearchViewModel(search, sources, searchDebounce, id => FindDraft(id)?.Version, () => HasFrontMatter);
+        Online.PackageSelected += item =>
+        {
+            ClearLocalSelection();
+            SetSelectedPackage(item);
+        };
 
         References.Edited += UpdateHasChanges;
         Namespaces.Edited += () =>
@@ -704,11 +404,11 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         var hasFrontMatter = this.WhenAnyValue(x => x.HasFrontMatter);
 
         var canAdd = this.WhenAnyValue(
-            x => x.HasFrontMatter, x => x.SelectedPackage, x => x.SelectedScriptVersion, x => x.SelectedVersion,
+            x => x.HasFrontMatter, x => x.SelectedPackage, x => x.SelectedScriptVersion, x => x.Versions.Selected,
             (fm, selected, scriptVersion, version) =>
                 fm && selected is not null && scriptVersion is null && !string.IsNullOrWhiteSpace(version));
         var canUpdate = this.WhenAnyValue(
-            x => x.HasFrontMatter, x => x.SelectedPackage, x => x.SelectedScriptVersion, x => x.SelectedVersion,
+            x => x.HasFrontMatter, x => x.SelectedPackage, x => x.SelectedScriptVersion, x => x.Versions.Selected,
             (fm, selected, scriptVersion, version) =>
                 fm && selected is not null && scriptVersion is not null && !string.IsNullOrWhiteSpace(version)
                 && !string.Equals(scriptVersion, version, StringComparison.Ordinal));
@@ -716,16 +416,7 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
             x => x.HasFrontMatter, x => x.SelectedPackage, x => x.SelectedScriptVersion,
             (fm, selected, scriptVersion) => fm && selected is not null && scriptVersion is not null);
 
-        ClearSearchCommand = ReactiveCommand.Create(() => { SearchText = ""; }).DisposeWith(_disposables);
-        RetrySearchCommand = ReactiveCommand.Create(() => TriggerSearch(immediate: true, resetPage: false),
-            this.WhenAnyValue(x => x.HasSearchError)).DisposeWith(_disposables);
         RetryLocalCommand = ReactiveCommand.Create(RetryLocal, this.WhenAnyValue(x => x.HasLocalError))
-            .DisposeWith(_disposables);
-        RetryVersionsCommand = ReactiveCommand.Create(LoadVersions, this.WhenAnyValue(x => x.HasVersionsError))
-            .DisposeWith(_disposables);
-        NextPageCommand = ReactiveCommand.Create(NextPage, this.WhenAnyValue(x => x.HasNextPage))
-            .DisposeWith(_disposables);
-        PreviousPageCommand = ReactiveCommand.Create(PreviousPage, this.WhenAnyValue(x => x.HasPreviousPage))
             .DisposeWith(_disposables);
         AddPackageCommand = ReactiveCommand.Create(AddSelectedPackage, canAdd).DisposeWith(_disposables);
         UpdatePackageCommand = ReactiveCommand.Create(UpdateSelectedPackage, canUpdate).DisposeWith(_disposables);
@@ -736,7 +427,6 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
 
         ReloadSources();
         RebuildLocal();
-        UpdateOnlineState();
     }
 
     // ── Front matter / draft ───────────────────────────────────────────────────
@@ -831,12 +521,12 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
 
     private void AddSelectedPackage()
     {
-        if (SelectedPackage is { } item) AddPackage(item.Id, SelectedVersion);
+        if (SelectedPackage is { } item) AddPackage(item.Id, Versions.Selected);
     }
 
     private void UpdateSelectedPackage()
     {
-        if (SelectedPackage is { } item) UpdatePackage(item.Id, SelectedVersion);
+        if (SelectedPackage is { } item) UpdatePackage(item.Id, Versions.Selected);
     }
 
     private void RemoveSelectedPackage()
@@ -847,11 +537,7 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
     private void OnDraftPackagesChanged()
     {
         Connections.OnPackagesChanged();
-        foreach (var item in OnlinePackages)
-        {
-            item.ScriptVersion = FindDraft(item.Id)?.Version;
-            item.IsEditable = HasFrontMatter;
-        }
+        Online.RefreshScriptState();
         RebuildLocal();
 
         SelectedScriptVersion = _detailsId is null ? null : FindDraft(_detailsId)?.Version;
@@ -871,13 +557,13 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         var items = new List<PackageListItemViewModel>();
         foreach (var p in _draft.Packages.Where(p => Matches(p.Id)))
         {
-            var known = FindOnlineResult(p.Id);
+            var known = Online.FindResult(p.Id);
             items.Add(new PackageListItemViewModel(p.Id, p.Version, known?.Description ?? "",
                 known?.TotalDownloads ?? 0, p.Version, HasFrontMatter));
         }
         foreach (var c in (_cachedPackages ?? []).Where(c => FindDraft(c.Id) is null && Matches(c.Id)))
         {
-            var known = FindOnlineResult(c.Id);
+            var known = Online.FindResult(c.Id);
             items.Add(new PackageListItemViewModel(c.Id, c.LatestVersion, known?.Description ?? "",
                 known?.TotalDownloads ?? 0, null, HasFrontMatter));
         }
@@ -937,201 +623,18 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         this.RaisePropertyChanged(nameof(SelectedLocalPackage));
     }
 
-    // ── Online column ──────────────────────────────────────────────────────────
-
-    private void RebuildOnline()
-    {
-        var selectedId = _selectedOnlinePackage?.Id;
-        _rebuildingOnline = true;
-        try
-        {
-            OnlinePackages = _onlineResults
-                .Select(r => new PackageListItemViewModel(r.Id, r.Version, r.Description, r.TotalDownloads,
-                    FindDraft(r.Id)?.Version, HasFrontMatter))
-                .ToList();
-            this.RaisePropertyChanged(nameof(OnlinePackages));
-            this.RaisePropertyChanged(nameof(HasOnlinePackages));
-            this.RaisePropertyChanged(nameof(ShowOnlineLoader));
-        }
-        finally
-        {
-            _rebuildingOnline = false;
-        }
-
-        _selectedOnlinePackage = selectedId is null ? null : FindById(OnlinePackages, selectedId);
-        this.RaisePropertyChanged(nameof(SelectedOnlinePackage));
-        UpdateOnlineState();
-    }
-
-    private void UpdateOnlineState()
-    {
-        var query = SearchText.Trim();
-        OnlineMessage =
-            SearchError is not null && !IsSearching ? null
-            : ShowOnlineLoader ? null // the loader says it
-            : query.Length == 0 ? $"Type a package name to search {DescribeSelectedSource()}."
-            : OnlinePackages.Count == 0 && _onlineQuery == query ? $"No packages found for \"{query}\"."
-            : null;
-        this.RaisePropertyChanged(nameof(HasNextPage));
-        this.RaisePropertyChanged(nameof(HasPreviousPage));
-    }
-
-    private string DescribeSelectedSource() => SelectedSourceOption.SourceName is { } name
-        ? $"\"{name}\""
-        : "all enabled package sources";
-
-    private PackageSearchResult? FindOnlineResult(string id)
-        => _onlineResults.FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase));
-
     private static PackageListItemViewModel? FindById(IEnumerable<PackageListItemViewModel> items, string id)
         => items.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase));
 
-    private void ClearOnlineSelection()
-    {
-        if (_selectedOnlinePackage is null) return;
-        _selectedOnlinePackage = null;
-        this.RaisePropertyChanged(nameof(SelectedOnlinePackage));
-    }
-
     // ── Package sources ────────────────────────────────────────────────────────
 
-    // Re-reads Invoklet's NuGet.Config (after the configurator saved it, or on open). Keeps the selected
-    // source when it is still enabled, otherwise falls back to "All sources", and re-runs the search.
+    // Re-reads the package sources (after the configurator saved them, or on open) and searches again;
+    // another source may describe a package differently, so its details are fetched again too.
     public void ReloadSources()
     {
-        var previous = _selectedSourceOption.SourceName;
-
-        IReadOnlyList<NuGetSource> sources;
-        try
-        {
-            sources = _sources.Load() ?? [];
-            SourcesError = null;
-        }
-        catch (Exception ex)
-        {
-            sources = [];
-            SourcesError = $"Couldn't read the package source configuration: {ex.Message}";
-        }
-
-        _rebuildingSources = true;
-        try
-        {
-            SourceOptions.Clear();
-            SourceOptions.Add(PackageSourceOption.AllSources);
-            foreach (var source in sources.Where(s => s.IsEnabled))
-                SourceOptions.Add(PackageSourceOption.ForSource(source.Name));
-            SourceOptions.Add(PackageSourceOption.Configure);
-        }
-        finally
-        {
-            _rebuildingSources = false;
-        }
-
-        _selectedSourceOption = previous is null
-            ? PackageSourceOption.AllSources
-            : SourceOptions.FirstOrDefault(o => string.Equals(o.SourceName, previous, StringComparison.OrdinalIgnoreCase))
-              ?? PackageSourceOption.AllSources;
-        this.RaisePropertyChanged(nameof(SelectedSourceOption));
-
-        // Another source may describe a package differently.
-        _detailsCache.Clear();
+        Online.ReloadSources();
+        Metadata.ClearCache();
         if (_detailsId is not null) LoadDetails();
-
-        if (SearchText.Trim().Length > 0)
-            TriggerSearch(immediate: true);
-        else
-            UpdateOnlineState();
-    }
-
-    // The configurator's ViewModel, over the same store this window searches with.
-    internal NuGetSourcesWindowViewModel CreateSourcesEditor() => new(_sources);
-
-    // ── Search ─────────────────────────────────────────────────────────────────
-
-    // Enter in the search box: skip the debounce.
-    public void SearchNow()
-    {
-        if (!_disposed)
-            TriggerSearch(immediate: true);
-    }
-
-    private void NextPage()
-    {
-        if (!HasNextPage) return;
-        _skip += PackageSearchOptions.DefaultPageSize;
-        ClearPageForLoading();
-        TriggerSearch(immediate: true, resetPage: false);
-    }
-
-    private void PreviousPage()
-    {
-        if (!HasPreviousPage) return;
-        _skip = Math.Max(0, _skip - PackageSearchOptions.DefaultPageSize);
-        ClearPageForLoading();
-        TriggerSearch(immediate: true, resetPage: false);
-    }
-
-    // The old page must not stay on screen while the next one loads: empty the list (the loader shows)
-    // and disable paging until the new page arrives, so a second click can't skip a page blindly.
-    private void ClearPageForLoading()
-    {
-        _onlineResults = [];
-        _onlineQuery = null;
-        _hasNextPage = false;
-        RebuildOnline();
-    }
-
-    private bool IsCurrentSearch(int generation) => !_disposed && _searchRequest.IsCurrent(generation);
-
-    // Cancels the pending search and makes any late answer from it stale, even from a service
-    // that ignores the token.
-    private int InvalidateSearch()
-    {
-        var generation = _searchRequest.Invalidate();
-        IsSearching = false;
-        PendingSearch = Task.CompletedTask;
-        return generation;
-    }
-
-    // A new query, source or prerelease setting starts again from the first page.
-    private void TriggerSearch(bool immediate, bool resetPage = true)
-    {
-        var generation = InvalidateSearch();
-        if (resetPage)
-            _skip = 0;
-
-        var query = SearchText.Trim();
-        if (query.Length == 0)
-        {
-            _onlineResults = [];
-            _onlineQuery = null;
-            _hasNextPage = false;
-            SearchError = null;
-            RebuildOnline();
-            return;
-        }
-
-        var options = new PackageSearchOptions(SelectedSourceOption.SourceName, IncludePrerelease, _skip);
-        PendingSearch = SearchAsync(query, options, generation, immediate, _searchRequest.NewToken());
-    }
-
-    private async Task SearchAsync(string query, PackageSearchOptions options, int generation, bool immediate,
-        CancellationToken ct)
-    {
-        var outcome = await _searchRunner.RunAsync(query, options, immediate, () => IsCurrentSearch(generation), () =>
-        {
-            SearchError = null;
-            IsSearching = true;
-            UpdateOnlineState();
-        }, ct);
-        if (outcome is null) return;
-
-        _onlineResults = outcome.Page.Results;
-        _onlineQuery = query;
-        _hasNextPage = outcome.Page.HasMore;
-        SearchError = outcome.Error;
-        IsSearching = false;
-        RebuildOnline();
     }
 
     // ── Selection / versions ───────────────────────────────────────────────────
@@ -1153,17 +656,9 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         if (sameId) return;
 
         _detailsId = item?.Id;
-        _serverVersions = null;
         SelectedScriptVersion = item is null ? null : FindDraft(item.Id)?.Version;
 
-        // A different package: its versions replace the old list entirely.
-        var known = KnownVersions(item);
-        _selectedVersion = null;
-        ReplaceVersions(known);
-        _selectingPackage = true;
-        try { SelectedVersion = SelectedScriptVersion ?? known.FirstOrDefault(); }
-        finally { _selectingPackage = false; }
-        LoadVersions();
+        Versions.Show(_detailsId, SelectedScriptVersion);
         LoadDetails();
     }
 
@@ -1181,106 +676,6 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
             .ToList();
     }
 
-    // SemVer: a "-" before any "+build" metadata marks a prerelease.
-    internal static bool IsPrerelease(string version)
-    {
-        var plus = version.IndexOf('+');
-        return (plus < 0 ? version : version[..plus]).Contains('-');
-    }
-
-    // Known versions always stay selectable (first, when the server doesn't list them); server versions
-    // follow Include Prerelease, newest first.
-    private List<string> ComposeVersions()
-    {
-        var server = _serverVersions ?? [];
-        var known = KnownVersions(SelectedPackage);
-        var extras = known.Where(v => !server.Contains(v, StringComparer.OrdinalIgnoreCase));
-        var visibleServer = server.Where(v =>
-            IncludePrerelease || !IsPrerelease(v) || known.Contains(v, StringComparer.OrdinalIgnoreCase));
-        return extras.Concat(visibleServer).ToList();
-    }
-
-    private void RefreshVersions()
-    {
-        if (_serverVersions is null || SelectedPackage is null) return;
-        ReplaceVersions(ComposeVersions());
-        if (SelectedVersion is null && AvailableVersions.Count > 0)
-            SelectedVersion = AvailableVersions[0];
-    }
-
-    // Never removes the selected version: a ComboBox whose selected item is cleared out from under it
-    // drops the selection and doesn't pick it back up. Everything else is removed and the new list
-    // is built around the kept item.
-    private void ReplaceVersions(IReadOnlyList<string> versions)
-    {
-        var keep = SelectedVersion;
-        var desired = versions.ToList();
-        if (keep is not null && !desired.Contains(keep, StringComparer.Ordinal))
-            desired.Insert(0, keep);
-
-        _rebuildingVersions = true;
-        try
-        {
-            for (var i = AvailableVersions.Count - 1; i >= 0; i--)
-                if (!string.Equals(AvailableVersions[i], keep, StringComparison.Ordinal))
-                    AvailableVersions.RemoveAt(i);
-
-            for (var i = 0; i < desired.Count; i++)
-                if (i >= AvailableVersions.Count || !string.Equals(AvailableVersions[i], desired[i], StringComparison.Ordinal))
-                    AvailableVersions.Insert(i, desired[i]);
-        }
-        finally
-        {
-            _rebuildingVersions = false;
-        }
-
-        this.RaisePropertyChanged(nameof(SelectedVersion));
-    }
-
-    private bool IsCurrentVersions(int generation) => !_disposed && _versionsRequest.IsCurrent(generation);
-
-    private void LoadVersions()
-    {
-        var generation = _versionsRequest.Invalidate();
-
-        VersionsError = null;
-        if (_detailsId is null)
-        {
-            IsLoadingVersions = false;
-            PendingVersions = Task.CompletedTask;
-            return;
-        }
-
-        PendingVersions = LoadVersionsAsync(_detailsId, generation, _versionsRequest.NewToken());
-    }
-
-    private async Task LoadVersionsAsync(string id, int generation, CancellationToken ct)
-    {
-        IsLoadingVersions = true;
-
-        IReadOnlyList<string> versions;
-        try
-        {
-            versions = await Task.Run(() => _search.GetVersionsAsync(id, ct), CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            // Known versions stay selectable — a failed lookup never blocks adding them.
-            if (!IsCurrentVersions(generation)) return;
-            VersionsError = $"Couldn't load versions: {ex.Message}";
-            IsLoadingVersions = false;
-            return;
-        }
-
-        if (!IsCurrentVersions(generation)) return;
-
-        _serverVersions = versions;
-        ReplaceVersions(ComposeVersions());
-        if (SelectedVersion is null && AvailableVersions.Count > 0)
-            SelectedVersion = AvailableVersions[0];
-        IsLoadingVersions = false;
-    }
-
     // ── Dispose ────────────────────────────────────────────────────────────────
 
     public void Dispose()
@@ -1288,9 +683,9 @@ public class DependenciesWindowViewModel : ViewModelBase, IDisposable
         if (_disposed) return;
         _disposed = true;
 
-        _searchRequest.Dispose();
-        _versionsRequest.Dispose();
-        _detailsRequest.Dispose();
+        Online.Dispose();
+        Versions.Dispose();
+        Metadata.Dispose();
 
         References.Dispose();
         _disposables.Dispose();

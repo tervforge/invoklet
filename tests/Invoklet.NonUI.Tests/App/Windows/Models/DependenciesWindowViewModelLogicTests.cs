@@ -57,13 +57,13 @@ public class DependenciesWindowViewModelLogicTests
 
     private static async Task SearchAsync(DependenciesWindowViewModel vm, string text)
     {
-        vm.SearchText = text;
+        vm.Online.SearchText = text;
         await vm.PendingSearch;
     }
 
     private static async Task SelectAsync(DependenciesWindowViewModel vm, string id)
     {
-        vm.SelectedOnlinePackage = vm.OnlinePackages.Single(p => p.Id == id);
+        vm.Online.SelectedPackage = vm.Online.Packages.Single(p => p.Id == id);
         await vm.PendingVersions;
     }
 
@@ -168,10 +168,10 @@ public class DependenciesWindowViewModelLogicTests
 
         Assert.True(vm.IsSelectedInScript);
         Assert.Equal("1.2.3", vm.SelectedScriptVersion);
-        Assert.Equal("1.2.3", vm.SelectedVersion); // the script's own version is preselected
+        Assert.Equal("1.2.3", vm.Versions.Selected); // the script's own version is preselected
         Assert.False(CanExecute(vm.AddPackageCommand));
         Assert.False(CanExecute(vm.UpdatePackageCommand)); // same version: nothing to update
-        var row = vm.OnlinePackages.Single();
+        var row = vm.Online.Packages.Single();
         Assert.True(row.IsInScript);
         Assert.False(row.CanAdd);
         Execute(vm.UpdateRowCommand, row); // the row offers its newer version instead
@@ -190,7 +190,7 @@ public class DependenciesWindowViewModelLogicTests
 
         await SearchAsync(vm, "existing");
         await SelectAsync(vm, "existing.package");
-        vm.SelectedVersion = "2.0.0";
+        vm.Versions.Selected = "2.0.0";
         Execute(vm.UpdatePackageCommand);
 
         Assert.Equal("2.0.0", vm.SelectedScriptVersion);
@@ -234,8 +234,8 @@ public class DependenciesWindowViewModelLogicTests
 
         await SelectLocalAsync(vm, "Ranged.Package");
 
-        Assert.Equal("[1.0,2.0)", vm.SelectedVersion);
-        Assert.Equal(["[1.0,2.0)", "3.0.0", "2.0.0"], vm.AvailableVersions);
+        Assert.Equal("[1.0,2.0)", vm.Versions.Selected);
+        Assert.Equal(["[1.0,2.0)", "3.0.0", "2.0.0"], vm.Versions.Items);
         Assert.False(CanExecute(vm.UpdatePackageCommand));
         Assert.False(vm.ApplyChanges());
         Assert.Equal("[1.0,2.0)", fm.Packages["Ranged.Package"].Version);
@@ -251,13 +251,13 @@ public class DependenciesWindowViewModelLogicTests
         vm.SetFrontMatter(NewFrontMatter());
         await SearchAsync(vm, "Existing");
         await SelectAsync(vm, "Existing.Package");
-        vm.SelectedVersion = "1.5.0";
+        vm.Versions.Selected = "1.5.0";
 
         await SelectLocalAsync(vm, "Existing.Package");
 
         Assert.Equal("Existing.Package", vm.SelectedPackage?.Id);
-        Assert.Null(vm.SelectedOnlinePackage); // one selection at a time across both lists
-        Assert.Equal("1.5.0", vm.SelectedVersion);
+        Assert.Null(vm.Online.SelectedPackage); // one selection at a time across both lists
+        Assert.Equal("1.5.0", vm.Versions.Selected);
         vm.Dispose();
     }
 
@@ -272,9 +272,9 @@ public class DependenciesWindowViewModelLogicTests
 
         await SelectLocalAsync(vm, "Cached.Package");
 
-        Assert.True(vm.HasVersionsError);
-        Assert.Contains("offline", vm.VersionsError);
-        Assert.Equal("4.5.6", vm.SelectedVersion);
+        Assert.True(vm.Versions.HasError);
+        Assert.Contains("offline", vm.Versions.Error);
+        Assert.Equal("4.5.6", vm.Versions.Selected);
         Execute(vm.AddPackageCommand);
         vm.ApplyChanges();
         Assert.Equal("4.5.6", fm.Packages["Cached.Package"].Version);
@@ -282,11 +282,11 @@ public class DependenciesWindowViewModelLogicTests
         // Retry on request.
         search.Setup(s => s.GetVersionsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<string>)["5.0.0", "4.5.6"]);
-        Execute(vm.RetryVersionsCommand);
+        Execute(vm.Versions.RetryCommand);
         await vm.PendingVersions;
-        Assert.False(vm.HasVersionsError);
-        Assert.Equal(["5.0.0", "4.5.6"], vm.AvailableVersions);
-        Assert.Equal("4.5.6", vm.SelectedVersion);
+        Assert.False(vm.Versions.HasError);
+        Assert.Equal(["5.0.0", "4.5.6"], vm.Versions.Items);
+        Assert.Equal("4.5.6", vm.Versions.Selected);
         vm.Dispose();
     }
 
@@ -303,17 +303,17 @@ public class DependenciesWindowViewModelLogicTests
         vm.SetFrontMatter(NewFrontMatter());
         await SearchAsync(vm, "package");
 
-        vm.SelectedOnlinePackage = vm.OnlinePackages.Single(p => p.Id == "A.Package");
+        vm.Online.SelectedPackage = vm.Online.Packages.Single(p => p.Id == "A.Package");
         var pendingA = vm.PendingVersions;
-        Assert.True(vm.IsLoadingVersions);
+        Assert.True(vm.Versions.IsLoading);
         await SelectAsync(vm, "B.Package");
 
         slowA.SetResult(["9.9.9", "1.0.0"]); // service ignored the cancellation
         await pendingA;
 
-        Assert.Equal(["2.0.0"], vm.AvailableVersions);
-        Assert.Equal("2.0.0", vm.SelectedVersion);
-        Assert.False(vm.IsLoadingVersions);
+        Assert.Equal(["2.0.0"], vm.Versions.Items);
+        Assert.Equal("2.0.0", vm.Versions.Selected);
+        Assert.False(vm.Versions.IsLoading);
         vm.Dispose();
     }
 
@@ -378,7 +378,7 @@ public class DependenciesWindowViewModelLogicTests
 
         Assert.Contains("cache unreadable", vm.LocalError);
         Assert.Equal(["Existing.Package"], vm.LocalPackages.Select(p => p.Id));
-        Assert.False(vm.HasSearchError); // the online column is unaffected
+        Assert.False(vm.Online.HasSearchError); // the online column is unaffected
 
         cache.Setup(c => c.GetCachedPackages()).Returns([new CachedPackageInfo("Cached.Json", "4.5.6")]);
         Execute(vm.RetryLocalCommand);
@@ -397,7 +397,7 @@ public class DependenciesWindowViewModelLogicTests
         vm.SetFrontMatter(fm);
         await SearchAsync(vm, "json");
 
-        var row = vm.OnlinePackages.Single();
+        var row = vm.Online.Packages.Single();
         Execute(vm.AddRowCommand, row);
 
         Assert.True(row.IsInScript);
@@ -425,21 +425,21 @@ public class DependenciesWindowViewModelLogicTests
         var vm = new DependenciesWindowViewModel(search.Object, cache.Object, store.Object, TimeSpan.Zero);
 
         Assert.Equal(["All sources", "nuget.org", "artifactory", "(configure sources...)"],
-            vm.SourceOptions.Select(o => o.Label));
-        Assert.Same(PackageSourceOption.AllSources, vm.SelectedSourceOption);
+            vm.Online.SourceOptions.Select(o => o.Label));
+        Assert.Same(PackageSourceOption.AllSources, vm.Online.SelectedSourceOption);
 
         await SearchAsync(vm, "json");
-        vm.SelectedSourceOption = vm.SourceOptions.Single(o => o.SourceName == "artifactory");
+        vm.Online.SelectedSourceOption = vm.Online.SourceOptions.Single(o => o.SourceName == "artifactory");
         await vm.PendingSearch;
         vm.IncludePrerelease = true;
         await vm.PendingSearch;
-        vm.SelectedSourceOption = PackageSourceOption.Configure; // a command item, never selected
+        vm.Online.SelectedSourceOption = PackageSourceOption.Configure; // a command item, never selected
         await vm.PendingSearch;
 
         Assert.Equal(
             [new PackageSearchOptions(), new PackageSearchOptions("artifactory"), new PackageSearchOptions("artifactory", IncludePrerelease: true)],
             seen);
-        Assert.Equal("artifactory", vm.SelectedSourceOption.SourceName);
+        Assert.Equal("artifactory", vm.Online.SelectedSourceOption.SourceName);
         vm.Dispose();
     }
 
@@ -454,19 +454,19 @@ public class DependenciesWindowViewModelLogicTests
         cache.Setup(c => c.GetCachedPackages()).Returns([]);
         var vm = new DependenciesWindowViewModel(search.Object, cache.Object, store.Object, TimeSpan.Zero);
 
-        vm.SelectedSourceOption = vm.SourceOptions.Single(o => o.SourceName == "b");
+        vm.Online.SelectedSourceOption = vm.Online.SourceOptions.Single(o => o.SourceName == "b");
         store.Setup(s => s.Load()).Returns([new NuGetSource("B", "https://b.example/v3/index.json"), new NuGetSource("c", "https://c.example/v3/index.json")]);
         vm.ReloadSources();
-        Assert.Equal("B", vm.SelectedSourceOption.SourceName); // names are case-insensitive
+        Assert.Equal("B", vm.Online.SelectedSourceOption.SourceName); // names are case-insensitive
 
         store.Setup(s => s.Load()).Returns([new NuGetSource("c", "https://c.example/v3/index.json")]);
         vm.ReloadSources();
-        Assert.Same(PackageSourceOption.AllSources, vm.SelectedSourceOption);
-        Assert.Equal(["All sources", "c", "(configure sources...)"], vm.SourceOptions.Select(o => o.Label));
+        Assert.Same(PackageSourceOption.AllSources, vm.Online.SelectedSourceOption);
+        Assert.Equal(["All sources", "c", "(configure sources...)"], vm.Online.SourceOptions.Select(o => o.Label));
 
         store.Setup(s => s.Load()).Throws(new IOException("locked"));
         vm.ReloadSources();
-        Assert.Contains("locked", vm.SourcesError);
+        Assert.Contains("locked", vm.Online.SourcesError);
         await vm.PendingSearch;
         vm.Dispose();
     }
@@ -481,12 +481,12 @@ public class DependenciesWindowViewModelLogicTests
         await SearchAsync(vm, "existing");
         await SelectAsync(vm, "Existing.Package");
 
-        Assert.Equal(["2.0.0", "1.2.3", "1.0.0-rc+build"], vm.AvailableVersions); // the script's prerelease stays
+        Assert.Equal(["2.0.0", "1.2.3", "1.0.0-rc+build"], vm.Versions.Items); // the script's prerelease stays
 
         vm.IncludePrerelease = true;
         await vm.PendingSearch;
-        Assert.Equal(["3.0.0-beta.1", "2.0.0", "1.2.3", "1.0.0-rc+build"], vm.AvailableVersions);
-        Assert.Equal("1.0.0-rc+build", vm.SelectedVersion);
+        Assert.Equal(["3.0.0-beta.1", "2.0.0", "1.2.3", "1.0.0-rc+build"], vm.Versions.Items);
+        Assert.Equal("1.0.0-rc+build", vm.Versions.Selected);
         vm.Dispose();
     }
 
@@ -496,7 +496,7 @@ public class DependenciesWindowViewModelLogicTests
     [InlineData("1.0.0+build-7", false)]
     [InlineData("1.0.0-rc.1+build", true)]
     public void IsPrerelease_Should_IgnoreBuildMetadata(string version, bool expected)
-        => Assert.Equal(expected, DependenciesWindowViewModel.IsPrerelease(version));
+        => Assert.Equal(expected, PackageVersionsViewModel.IsPrerelease(version));
 
     [Fact]
     public async Task Paging_Should_RequestTheNextAndPreviousPages_AndResetOnANewQuery()
@@ -511,23 +511,23 @@ public class DependenciesWindowViewModelLogicTests
         var vm = new DependenciesWindowViewModel(search.Object, cache.Object, SourceStore().Object, TimeSpan.Zero);
 
         await SearchAsync(vm, "p");
-        Assert.True(vm.HasNextPage);
-        Assert.False(vm.HasPreviousPage);
+        Assert.True(vm.Online.HasNextPage);
+        Assert.False(vm.Online.HasPreviousPage);
 
-        Execute(vm.NextPageCommand);
+        Execute(vm.Online.NextPageCommand);
         await vm.PendingSearch;
-        Assert.Equal(["P20"], vm.OnlinePackages.Select(p => p.Id));
-        Assert.False(vm.HasNextPage);
-        Assert.True(vm.HasPreviousPage);
+        Assert.Equal(["P20"], vm.Online.Packages.Select(p => p.Id));
+        Assert.False(vm.Online.HasNextPage);
+        Assert.True(vm.Online.HasPreviousPage);
 
-        Execute(vm.PreviousPageCommand);
+        Execute(vm.Online.PreviousPageCommand);
         await vm.PendingSearch;
-        Execute(vm.NextPageCommand);
+        Execute(vm.Online.NextPageCommand);
         await vm.PendingSearch;
         await SearchAsync(vm, "q");
 
         Assert.Equal([0, 20, 0, 20, 0], skips);
-        Assert.False(vm.HasPreviousPage);
+        Assert.False(vm.Online.HasPreviousPage);
         vm.Dispose();
     }
 
@@ -544,22 +544,22 @@ public class DependenciesWindowViewModelLogicTests
         cache.Setup(c => c.GetCachedPackages()).Returns([]);
         var vm = new DependenciesWindowViewModel(search.Object, cache.Object, SourceStore().Object, TimeSpan.Zero);
         await SearchAsync(vm, "p");
-        Assert.False(vm.ShowOnlineLoader);
+        Assert.False(vm.Online.ShowLoader);
 
-        Execute(vm.NextPageCommand);
+        Execute(vm.Online.NextPageCommand);
 
-        Assert.Empty(vm.OnlinePackages); // the old page is gone at once
-        Assert.True(vm.ShowOnlineLoader);
-        Assert.Null(vm.OnlineMessage);
-        Assert.False(vm.HasNextPage);
-        Assert.False(vm.HasPreviousPage); // no blind second click while loading
+        Assert.Empty(vm.Online.Packages); // the old page is gone at once
+        Assert.True(vm.Online.ShowLoader);
+        Assert.Null(vm.Online.Message);
+        Assert.False(vm.Online.HasNextPage);
+        Assert.False(vm.Online.HasPreviousPage); // no blind second click while loading
 
         secondPage.SetResult(new PackageSearchPage([new PackageSearchResult("Page2.Package", "1.0.0", "", 0)], HasMore: false));
         await vm.PendingSearch;
 
-        Assert.Equal(["Page2.Package"], vm.OnlinePackages.Select(p => p.Id));
-        Assert.False(vm.ShowOnlineLoader);
-        Assert.True(vm.HasPreviousPage);
+        Assert.Equal(["Page2.Package"], vm.Online.Packages.Select(p => p.Id));
+        Assert.False(vm.Online.ShowLoader);
+        Assert.True(vm.Online.HasPreviousPage);
         vm.Dispose();
     }
 
@@ -585,7 +585,7 @@ public class DependenciesWindowViewModelLogicTests
         cache.Setup(c => c.GetCachedPackages()).Returns([]);
         var vm = new DependenciesWindowViewModel(search.Object, cache.Object, SourceStore().Object, TimeSpan.Zero);
 
-        var typing = Task.Run(() => vm.SearchText = "json");
+        var typing = Task.Run(() => vm.Online.SearchText = "json");
         try
         {
             await searchStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
@@ -601,7 +601,7 @@ public class DependenciesWindowViewModelLogicTests
         await typing;
         await vm.PendingSearch;
 
-        Assert.Equal(["Json.Package"], vm.OnlinePackages.Select(p => p.Id));
+        Assert.Equal(["Json.Package"], vm.Online.Packages.Select(p => p.Id));
         vm.Dispose();
     }
 
@@ -617,8 +617,8 @@ public class DependenciesWindowViewModelLogicTests
             TimeSpan.FromMilliseconds(300));
 
         foreach (var text in new[] { "j", "js", "jso", "json" })
-            vm.SearchText = text;
-        Assert.False(vm.IsSearching); // nothing starts while typing
+            vm.Online.SearchText = text;
+        Assert.False(vm.Online.IsSearching); // nothing starts while typing
         await vm.PendingSearch;
 
         search.Verify(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<PackageSearchOptions>(), It.IsAny<CancellationToken>()),
@@ -636,16 +636,16 @@ public class DependenciesWindowViewModelLogicTests
         search.Setup(s => s.SearchAsync("new", It.IsAny<PackageSearchOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Page(new PackageSearchResult("New.Package", "1.0.0", "", 0)));
 
-        vm.SearchText = "old";
+        vm.Online.SearchText = "old";
         var oldSearch = vm.PendingSearch;
-        Assert.True(vm.IsSearching);
+        Assert.True(vm.Online.IsSearching);
         await SearchAsync(vm, "new");
 
         slow.SetResult(Page(new PackageSearchResult("Old.Package", "1.0.0", "", 0)));
         await oldSearch;
 
-        Assert.Equal(["New.Package"], vm.OnlinePackages.Select(p => p.Id));
-        Assert.False(vm.IsSearching);
+        Assert.Equal(["New.Package"], vm.Online.Packages.Select(p => p.Id));
+        Assert.False(vm.Online.IsSearching);
         vm.Dispose();
     }
 
@@ -659,16 +659,16 @@ public class DependenciesWindowViewModelLogicTests
         search.Setup(s => s.SearchAsync("json", It.Is<PackageSearchOptions>(o => o.Source == "nuget.org"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Page(new PackageSearchResult("Fresh.Package", "1.0.0", "", 0)));
 
-        vm.SearchText = "json";
+        vm.Online.SearchText = "json";
         var stale = vm.PendingSearch;
-        vm.SelectedSourceOption = vm.SourceOptions.Single(o => o.SourceName == "nuget.org");
+        vm.Online.SelectedSourceOption = vm.Online.SourceOptions.Single(o => o.SourceName == "nuget.org");
         await vm.PendingSearch;
 
         first.SetResult(Page(new PackageSearchResult("Stale.Package", "1.0.0", "", 0)));
         await stale;
 
-        Assert.Equal(["Fresh.Package"], vm.OnlinePackages.Select(p => p.Id));
-        Assert.False(vm.IsSearching);
+        Assert.Equal(["Fresh.Package"], vm.Online.Packages.Select(p => p.Id));
+        Assert.False(vm.Online.IsSearching);
         vm.Dispose();
     }
 
@@ -680,16 +680,16 @@ public class DependenciesWindowViewModelLogicTests
         search.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<PackageSearchOptions>(), It.IsAny<CancellationToken>()))
             .Returns(never.Task);
 
-        vm.SearchText = "json";
-        Assert.True(vm.IsSearching);
+        vm.Online.SearchText = "json";
+        Assert.True(vm.Online.IsSearching);
 
-        Execute(vm.ClearSearchCommand);
+        Execute(vm.Online.ClearSearchCommand);
 
-        Assert.Equal("", vm.SearchText);
-        Assert.False(vm.IsSearching);
-        Assert.Empty(vm.OnlinePackages);
-        Assert.False(vm.HasSearchError);
-        Assert.NotNull(vm.OnlineMessage); // the idle "type to search" state
+        Assert.Equal("", vm.Online.SearchText);
+        Assert.False(vm.Online.IsSearching);
+        Assert.Empty(vm.Online.Packages);
+        Assert.False(vm.Online.HasSearchError);
+        Assert.NotNull(vm.Online.Message); // the idle "type to search" state
         vm.Dispose();
     }
 
@@ -702,17 +702,17 @@ public class DependenciesWindowViewModelLogicTests
 
         await SearchAsync(vm, "json");
 
-        Assert.True(vm.HasSearchError);
-        Assert.Contains("could be reached", vm.SearchError);
-        Assert.Null(vm.OnlineMessage);
+        Assert.True(vm.Online.HasSearchError);
+        Assert.Contains("could be reached", vm.Online.SearchError);
+        Assert.Null(vm.Online.Message);
 
         search.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<PackageSearchOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Page(new PackageSearchResult("Json.Package", "1.0.0", "", 0)));
-        Execute(vm.RetrySearchCommand);
+        Execute(vm.Online.RetrySearchCommand);
         await vm.PendingSearch;
 
-        Assert.False(vm.HasSearchError);
-        Assert.Single(vm.OnlinePackages);
+        Assert.False(vm.Online.HasSearchError);
+        Assert.Single(vm.Online.Packages);
         vm.Dispose();
     }
 
@@ -726,7 +726,7 @@ public class DependenciesWindowViewModelLogicTests
             .Callback<string, PackageSearchOptions, CancellationToken>((_, _, ct) => called.TrySetResult(ct))
             .Returns(slow.Task);
 
-        vm.SearchText = "json";
+        vm.Online.SearchText = "json";
         var pending = vm.PendingSearch;
         var seen = await called.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken); // runs on the thread pool
         vm.Dispose();
@@ -734,7 +734,7 @@ public class DependenciesWindowViewModelLogicTests
         Assert.True(seen.IsCancellationRequested);
         slow.SetResult(Page(new PackageSearchResult("Late.Package", "1.0.0", "", 0)));
         await pending;
-        Assert.Empty(vm.OnlinePackages);
+        Assert.Empty(vm.Online.Packages);
         Assert.False(vm.ApplyChanges());
     }
 

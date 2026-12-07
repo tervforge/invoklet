@@ -122,11 +122,11 @@ public class DependenciesRealTabIntegrationTests
                 // The search itself is mocked (returns instantly) — only the ViewModel's own 350ms
                 // debounce stands between typing and results, so poll instead of a flat 3s sleep. The
                 // 3000ms ceiling is kept only as a generous upper bound for slow CI machines.
-                await TestWait.WhileAsync(() => depsVm.OnlinePackages.Count == 0);
+                await TestWait.WhileAsync(() => depsVm.Online.Packages.Count == 0);
 
                 // Assert
                 Assert.True(depsVm.HasFrontMatter);
-                Assert.True(depsVm.OnlinePackages.Count > 0, "Expected the mocked search result for 'Newtonsoft.Json'.");
+                Assert.True(depsVm.Online.Packages.Count > 0, "Expected the mocked search result for 'Newtonsoft.Json'.");
             }
             finally
             {

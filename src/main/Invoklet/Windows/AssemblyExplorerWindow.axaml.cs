@@ -74,8 +74,7 @@ public partial class AssemblyExplorerWindow : Window
     /// <summary>How long after the last keystroke the search of this window starts; a test gives zero.</summary>
     internal TimeSpan SearchDelay { get; set; } = DefaultSearchDelay;
     internal const int SearchLimit = 200;
-    private readonly Dictionary<string, Task<IReadOnlyList<AssemblySearchEntry>>> _searchIndexes =
-        new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    private readonly AssemblySearchIndex _searchIndex;
     private CancellationTokenSource? _searchCts;
     private string _lastQuery = "";
     private CancellationTokenSource? _analysisCts;
@@ -233,6 +232,7 @@ public partial class AssemblyExplorerWindow : Window
     {
         InitializeComponent();
         _windowService = windowService;
+        _searchIndex = new AssemblySearchIndex(() => Browser);
 
         BrowseButton.Click += async (_, _) => await BrowseAsync();
 
@@ -472,6 +472,7 @@ public partial class AssemblyExplorerWindow : Window
     {
         InitializeComponent();
         _windowService = null!;
+        _searchIndex = new AssemblySearchIndex(() => Browser);
     }
 
     // Browse adds the picked assembly to the tree (like ILSpy's assembly list) and selects it.
@@ -674,8 +675,7 @@ public partial class AssemblyExplorerWindow : Window
     private void OnAssembliesChanged()
     {
         ++_assemblySetVersion;
-        foreach (var path in _searchIndexes.Keys.Where(p => FindAssembly(p) is null).ToList())
-            _searchIndexes.Remove(path);
+        _searchIndex.Retain(path => FindAssembly(path) is not null);
         if (!string.IsNullOrWhiteSpace(_lastQuery))
             Track(SearchAsync(_lastQuery));
     }
@@ -953,12 +953,7 @@ public partial class AssemblyExplorerWindow : Window
                     ? $"{hit.Location} ({(names.TryGetValue(hit.AssemblyPath, out var name) ? name : Path.GetFileNameWithoutExtension(hit.AssemblyPath))})"
                     : hit.Location))
             .ToList();
-        AnalysisStatus.Text = hits.Count switch
-        {
-            0 => "No results",
-            1 => "1 result",
-            _ => $"{hits.Count} results",
-        };
+        AnalysisStatus.Text = AssemblySearchIndex.DescribeCount(hits.Count);
     }
 
     // ── Search (ILSpy's search pane, Ctrl+Shift+F) ──
@@ -991,26 +986,13 @@ public partial class AssemblyExplorerWindow : Window
             return;
         }
 
-        // every loaded assembly, each index built once (in parallel, off the UI thread)
         var assemblySet = _assemblySetVersion;
         var assemblies = _assemblies.ToList();
-        var indexTasks = assemblies.Select(a =>
-        {
-            if (!_searchIndexes.TryGetValue(a.Path, out var task))
-            {
-                var path = a.Path;
-                task = Task.Run(() => Browser.BuildSearchIndex(path));
-                _searchIndexes[path] = task;
-            }
-            return (a.Path, Task: task);
-        }).ToList();
 
         IReadOnlyList<AssemblySearchEntry> hits;
         try
         {
-            var indexes = await Task.WhenAll(indexTasks.Select(i => i.Task));
-            hits = await Task.Run(
-                () => CSharpDecompilerService.Search(indexes.SelectMany(i => i).ToList(), query, SearchLimit + 1),
+            hits = await _searchIndex.SearchAsync(assemblies.Select(a => a.Path).ToList(), query, SearchLimit + 1,
                 cancellationToken);
         }
         catch (OperationCanceledException)
@@ -1019,11 +1001,6 @@ public partial class AssemblyExplorerWindow : Window
         }
         catch (Exception ex)
         {
-            foreach (var (path, task) in indexTasks.Where(i => i.Task.IsFaulted))
-            {
-                if (_searchIndexes.TryGetValue(path, out var current) && current == task)
-                    _searchIndexes.Remove(path); // let the next keystroke retry
-            }
             SearchStatus.Text = $"Search failed: {ex.Message}";
             SearchResults.ItemsSource = null;
             SearchPanel.IsVisible = true;
@@ -1042,13 +1019,7 @@ public partial class AssemblyExplorerWindow : Window
                 hit.AssemblyPath, hit.Type, hit.Member,
                 names is null ? hit.Location : $"{hit.Location} ({names[hit.AssemblyPath]})"))
             .ToList();
-        SearchStatus.Text = hits.Count switch
-        {
-            0 => "No results",
-            1 => "1 result",
-            > SearchLimit => $"First {SearchLimit} results",
-            _ => $"{hits.Count} results",
-        };
+        SearchStatus.Text = AssemblySearchIndex.DescribeCount(hits.Count, SearchLimit);
         SearchPanel.IsVisible = true;
     }
 

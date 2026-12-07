@@ -99,20 +99,20 @@ public class DependenciesWindowViewModelTests
 
             Assert.True(Find<TextBox>(window, "SearchBox").IsFocused); // initial focus: online search
             window.KeyTextInput("Newtonsoft.Json");
-            await WaitUntilAsync(() => vm.OnlinePackages.Count == 1);
+            await WaitUntilAsync(() => vm.Online.Packages.Count == 1);
 
             // Select through the real ListBox -> details/versions/buttons via bindings.
             Find<ListBox>(window, "OnlinePackageList").SelectedIndex = 0;
-            await WaitUntilAsync(() => !vm.IsLoadingVersions && vm.AvailableVersions.Count == 3);
+            await WaitUntilAsync(() => !vm.Versions.IsLoading && vm.Versions.Items.Count == 3);
             Assert.Equal("Newtonsoft.Json", vm.SelectedPackage?.Id);
-            Assert.Equal("13.0.3", vm.SelectedVersion);
+            Assert.Equal("13.0.3", vm.Versions.Selected);
             Assert.Equal("13.0.3", Find<ComboBox>(window, "VersionBox").SelectedItem);
             var add = Find<Button>(window, "AddPackageButton");
             Assert.True(add.IsEffectivelyEnabled);
             Assert.False(Find<Button>(window, "RemovePackageButton").IsEffectivelyEnabled);
 
             Find<ComboBox>(window, "VersionBox").SelectedItem = "13.0.1";
-            Assert.Equal("13.0.1", vm.SelectedVersion);
+            Assert.Equal("13.0.1", vm.Versions.Selected);
             Click(window, add);
 
             Assert.True(vm.IsSelectedInScript);
@@ -139,7 +139,7 @@ public class DependenciesWindowViewModelTests
         var vm = CreateVm(details: details);
         var window = new DependenciesWindow(vm);
         var opened = new List<Uri>();
-        vm.LinkLauncher = uri =>
+        vm.Metadata.LinkLauncher = uri =>
         {
             opened.Add(uri);
             return Task.CompletedTask;
@@ -149,9 +149,9 @@ public class DependenciesWindowViewModelTests
             window.SetFrontMatter(MdRunParser.TryParse(MdRunWriter.NewFile("Console.WriteLine();\n"))!.FrontMatter);
             window.Show();
             window.KeyTextInput("Newtonsoft.Json");
-            await WaitUntilAsync(() => vm.OnlinePackages.Count == 1);
+            await WaitUntilAsync(() => vm.Online.Packages.Count == 1);
             Find<ListBox>(window, "OnlinePackageList").SelectedIndex = 0;
-            await WaitUntilAsync(() => !vm.IsLoadingDetails && vm.HasDetailsDependencies);
+            await WaitUntilAsync(() => !vm.Metadata.IsLoading && vm.Metadata.HasDependencies);
 
             Assert.True(Find<StackPanel>(window, "DetailsLicensePanel").IsEffectivelyVisible);
             Assert.True(Find<StackPanel>(window, "DetailsProjectPanel").IsEffectivelyVisible);
@@ -181,9 +181,9 @@ public class DependenciesWindowViewModelTests
             window.SetFrontMatter(MdRunParser.TryParse(MdRunWriter.NewFile("Console.WriteLine();\n"))!.FrontMatter);
             window.Show();
             window.KeyTextInput("Newtonsoft.Json");
-            await WaitUntilAsync(() => vm.OnlinePackages.Count == 1);
+            await WaitUntilAsync(() => vm.Online.Packages.Count == 1);
             Find<ListBox>(window, "OnlinePackageList").SelectedIndex = 0;
-            await WaitUntilAsync(() => !vm.IsLoadingVersions && !vm.IsLoadingDetails && vm.AvailableVersions.Count == 3);
+            await WaitUntilAsync(() => !vm.Versions.IsLoading && !vm.Metadata.IsLoading && vm.Versions.Items.Count == 3);
 
             Assert.False(Find<StackPanel>(window, "DetailsLicensePanel").IsEffectivelyVisible);
             Assert.False(Find<StackPanel>(window, "DetailsProjectPanel").IsEffectivelyVisible);
@@ -214,8 +214,8 @@ public class DependenciesWindowViewModelTests
         {
             window.SetFrontMatter(rpad.FrontMatter);
             window.Show();
-            vm.SearchText = "json";
-            await WaitUntilAsync(() => vm.OnlinePackages.Count == 1);
+            vm.Online.SearchText = "json";
+            await WaitUntilAsync(() => vm.Online.Packages.Count == 1);
             window.UpdateLayout();
 
             var rowAdd = Find<ListBox>(window, "OnlinePackageList").GetVisualDescendants().OfType<Button>()
@@ -224,7 +224,7 @@ public class DependenciesWindowViewModelTests
             Assert.Equal("Add version 13.0.3 to the script", global::Avalonia.Automation.AutomationProperties.GetName(rowAdd));
             Click(window, rowAdd);
 
-            Assert.True(vm.OnlinePackages[0].IsInScript);
+            Assert.True(vm.Online.Packages[0].IsInScript);
             Click(window, Find<Button>(window, "OkButton"));
             Assert.Equal("13.0.3", rpad.FrontMatter.Packages["Newtonsoft.Json"].Version);
         }
@@ -377,10 +377,10 @@ public class DependenciesWindowViewModelTests
         {
             window.SetFrontMatter(rpad.FrontMatter);
             window.Show();
-            vm.SearchText = "json";
-            await WaitUntilAsync(() => vm.OnlinePackages.Count == 1);
+            vm.Online.SearchText = "json";
+            await WaitUntilAsync(() => vm.Online.Packages.Count == 1);
             Find<ListBox>(window, "OnlinePackageList").SelectedIndex = 0;
-            await WaitUntilAsync(() => !vm.IsLoadingVersions);
+            await WaitUntilAsync(() => !vm.Versions.IsLoading);
             window.UpdateLayout();
 
             var client = new Rect(window.ClientSize);
@@ -424,8 +424,8 @@ public class DependenciesWindowViewModelTests
         {
             window.SetFrontMatter(rpad.FrontMatter);
             window.Show();
-            vm.SearchText = "contoso";
-            await WaitUntilAsync(() => vm.OnlinePackages.Count == 1);
+            vm.Online.SearchText = "contoso";
+            await WaitUntilAsync(() => vm.Online.Packages.Count == 1);
             window.UpdateLayout();
 
             Rect BoundsOf(Visual v) => new(v.TranslatePoint(default, window)!.Value, v.Bounds.Size);
@@ -511,7 +511,7 @@ public class DependenciesWindowViewModelTests
             Dispatcher.UIThread.RunJobs();
 
             Assert.Same(PackageSourceOption.AllSources, sourceBox.SelectedItem);
-            Assert.Same(PackageSourceOption.AllSources, vm.SelectedSourceOption);
+            Assert.Same(PackageSourceOption.AllSources, vm.Online.SelectedSourceOption);
             var configurator = Assert.IsType<NuGetSourcesWindow>(Assert.Single(window.OwnedWindows));
 
             // Save a second source; the Dependencies window offers it right away.
@@ -522,10 +522,10 @@ public class DependenciesWindowViewModelTests
             editor.SelectedSource!.Url = "https://corp.example/nuget/v3/index.json";
             Click(configurator, Find<Button>(configurator, "OkButton"));
             await WaitUntilAsync(() => !configurator.IsVisible);
-            await WaitUntilAsync(() => vm.SourceOptions.Any(o => o.SourceName == "Package source"));
+            await WaitUntilAsync(() => vm.Online.SourceOptions.Any(o => o.SourceName == "Package source"));
 
             Assert.Equal(["All sources", "nuget.org", "Package source", "(configure sources...)"],
-                vm.SourceOptions.Select(o => o.Label));
+                vm.Online.SourceOptions.Select(o => o.Label));
         }
         finally
         {

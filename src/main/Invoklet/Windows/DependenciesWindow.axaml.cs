@@ -32,7 +32,7 @@ public partial class DependenciesWindow : Window
                 menu.Items.Add(new MenuItem { Header = driver.DisplayName, Command = viewModel.Connections.NewCommand, CommandParameter = driver });
             NewConnectionButton.Flyout = menu;
         }
-        viewModel.LinkLauncher = async uri =>
+        viewModel.Metadata.LinkLauncher = async uri =>
         {
             if (!await Launcher.LaunchUriAsync(uri))
                 throw new InvalidOperationException("No application opened the address.");
@@ -123,7 +123,7 @@ public partial class DependenciesWindow : Window
     {
         if (e.Key != Key.Return) return;
         e.Handled = true;
-        ViewModel?.SearchNow();
+        ViewModel?.Online.SearchNow();
     }
 
     // "(configure sources...)" in the source ComboBox is a command, not a source: put the previous
@@ -133,14 +133,14 @@ public partial class DependenciesWindow : Window
         if (ViewModel is not { } vm || sender is not ComboBox box) return;
         if (box.SelectedItem is not PackageSourceOption { IsConfigure: true }) return;
 
-        box.SelectedItem = vm.SelectedSourceOption;
+        box.SelectedItem = vm.Online.SelectedSourceOption;
         await ShowSourcesConfiguratorAsync();
     }
 
     internal async Task ShowSourcesConfiguratorAsync()
     {
         if (ViewModel is not { } vm) return;
-        var saved = await new NuGetSourcesWindow(vm.CreateSourcesEditor()).ShowDialog<bool?>(this);
+        var saved = await new NuGetSourcesWindow(vm.Online.CreateSourcesEditor()).ShowDialog<bool?>(this);
         if (saved == true)
             vm.ReloadSources();
     }
