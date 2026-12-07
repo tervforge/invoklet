@@ -387,7 +387,7 @@ public sealed class DapSession : IDapSession
                 var threadId = body.TryGetProperty("threadId", out var tid) ? tid.GetInt32() : 1;
                 _activeThreadId = threadId;
                 _isPaused = true;
-                if (ToStopReason(GetStr(body, "reason")) is { } reason)
+                if (DapStopDetails.ToStopReason(GetStr(body, "reason")) is { } reason)
                 {
                     // "text" is netcoredbg's (and vsdbg's) one-line description of an exception
                     // stop: "An unhandled exception of type '...' occurred in ...".
@@ -424,16 +424,6 @@ public sealed class DapSession : IDapSession
     }
 
     // ─── Stopped: gather context → notify caller → wait for Resume ───────────
-
-    private static DebugStopReason? ToStopReason(string? reason) => reason switch
-    {
-        "breakpoint" => DebugStopReason.Breakpoint,
-        "step" => DebugStopReason.Step,
-        "pause" => DebugStopReason.Pause,
-        "exception" => DebugStopReason.Exception,
-        "entry" => DebugStopReason.Entry,
-        _ => null,
-    };
 
     private async Task HandleStoppedAsync(
         int threadId, DebugStopReason reason, string? stopText, string? resumeError, CancellationToken ct)
@@ -582,7 +572,7 @@ public sealed class DapSession : IDapSession
                 try
                 {
                     if (body.Deserialize<ExceptionInfoResponseBody>(_jsonOpts) is { } info)
-                        return ToExceptionInfo(info, stopText, fallbackType);
+                        return DapStopDetails.ToExceptionInfo(info, stopText, fallbackType);
                 }
                 catch (JsonException ex)
                 {
@@ -597,33 +587,6 @@ public sealed class DapSession : IDapSession
 
         return new DebugExceptionInfo(fallbackType, null, stopText, null, IsUnhandled: false);
     }
-
-    private static DebugExceptionInfo ToExceptionInfo(ExceptionInfoResponseBody info, string? stopText, string? fallbackType)
-    {
-        var details = info.details;
-        return new DebugExceptionInfo(
-            TypeName: NullIfEmpty(details?.fullTypeName) ?? NullIfEmpty(details?.typeName) ?? NullIfEmpty(info.exceptionId) ?? fallbackType,
-            Message: NullIfEmpty(details?.message) ?? NullIfEmpty(info.description),
-            Description: stopText,
-            StackTrace: NullIfEmpty(details?.stackTrace),
-            IsUnhandled: info.breakMode is "unhandled" or "userUnhandled",
-            InnerException: ToInnerException(details?.innerException, depth: 0));
-    }
-
-    // Only the first inner exception per level, and only a few levels: enough to explain the stop.
-    private static DebugExceptionInfo? ToInnerException(List<ExceptionDetails>? inner, int depth)
-    {
-        if (depth >= 8 || inner is not [var d, ..]) return null;
-        return new DebugExceptionInfo(
-            NullIfEmpty(d.fullTypeName) ?? NullIfEmpty(d.typeName),
-            NullIfEmpty(d.message),
-            Description: null,
-            NullIfEmpty(d.stackTrace),
-            IsUnhandled: false,
-            ToInnerException(d.innerException, depth + 1));
-    }
-
-    private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
     private async Task<List<DapThread>> QueryThreadsAsync(CancellationToken ct)
     {
