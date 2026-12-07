@@ -103,17 +103,6 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
     private bool _syncingArgumentSet;
     private bool _disposed;
 
-    // The stage the current run reached, which names the stage that failed: written as the host reports it, on whichever thread
-    // that is, so it is already current when the run ends even if the status update posted for it has not been processed yet.
-    // The stage goes with the generation of the run that reported it, in one value written at once, and counts only while that
-    // run is the current one: a late report of a stopped run (between a check of its generation and a separate write, the user
-    // could stop it and start the next) can't name its stage for the next run. -1 before any.
-    private long _runStage = -1;
-
-    private RunStage? RunStageReached =>
-        Volatile.Read(ref _runStage) is var value && value >= 0 && (int)(value >> 32) == _run.RunGeneration ? (RunStage)(int)value : null;
-
-    private void ReachStage(int generation, RunStage stage) => Volatile.Write(ref _runStage, ((long)generation << 32) | (uint)stage);
     // Which run may start, the restart protocol and the generations that make late callbacks of an earlier run
     // harmless; the host, its cancellation and the clean-up of a run stay here.
     private readonly RunLifecycle _run = new();
@@ -646,7 +635,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         {
             if (@event is HostExecutionEvent.Stage stage)
             {
-                ReachStage(generation, stage.Value);
+                _run.ReachStage(generation, stage.Value);
                 PostRun(() => ShowRunStage(stage.Value, stage.Detail), host);
                 return;
             }
@@ -695,7 +684,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
             if (_connectionSchemas is { } schemas && frontMatter?.Connections is { Count: > 0 } connections)
             {
                 var token = runCts.Token;
-                ReachStage(generation, RunStage.ReadingConnectionSchemas);
+                _run.ReachStage(generation, RunStage.ReadingConnectionSchemas);
                 ShowRunStage(RunStage.ReadingConnectionSchemas, string.Join(", ", connections.Select(c => c.Name)));
                 await Task.Run(() => schemas.EnsureForScriptAsync(connections, scriptDirectory, ConnectionSchemaRefresh.Failed, secrets, token), token);
             }
@@ -737,9 +726,9 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
             if (!_disposed)
             {
                 // The stage is named in the message and the status; the exception text is kept as is.
-                if (RunStageReached == RunStage.ReadingConnectionSchemas)
+                if (_run.StageReached == RunStage.ReadingConnectionSchemas)
                     s.Output.Append("\n<div class=\"error\">Reading the connection schemas failed.</div>");
-                AppendError(ex, RunStageReached == RunStage.ReadingConnectionSchemas ? "Connection schemas failed" : "Error");
+                AppendError(ex, _run.StageReached == RunStage.ReadingConnectionSchemas ? "Connection schemas failed" : "Error");
             }
         }
         finally
@@ -1383,7 +1372,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
             RunOutcome.CompilationFailed when selection => (
                 "Execute Selection compiles only the selected statements: methods, types and variables declared outside the selection are not available.",
                 "Compilation failed"),
-            RunOutcome.CompilationFailed => (null, RunStageReached switch
+            RunOutcome.CompilationFailed => (null, _run.StageReached switch
             {
                 RunStage.RestoringPackages => "Package restore failed",
                 RunStage.GeneratingConnections => "Connection contract failed",

@@ -1,3 +1,5 @@
+using Invoklet.Contracts.Models;
+
 namespace Invoklet.Services;
 
 /// <summary>
@@ -70,6 +72,20 @@ internal sealed class RunLifecycle
 
     /// <summary>Whether the run of <paramref name="generation"/> is still the current one; callable from any thread.</summary>
     internal bool IsCurrent(int generation) => generation == RunGeneration;
+
+    // The stage the current run reached, which names the stage that failed: written as the host reports it, on whichever thread
+    // that is, so it is already current when the run ends even if the status update posted for it has not been processed yet.
+    // The stage goes with the generation of the run that reported it, in one value written at once, and counts only while that
+    // run is the current one: a late report of a stopped run (between a check of its generation and a separate write, the user
+    // could stop it and start the next) can't name its stage for the next run. -1 before any.
+    private long _stage = -1;
+
+    /// <summary>The stage the current run reached, or null when it reported none. May be read from any thread.</summary>
+    internal RunStage? StageReached =>
+        Volatile.Read(ref _stage) is var value && value >= 0 && (int)(value >> 32) == RunGeneration ? (RunStage)(int)value : null;
+
+    /// <summary>Records the stage the run of <paramref name="generation"/> reached. May be called from any thread.</summary>
+    internal void ReachStage(int generation, RunStage stage) => Volatile.Write(ref _stage, ((long)generation << 32) | (uint)stage);
 
     internal bool IsStoppedSince(int stopGeneration) => stopGeneration != StopGeneration;
 
