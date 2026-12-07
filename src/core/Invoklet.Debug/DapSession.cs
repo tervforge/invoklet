@@ -592,12 +592,7 @@ public sealed class DapSession : IDapSession
     {
         await SendAsync(new ThreadsRequest { seq = NextSeq() }, ct);
         using var doc = await ReadResponseForCommandAsync("threads", ct);
-        if (doc is null) return [];
-
-        var root = doc.RootElement;
-        if (!root.TryGetProperty("body", out var body)) return [];
-        if (!body.TryGetProperty("threads", out var el)) return [];
-        return JsonSerializer.Deserialize<List<DapThread>>(el.GetRawText(), _jsonOpts) ?? [];
+        return BodyList<DapThread>(doc, "threads");
     }
 
     private async Task<List<StackFrame>> QueryStackTraceAsync(int threadId, CancellationToken ct)
@@ -608,12 +603,7 @@ public sealed class DapSession : IDapSession
             arguments = new StackTraceArguments { threadId = threadId },
         }, ct);
         using var doc = await ReadResponseForCommandAsync("stackTrace", ct);
-        if (doc is null) return [];
-
-        var root = doc.RootElement;
-        if (!root.TryGetProperty("body", out var body)) return [];
-        if (!body.TryGetProperty("stackFrames", out var el)) return [];
-        return JsonSerializer.Deserialize<List<StackFrame>>(el.GetRawText(), _jsonOpts) ?? [];
+        return BodyList<StackFrame>(doc, "stackFrames");
     }
 
     private async Task<IReadOnlyList<IVariableInfo>> QueryAllScopesAsync(long frameId, CancellationToken ct)
@@ -623,57 +613,17 @@ public sealed class DapSession : IDapSession
             seq = NextSeq(),
             arguments = new ScopesArguments { frameId = frameId },
         }, ct);
-        using var scopesDoc = await ReadResponseForCommandAsync("scopes", ct);
-        if (scopesDoc is null) return [];
-
-        var scopesRoot = scopesDoc.RootElement;
-        if (!scopesRoot.TryGetProperty("body", out var scopesBody)) return [];
-        if (!scopesBody.TryGetProperty("scopes", out var scopesEl)) return [];
-
-        var scopes = JsonSerializer.Deserialize<List<Scope>>(scopesEl.GetRawText(), _jsonOpts) ?? [];
+        List<Scope> scopes;
+        using (var scopesDoc = await ReadResponseForCommandAsync("scopes", ct))
+            scopes = BodyList<Scope>(scopesDoc, "scopes");
         var usableScopes = scopes.Where(s => s.expensive != true && s.variablesReference is > 0).ToList();
-        if (usableScopes.Count == 0) return [];
 
         var result = new List<IVariableInfo>();
-        bool multipleScopes = usableScopes.Count > 1;
-
         foreach (var scope in usableScopes)
         {
-            if (multipleScopes)
-            {
-                result.Add(new DapVariableInfo
-                {
-                    Name = $"── {scope.name} ──",
-                    Value = "",
-                    TypeName = "",
-                    HasChildren = false,
-                    VariablesReference = 0,
-                });
-            }
-
-            await SendAsync(new VariablesRequest
-            {
-                seq = NextSeq(),
-                arguments = new VariablesArguments { variablesReference = scope.variablesReference!.Value },
-            }, ct);
-            using var varsDoc = await ReadResponseForCommandAsync("variables", ct);
-            if (varsDoc is null) continue;
-
-            var varsRoot = varsDoc.RootElement;
-            if (!varsRoot.TryGetProperty("body", out var varsBody)) continue;
-            if (!varsBody.TryGetProperty("variables", out var varsEl)) continue;
-
-            var vars = JsonSerializer.Deserialize<List<Variable>>(varsEl.GetRawText(), _jsonOpts) ?? [];
-            result.AddRange(vars.Select(v => (IVariableInfo)new DapVariableInfo
-            {
-                Name = v.name ?? "",
-                Value = v.value ?? "",
-                TypeName = v.type ?? "",
-                HasChildren = v.variablesReference > 0,
-                VariablesReference = v.variablesReference,
-            }));
+            if (usableScopes.Count > 1) result.Add(DapVariableInfo.ScopeHeader(scope.name));
+            result.AddRange((await QueryVariablesAsync(scope.variablesReference!.Value, ct)).Select(DapVariableInfo.From));
         }
-
         return result;
     }
 
@@ -682,30 +632,27 @@ public sealed class DapSession : IDapSession
         await _requestResponseLock.WaitAsync(ct);
         try
         {
-            await SendAsync(new VariablesRequest
-            {
-                seq = NextSeq(),
-                arguments = new VariablesArguments { variablesReference = variablesReference },
-            }, ct);
-            using var doc = await ReadResponseForCommandAsync("variables", ct);
-            if (doc is null) return [];
-
-            var root = doc.RootElement;
-            if (!root.TryGetProperty("body", out var body)) return [];
-            if (!body.TryGetProperty("variables", out var el)) return [];
-
-            var vars = JsonSerializer.Deserialize<List<Variable>>(el.GetRawText(), _jsonOpts) ?? [];
-            return vars.Select(v => (IVariableInfo)new DapVariableInfo
-            {
-                Name = v.name ?? "",
-                Value = v.value ?? "",
-                TypeName = v.type ?? "",
-                HasChildren = v.variablesReference > 0,
-                VariablesReference = v.variablesReference,
-            }).ToList();
+            return (await QueryVariablesAsync(variablesReference, ct)).Select(DapVariableInfo.From).ToList();
         }
         finally { _requestResponseLock.Release(); }
     }
+
+    private async Task<List<Variable>> QueryVariablesAsync(int variablesReference, CancellationToken ct)
+    {
+        await SendAsync(new VariablesRequest
+        {
+            seq = NextSeq(),
+            arguments = new VariablesArguments { variablesReference = variablesReference },
+        }, ct);
+        using var doc = await ReadResponseForCommandAsync("variables", ct);
+        return BodyList<Variable>(doc, "variables");
+    }
+
+    // The list a response carries in its body; empty when there is no response, body or list.
+    private List<T> BodyList<T>(JsonDocument? doc, string property) =>
+        doc is not null && doc.RootElement.TryGetProperty("body", out var body) && body.TryGetProperty(property, out var list)
+            ? list.Deserialize<List<T>>(_jsonOpts) ?? []
+            : [];
 
     // Backs IBreakpointHitContext.EvaluateAsync (Watch panel) — DAP "evaluate" in the current
     // top-frame's scope. Guarded by _requestResponseLock like FetchChildrenAsync since both can be
