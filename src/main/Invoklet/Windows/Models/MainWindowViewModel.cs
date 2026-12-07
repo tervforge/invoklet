@@ -1072,39 +1072,25 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
         _recentFiles = new RecentFilesService(recent, FilePathComparer);
         _prefs.Session.RecentFiles = _recentFiles.Paths.ToList();
         FileTree = new FileTreeViewModel(_prefs, languageRegistry);
-        OpenFileCommand = ReactiveCommand.CreateFromTask(OpenFileAsync);
-        OpenRecentFileCommand = ReactiveCommand.CreateFromTask<string>(OpenScriptAsync);
-        QuickOpenCommand = ReactiveCommand.CreateFromTask(QuickOpenAsync);
-        QuickOpenCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "Quick Open failed"));
+        OpenFileCommand = Logged(ReactiveCommand.CreateFromTask(OpenFileAsync), "Opening script failed");
+        OpenRecentFileCommand = Logged(ReactiveCommand.CreateFromTask<string>(OpenScriptAsync), "Opening recent script failed");
+        QuickOpenCommand = Logged(ReactiveCommand.CreateFromTask(QuickOpenAsync), "Quick Open failed");
         ClearRecentFilesCommand = ReactiveCommand.Create(() =>
         {
             _recentFiles.Clear();
             _prefs.Session.RecentFiles = [];
             RecentFilesUpdated();
         }, this.WhenAnyValue(x => x.HasRecentFiles));
-        OpenFileCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "Opening script failed"));
-        OpenRecentFileCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "Opening recent script failed"));
-        OpenDependenciesCommand = ReactiveCommand.CreateFromTask(OpenDependenciesWindowAsync);
-        OpenPreferencesCommand = ReactiveCommand.CreateFromTask(_windowService.ShowPreferencesAsync);
-        OpenAboutCommand = ReactiveCommand.CreateFromTask(_windowService.ShowAboutAsync);
-        OpenSecretStoreCommand = ReactiveCommand.CreateFromTask(_windowService.ShowSecretStoreAsync);
-        OpenPathStoreCommand = ReactiveCommand.CreateFromTask(_windowService.ShowPathStoreAsync);
-        OpenConnectionsCommand = ReactiveCommand.CreateFromTask(() => OpenConnectionsAsync());
-        ImportLinqFileCommand = ReactiveCommand.CreateFromTask(ImportLinqFileAsync);
-        OpenAssemblyExplorerCommand = ReactiveCommand.CreateFromTask(
-            () => _windowService.ShowAssemblyExplorerAsync(_fileSystemService.Folder));
-        OpenTextFileCommand = ReactiveCommand.CreateFromTask(OpenTextFileAsync);
-        OpenTextFileCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "OpenTextFileCommand failed"));
-        // Was silently swallowed — a failure opening one of these dialogs used to
-        // vanish with no trace at all.
-        OpenDependenciesCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "OpenDependenciesCommand failed"));
-        OpenPreferencesCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "OpenPreferencesCommand failed"));
-        OpenAboutCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "OpenAboutCommand failed"));
-        OpenSecretStoreCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "OpenSecretStoreCommand failed"));
-        OpenPathStoreCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "OpenPathStoreCommand failed"));
-        OpenConnectionsCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "OpenConnectionsCommand failed"));
-        ImportLinqFileCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "ImportLinqFileCommand failed"));
-        OpenAssemblyExplorerCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "OpenAssemblyExplorerCommand failed"));
+        OpenDependenciesCommand = Logged(ReactiveCommand.CreateFromTask(OpenDependenciesWindowAsync), "OpenDependenciesCommand failed");
+        OpenPreferencesCommand = Logged(ReactiveCommand.CreateFromTask(_windowService.ShowPreferencesAsync), "OpenPreferencesCommand failed");
+        OpenAboutCommand = Logged(ReactiveCommand.CreateFromTask(_windowService.ShowAboutAsync), "OpenAboutCommand failed");
+        OpenSecretStoreCommand = Logged(ReactiveCommand.CreateFromTask(_windowService.ShowSecretStoreAsync), "OpenSecretStoreCommand failed");
+        OpenPathStoreCommand = Logged(ReactiveCommand.CreateFromTask(_windowService.ShowPathStoreAsync), "OpenPathStoreCommand failed");
+        OpenConnectionsCommand = Logged(ReactiveCommand.CreateFromTask(() => OpenConnectionsAsync()), "OpenConnectionsCommand failed");
+        ImportLinqFileCommand = Logged(ReactiveCommand.CreateFromTask(ImportLinqFileAsync), "ImportLinqFileCommand failed");
+        OpenAssemblyExplorerCommand = Logged(ReactiveCommand.CreateFromTask(
+            () => _windowService.ShowAssemblyExplorerAsync(_fileSystemService.Folder)), "OpenAssemblyExplorerCommand failed");
+        OpenTextFileCommand = Logged(ReactiveCommand.CreateFromTask(OpenTextFileAsync), "OpenTextFileCommand failed");
         AvailableSdks = sdkProviders.SelectMany(p => p.Get(prefs.Debugger.DotnetPath)).ToList();
 
         Sidebar = new CollapsiblePanelState(
@@ -1154,6 +1140,13 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
 
         _fileSystemService.WatcherEvent += OnWatcherEvent;
         _fileSystemService.StartWatcher();
+    }
+
+    // A command whose failure is logged instead of vanishing without a trace.
+    private ReactiveCommand<TParam, Unit> Logged<TParam>(ReactiveCommand<TParam, Unit> command, string failure)
+    {
+        command.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "{Failure}", failure));
+        return command;
     }
 
     // ── Watcher ───────────────────────────────────────────────────────────────
