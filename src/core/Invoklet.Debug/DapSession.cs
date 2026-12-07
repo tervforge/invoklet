@@ -48,6 +48,7 @@ public sealed class DapSession : IDapSession
     private readonly IReadOnlyList<IBreakpoint> _breakpoints;
     private readonly string _sourceFileExtension;
     private readonly OutputReceivedHandler? _outputHandler;
+    private readonly DapOutputLines _outputLines;
     private readonly Action<IBreakpointHitContext> _onBreakpointHit;
     private readonly Action<IBreakpoint, bool, string?>? _onBreakpointVerified;
     private readonly ILogger<DapSession> _logger;
@@ -158,6 +159,7 @@ public sealed class DapSession : IDapSession
         _breakpoints = options.Breakpoints;
         _sourceFileExtension = options.SourceFileExtension;
         _outputHandler = outputHandler;
+        _outputLines = new DapOutputLines(outputHandler);
         _onBreakpointHit = onBreakpointHit;
         _lineOffset = options.LineOffset;
         _logger = logger;
@@ -1003,51 +1005,13 @@ public sealed class DapSession : IDapSession
             arguments = new ContinueArguments { threadId = threadId },
         }, ct);
 
-    // netcoredbg splits long stdout lines across multiple DAP output events.
-    // Buffer per-category and only invoke the handler on complete \n-terminated lines.
-    private readonly StringBuilder _stdoutBuf = new();
-    private readonly StringBuilder _stderrBuf = new();
-
     private void ForwardOutput(JsonElement root)
     {
         if (!root.TryGetProperty("body", out var body)) return;
-        var text = GetStr(body, "output") ?? "";
-        var category = GetStr(body, "category") ?? "stdout";
-        var kind = category == "stderr" ? OutputKind.StandardError : OutputKind.StandardOutput;
-        var buf = category == "stderr" ? _stderrBuf : _stdoutBuf;
-
-        buf.Append(text);
-
-        var content = buf.ToString();
-        var start = 0;
-        for (int i = 0; i < content.Length; i++)
-        {
-            if (content[i] != '\n') continue;
-            var line = content.Substring(start, i - start).TrimEnd('\r');
-            // A blank line (e.g. a bare Console.WriteLine()) is real output — dropping it here made
-            // debug runs lose blank lines that a non-debug run (DrainReaderAsync, which forwards
-            // every ReadLineAsync result unconditionally) keeps.
-            _outputHandler?.Invoke(line, kind);
-            start = i + 1;
-        }
-        buf.Clear();
-        if (start < content.Length)
-            buf.Append(content, start, content.Length - start);
+        _outputLines.Append(GetStr(body, "output") ?? "", GetStr(body, "category") ?? "stdout");
     }
 
-    public void FlushOutputBuffers()
-    {
-        if (_stdoutBuf.Length > 0)
-        {
-            _outputHandler?.Invoke(_stdoutBuf.ToString(), OutputKind.StandardOutputPartial);
-            _stdoutBuf.Clear();
-        }
-        if (_stderrBuf.Length > 0)
-        {
-            _outputHandler?.Invoke(_stderrBuf.ToString(), OutputKind.StandardErrorPartial);
-            _stderrBuf.Clear();
-        }
-    }
+    public void FlushOutputBuffers() => _outputLines.Flush();
 
     // ─── Send ────────────────────────────────────────────────────────────────
 
