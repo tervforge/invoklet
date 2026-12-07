@@ -1,5 +1,4 @@
 using System.Reactive.Linq;
-using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Web;
 using Avalonia;
@@ -625,53 +624,32 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         ILanguageHost? runHost = null;
         try
         {
-            var workDir = EnsureWorkDirectory();
-            var filePath = _vm.FilePath;
-            var scriptDirectory = ScriptDirectory;
-            var language = ResolveLanguageId();
-            var script = selection ?? s.Editor.Text;
             var frontMatter = s.MdRunDocument?.CaptureSnapshot().FrontMatter;
-            // Selection execution skips the save, so its approval applies only to this execution.
-            var fingerprint = selection is null && !_vm.IsDirty && !_vm.RequiresBaselineConfirmation && _vm.DiskState?.Hash is { } hash
-                ? Convert.ToHexString(hash) : null;
-            var secrets = new ScriptSecretContext(filePath, fingerprint);
-            var request = BuildRunRequest(platform, workDir, frontMatter) with { SecretContext = secrets };
-            // A gRPC server's classes are part of the build: read the ones not read yet, and try
-            // again those that failed (the server may be up now).
-            if (_connectionSchemas is { } schemas && frontMatter?.Connections is { Count: > 0 } connections)
-            {
-                var token = runCts.Token;
-                _run.ReachStage(generation, RunStage.ReadingConnectionSchemas);
-                ShowRunStage(RunStage.ReadingConnectionSchemas, string.Join(", ", connections.Select(c => c.Name)));
-                await Task.Run(() => schemas.EnsureForScriptAsync(connections, scriptDirectory, ConnectionSchemaRefresh.Failed, secrets, token), token);
-            }
-            runCts.Token.ThrowIfCancellationRequested();
-            // A selection runs as Statements whatever the script's own kind (see RunSelectionAsync).
-            if (selection is not null) request = request with { Kind = MdRunKind.Statements };
-            // Read on the UI thread; they name the host's source file once it exists (see below).
-            var enabledBreakpoints = _breakpoints.StartRun();
-
-            await Task.Run(async () =>
-            {
-                var generatedConnections = GeneratedConnectionsFor(frontMatter, scriptDirectory);
-                runCts.Token.ThrowIfCancellationRequested();
-                var hostResult = await _hostRunner.ExecuteAsync(
-                    new ScriptHostRun(language, request with { Connections = generatedConnections }, script, debug, enabledBreakpoints),
-                    new ScriptHostCallbacks(
-                        Started: host =>
-                        {
-                            runHost = host;
-                            s.RunningHost = host;
-                            s.SourceFilePath = host.SourceFilePath ?? "";
-                        },
-                        Event: events.Handle,
-                        BreakpointHit: (host, ctx) => events.Post(() => OnBreakpointHit(ctx), host),
-                        BreakpointVerified: (host, bp, verified, message) => events.Post(() => _breakpoints.Verified(bp, verified, message), host)),
-                    runCts.Token);
-                if (hostResult.Error is not null) ExceptionDispatchInfo.Capture(hostResult.Error).Throw();
-                cancelled = hostResult.Cancelled;
-                runResult = hostResult.RunResult;
-            }, runCts.Token);
+            var input = new ScriptRunInput(ResolveLanguageId(), selection ?? s.Editor.Text, selection is not null, debug, frontMatter,
+                _vm.FilePath, ScriptDirectory,
+                ScriptRunInput.FingerprintOf(selection is not null, _vm.IsDirty, _vm.RequiresBaselineConfirmation, _vm.DiskState?.Hash));
+            var execution = new ScriptRunExecution(_hostRunner, _connectionSchemas,
+                fm => BuildRunRequest(platform, EnsureWorkDirectory(), fm), GeneratedConnectionsFor);
+            var outcome = await execution.ExecuteAsync(input,
+                connections =>
+                {
+                    _run.ReachStage(generation, RunStage.ReadingConnectionSchemas);
+                    ShowRunStage(RunStage.ReadingConnectionSchemas, string.Join(", ", connections.Select(c => c.Name)));
+                },
+                _breakpoints.StartRun,
+                new ScriptHostCallbacks(
+                    Started: host =>
+                    {
+                        runHost = host;
+                        s.RunningHost = host;
+                        s.SourceFilePath = host.SourceFilePath ?? "";
+                    },
+                    Event: events.Handle,
+                    BreakpointHit: (host, ctx) => events.Post(() => OnBreakpointHit(ctx), host),
+                    BreakpointVerified: (host, bp, verified, message) => events.Post(() => _breakpoints.Verified(bp, verified, message), host)),
+                runCts.Token);
+            cancelled = outcome.Cancelled;
+            runResult = outcome.Result;
         }
         catch (OperationCanceledException)
         {
