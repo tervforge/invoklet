@@ -163,28 +163,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         var editor = new CodeTextEditor { Background = _themeService.GetBrush("Invoklet.Editor.BackgroundBrush") };
         State = new EditorTabState(editor);
         _watchEvaluator = new WatchEvaluator(() => State.CurrentDebugCtx, w => _vm.DebugPanel.WatchExpressions.Contains(w));
-        ResultsOutput.DataContext = State.Output;
-        ResultsOutput.SetEditorTheme(themeService.CurrentTheme.Editor.RawTheme);
-        // A change of the output makes a snapshot of it that is being written to disk out of date (see ContentRelease).
-        State.Output.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(OutputHtmlViewModel.Content)) Interlocked.Increment(ref _outputVersion);
-        };
-        ResultsOutput.SaveHtmlRequested += () => _ = ExportResultsAsync();
-        ResultsOutput.ShowGeneratedLabels = prefs.Editor.ResultsShowGeneratedLabels;
-        ResultsOutput.ExportBoxRequested += box => _ = _resultsExporter?.ExportBoxCsvAsync(box);
-        ResultsOutput.ExportTableRequested += table => _ = _resultsExporter?.ExportTableCsvAsync(table);
-        _resultsWordWrap = prefs.Editor.ResultsWordWrap;
-        State.Output.Css = HtmlThemeStylesheet.Generate(themeService.CurrentTheme.Interface.Variant,
-            themeService.CurrentTheme.Interface.IsDark, _resultsWordWrap);
-        // Results wrapping is set in the output's own settings menu, not in Preferences.
-        ResultsWrapCheckBox.IsChecked = _resultsWordWrap;
-        ResultsWrapCheckBox.IsCheckedChanged += OnResultsWrapCheckBoxChanged;
-        ResultsLabelsCheckBox.IsChecked = prefs.Editor.ResultsShowGeneratedLabels;
-        ResultsLabelsCheckBox.IsCheckedChanged += OnResultsLabelsCheckBoxChanged;
-        ResultsKeepCheckBox.IsChecked = prefs.Editor.ResultsKeepOutput;
-        ResultsKeepCheckBox.IsCheckedChanged += OnResultsKeepCheckBoxChanged;
-        OutputSettingsButton.Flyout!.Opened += OnOutputSettingsFlyoutOpened;
+        SetupResultsOutput(themeService, prefs);
 
         _viewScale = ViewScale.For(prefs);
         EditorSettingsApplier.ApplyEditorSettings(editor, prefs.Editor, _viewScale.CodeZoom);
@@ -250,6 +229,51 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
             OnBreakpointRightClicked);
         _editorInteractionSubscriptions.Attach();
 
+        SetupLanguage(editor);
+
+        EditorHost.Content = editor;
+        // The IL tab's content only joins the visual tree when the tab is first shown.
+        IlOutput.AttachedToVisualTree += OnIlOutputAttachedToVisualTree;
+        SetupPreview();
+        _vm.CaptureRecovery = CaptureRecovery;
+        _vm.RecoveryReady.TrySetResult();
+
+        // Watch panel: re-evaluate an expression whenever its text changes (row added via
+        // AddWatchCommand, or an existing row edited), and every row when a new breakpoint hit
+        // gives us a fresh IBreakpointHitContext (see OnBreakpointHit).
+        _vm.DebugPanel.WatchExpressions.CollectionChanged += OnWatchExpressionsCollectionChanged;
+    }
+
+    // The results pane: its HTML, theme and settings menu, and exporting what it shows.
+    private void SetupResultsOutput(IThemeService themeService, IPreferencesService prefs)
+    {
+        ResultsOutput.DataContext = State.Output;
+        ResultsOutput.SetEditorTheme(themeService.CurrentTheme.Editor.RawTheme);
+        // A change of the output makes a snapshot of it that is being written to disk out of date (see ContentRelease).
+        State.Output.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(OutputHtmlViewModel.Content)) Interlocked.Increment(ref _outputVersion);
+        };
+        ResultsOutput.SaveHtmlRequested += () => _ = ExportResultsAsync();
+        ResultsOutput.ShowGeneratedLabels = prefs.Editor.ResultsShowGeneratedLabels;
+        ResultsOutput.ExportBoxRequested += box => _ = _resultsExporter?.ExportBoxCsvAsync(box);
+        ResultsOutput.ExportTableRequested += table => _ = _resultsExporter?.ExportTableCsvAsync(table);
+        _resultsWordWrap = prefs.Editor.ResultsWordWrap;
+        State.Output.Css = HtmlThemeStylesheet.Generate(themeService.CurrentTheme.Interface.Variant,
+            themeService.CurrentTheme.Interface.IsDark, _resultsWordWrap);
+        // Results wrapping is set in the output's own settings menu, not in Preferences.
+        ResultsWrapCheckBox.IsChecked = _resultsWordWrap;
+        ResultsWrapCheckBox.IsCheckedChanged += OnResultsWrapCheckBoxChanged;
+        ResultsLabelsCheckBox.IsChecked = prefs.Editor.ResultsShowGeneratedLabels;
+        ResultsLabelsCheckBox.IsCheckedChanged += OnResultsLabelsCheckBoxChanged;
+        ResultsKeepCheckBox.IsChecked = prefs.Editor.ResultsKeepOutput;
+        ResultsKeepCheckBox.IsCheckedChanged += OnResultsKeepCheckBoxChanged;
+        OutputSettingsButton.Flyout!.Opened += OnOutputSettingsFlyoutOpened;
+    }
+
+    // The tab language's snippets, editor profile and, once the editor is shown, its grammar.
+    private void SetupLanguage(CodeTextEditor editor)
+    {
         // Snippets and the editor's lexical/syntactic profile are both per-language (see
         // ILanguageHostFactory.Snippets/EditorProfile) — populated here rather than in SetupEditor
         // because SetupEditor runs before SetDocumentContent, when ResolveLanguageId can't yet see
@@ -273,18 +297,6 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
             EditorSettingsApplier.ApplySelectionColor(editor);
         };
         editor.AttachedToVisualTree += _editorAttachedHandler;
-
-        EditorHost.Content = editor;
-        // The IL tab's content only joins the visual tree when the tab is first shown.
-        IlOutput.AttachedToVisualTree += OnIlOutputAttachedToVisualTree;
-        SetupPreview();
-        _vm.CaptureRecovery = CaptureRecovery;
-        _vm.RecoveryReady.TrySetResult();
-
-        // Watch panel: re-evaluate an expression whenever its text changes (row added via
-        // AddWatchCommand, or an existing row edited), and every row when a new breakpoint hit
-        // gives us a fresh IBreakpointHitContext (see OnBreakpointHit).
-        _vm.DebugPanel.WatchExpressions.CollectionChanged += OnWatchExpressionsCollectionChanged;
     }
 
     // Named (not an anonymous lambda) so Dispose can unsubscribe it — this control and
@@ -1661,6 +1673,28 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
 
         if (intelliSense is null) return;
 
+        WireEditorProviders(editor, intelliSense);
+        var analysis = WireLightbulb(editor, intelliSense);
+
+        // An immutable snapshot (cheap: the rope is shared) instead of editor.Text — the string is built
+        // off the UI thread, and only for the keystroke that's still the latest once analysis starts.
+        _intelliSenseTextChangedHandler = (_, _) =>
+        {
+            if (_contentReleased) return; // the editor is empty only because its text is on disk
+            var snapshot = editor.Document.CreateSnapshot();
+            intelliSense.NotifyTextChanged(() => snapshot.Text);
+        };
+        editor.TextChanged += _intelliSenseTextChangedHandler;
+
+        // ── Quick Info and debugger values on hover ───────────────────────────
+        _hover = new EditorHover(editor, intelliSense, _timings, () => State.CurrentDebugCtx, () => analysis.Diagnostics,
+            () => _themeService.CurrentTheme.Editor.IsDark);
+    }
+
+    // What the editor asks the language service for as the user types: member templates, completion, parameter info
+    // and the occurrences of the symbol at the caret.
+    private void WireEditorProviders(CodeTextEditor editor, IIntelliSenseService intelliSense)
+    {
         editor.MemberTemplatePositionProvider = async (code, offset, ct) =>
         {
             try
@@ -1688,8 +1722,10 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
             foreach (var h in highlights)
                 e.Spans.Add((h.Start, h.Length));
         };
+    }
 
-
+    private EditorAnalysisView WireLightbulb(CodeTextEditor editor, IIntelliSenseService intelliSense)
+    {
         // ── Background analysis: underlines, semantic colours, inlay hints, and the code fixes of the lightbulb ──
         // Two sources feed the lightbulb: these diagnostic-driven fixes, pushed by every analysis of the text, and the
         // refactorings at the caret below, pulled on caret moves. Each keeps its last list in _lightbulb, so a change of
@@ -1752,19 +1788,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         };
         editor.TextArea.Caret.PositionChanged += _refactoringCaretHandler;
 
-        // An immutable snapshot (cheap: the rope is shared) instead of editor.Text — the string is built
-        // off the UI thread, and only for the keystroke that's still the latest once analysis starts.
-        _intelliSenseTextChangedHandler = (_, _) =>
-        {
-            if (_contentReleased) return; // the editor is empty only because its text is on disk
-            var snapshot = editor.Document.CreateSnapshot();
-            intelliSense.NotifyTextChanged(() => snapshot.Text);
-        };
-        editor.TextChanged += _intelliSenseTextChangedHandler;
-
-        // ── Quick Info and debugger values on hover ───────────────────────────
-        _hover = new EditorHover(editor, intelliSense, _timings, () => State.CurrentDebugCtx, () => analysis.Diagnostics,
-            () => _themeService.CurrentTheme.Editor.IsDark);
+        return analysis;
     }
 
     private void InvalidateHoverTooltip() => _hover?.Invalidate();
