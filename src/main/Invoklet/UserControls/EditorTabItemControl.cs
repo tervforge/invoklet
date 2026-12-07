@@ -755,7 +755,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
                         State.Editor.DebugCurrentLine = null;
                         s.RunStopwatch.Stop();
                         _runClock?.Stop();
-                        s.ElapsedText = FormatElapsed(s.RunStopwatch.Elapsed);
+                        s.ElapsedText = RunElapsed.Finished(s.RunStopwatch.Elapsed);
 
                         _vm.DebugPanel.ClearStop();
                         failureShown = ShowRunEnd(cancelled, runResult, selection is not null, generation);
@@ -2444,18 +2444,11 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         {
             // Paused at a breakpoint, the time isn't the run's.
             if (_disposed || !State.RunStopwatch.IsRunning || _vm.IsPaused) return;
-            State.ElapsedText = $"{(int)State.RunStopwatch.Elapsed.TotalSeconds} s";
+            State.ElapsedText = RunElapsed.Running(State.RunStopwatch.Elapsed);
             ElapsedBlock.Text = State.ElapsedText;
         });
         _runClock.Start();
     }
-
-    private static string FormatElapsed(TimeSpan t) => t switch
-    {
-        { TotalSeconds: < 1 } => $"{t.TotalMilliseconds:F0} ms",
-        { TotalMinutes: < 1 } => $"{t.TotalSeconds:F2} s",
-        _ => $"{(int)t.TotalMinutes}m {t.Seconds}s",
-    };
 
     private static string EnsureWorkDirectory()
     {
