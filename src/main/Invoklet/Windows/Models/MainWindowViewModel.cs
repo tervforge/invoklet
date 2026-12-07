@@ -237,7 +237,6 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
     // several FileSystemWatcher events in quick succession; wait for them to settle before
     // rebuilding the tree once.
     internal static readonly TimeSpan DefaultWatcherRefreshDebounce = TimeSpan.FromMilliseconds(300);
-    private readonly TimeSpan _watcherRefreshDebounce;
 
     // The rule for comparing paths (FilePaths): on Linux two files that differ only in case are two files, and must not
     // collapse into one entry. The StringComparison is for "is this tab's path inside the folder being deleted or renamed".
@@ -250,23 +249,9 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
 
     private string NextUntitledTitle() => $"Untitled{++_untitledTabNumber}";
 
-    // Debounce state for watcher-triggered refreshes
-    private volatile int _debounceVersion;
-
-    // The UI dispatcher, taken at construction for the watcher debounce's continuation, which runs on another thread. Reading the
-    // static Dispatcher.UIThread there instead would, after Avalonia.Headless resets it between isolated tests, make that thread
-    // "the UI thread" and fail the next test's app setup (VerifyAccess). A test hands its own.
-    private readonly IDispatcher _dispatcher;
-
-    // File-tree refresh ordering/lifetime. Each walk gets a version; only the result of
-    // the LATEST requested walk is applied (or reported) — an older walk finishing late can't
-    // overwrite a newer tree, nor resurrect a stale one after a newer walk failed and deliberately
-    // kept the previous tree. _treeErrorReported keeps a persistently unreadable root from re-showing the same error
-    // on every watcher event — reset by the next successful refresh.
-    private int _refreshVersion;
-    private bool _treeErrorReported;
+    // The scripts folder's tree, walked again on disk changes and after every file command.
+    private readonly ScriptsFolderRefresh _folderRefresh;
     private bool _disposed;
-    private readonly CancellationTokenSource _disposeCts = new();
     private readonly RecentFilesService _recentFiles;
     private IDisposable? _activeTabFrontMatterSubscription;
     private IDisposable? _activeTabRunStateSubscription;
@@ -1062,9 +1047,7 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
         TimeSpan? watcherRefreshDebounce = null,
         IDispatcher? dispatcher = null)
     {
-        _dispatcher = dispatcher ?? Dispatcher.UIThread;
         _disk = disk ?? new DiskOperations();
-        _watcherRefreshDebounce = watcherRefreshDebounce ?? DefaultWatcherRefreshDebounce;
         _fileSystemService = fileSystemService;
         _windowService = windowService;
         _prefs = prefs;
@@ -1133,6 +1116,15 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
                 _prefs.Save();
             });
 
+        // The UI dispatcher, taken here for the watcher debounce's continuation, which runs on another thread. Reading the
+        // static Dispatcher.UIThread there instead would, after Avalonia.Headless resets it between isolated tests, make that
+        // thread "the UI thread" and fail the next test's app setup (VerifyAccess). A test hands its own.
+        _folderRefresh = new ScriptsFolderRefresh(
+            ct => _fileSystemService.GetFilesTreeAsync(ct),
+            items => FileTree.Refresh(items),
+            ex => _ = _windowService.ShowErrorAsync(
+                "Folder Unavailable", FileErrorText.Describe("Could not read", _fileSystemService.Folder, ex)),
+            _logger, dispatcher ?? Dispatcher.UIThread, watcherRefreshDebounce ?? DefaultWatcherRefreshDebounce);
         ScriptsFolderLoaded = RefreshNodesAsync();
 
         ConnectionNavigation = connectionNavigation;
@@ -1167,64 +1159,13 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
     // ── Watcher ───────────────────────────────────────────────────────────────
 
     private void OnWatcherEvent(object? sender, FileSystemEventArgs e)
-    {
-        // Version-based debounce: capture current version, wait for the watcher refresh debounce,
-        // then refresh only if no newer event arrived.
-        var version = Interlocked.Increment(ref _debounceVersion);
-        // Synchronously: with no debounce the refresh is posted at once, otherwise from the timer's thread.
-        Task.Delay(_watcherRefreshDebounce).ContinueWith(_ =>
-        {
-            if (_debounceVersion == version)
-                _dispatcher.Post(() =>
-                {
-                    RefreshNodes();
-                    if (!_disposed) ScriptsFolderChanged?.Invoke();
-                });
-        }, TaskContinuationOptions.ExecuteSynchronously);
-    }
+        => _folderRefresh.Debounce(() => { if (!_disposed) ScriptsFolderChanged?.Invoke(); });
 
-    // Fire-and-forget wrapper for every call site that doesn't need to know when
-    // the refresh actually lands (the constructor, the watcher above, every disk-mutating command
-    // except CreateFolderAsync) — GetFilesTreeAsync's own Task.Run means the disk walk never blocks
-    // whichever thread called this, only FileTree.Refresh's (already cheap, diff-based) merge runs
-    // back on the UI thread once it resolves.
+    // Fire-and-forget, for every caller that doesn't need to know when the refresh lands.
     private void RefreshNodes() => _ = RefreshNodesAsync();
 
-    // CreateFolderAsync is the one caller that needs to actually await this — FileTree_CreateFolder
-    // (MainWindow.axaml.cs) calls FileTreeView.StartRenameForPath immediately after, which needs the
-    // new folder to already be in FileTree.Nodes to find it.
-    //
-    // Never throws — RefreshNodes discards the Task, and this used to be awaited from an
-    // async void, so any walk failure (unreadable/vanished root, network path gone) escaped onto the
-    // UI dispatcher as an unhandled exception. A failed walk keeps the previous tree as-is.
-    // internal (not private) so tests can await a specific refresh.
-    internal async Task RefreshNodesAsync()
-    {
-        if (_disposed) return;
-        var version = ++_refreshVersion;
-        IReadOnlyList<FileSystemItem> items;
-        try
-        {
-            items = await _fileSystemService.GetFilesTreeAsync(_disposeCts.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "File tree refresh failed");
-            if (_disposed || version != _refreshVersion || _treeErrorReported) return;
-            _treeErrorReported = true;
-            _ = _windowService.ShowErrorAsync(
-                "Folder Unavailable", FileErrorText.Describe("Could not read", _fileSystemService.Folder, ex));
-            return;
-        }
-
-        if (_disposed || version != _refreshVersion) return;
-        _treeErrorReported = false;
-        FileTree.Refresh(items);
-    }
+    // Awaited where the new entry must already be in the tree (CreateFolderAsync, CreateFileAsync) and by tests.
+    internal Task RefreshNodesAsync() => _disposed ? Task.CompletedTask : _folderRefresh.RefreshAsync();
 
     // ── Dispose ───────────────────────────────────────────────────────────────
 
@@ -1237,8 +1178,7 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
         if (ConnectionNavigation is { } navigation && _collapsedGroupsChangedHandler is { } handler)
             navigation.CollapsedGroupsChanged -= handler;
         if (ConnectionNavigation is IDisposable disposableNavigation) disposableNavigation.Dispose();
-        _disposeCts.Cancel();
-        _disposeCts.Dispose();
+        _folderRefresh.Dispose();
         _fileSystemService.WatcherEvent -= OnWatcherEvent;
         _fileSystemService.StopWatcher();
 
