@@ -977,7 +977,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
             if (State.MdRunDocument is not null)
                 AddGlobalUsings(resolved.UsingsToAdd);
             else
-                editor.Document.Text = PrependUsings(resolved.UsingsToAdd, code);
+                editor.Document.Text = CodeFixApplication.PrependUsings(resolved.UsingsToAdd, code);
         });
     }
 
@@ -2299,13 +2299,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
 
     private async Task ApplyFixAllAsync(CodeTextEditor editor, IIntelliSenseService intelliSense, CodeFixEntry fix, CodeFixAllScope scope)
     {
-        var contractScope = scope switch
-        {
-            CodeFixAllScope.ContainingMember => FixAllScope.ContainingMember,
-            CodeFixAllScope.ContainingType => FixAllScope.ContainingType,
-            CodeFixAllScope.Document => FixAllScope.Document,
-            _ => FixAllScope.Document,
-        };
+        var contractScope = CodeFixApplication.ToContract(scope);
         var document = editor.Document;
         var version = document.Version;
         var script = State.MdRunDocument;
@@ -2321,35 +2315,22 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         });
     }
 
-    // Usings go to the .inv front matter's `namespaces:` list, not the visible script — except for a plain
-    // script with no front matter to route them to, where they're folded into the text.
     private void ApplyMaterializedFix(string action, bool stale, IMaterializedFix? materialized, TextDocument document,
         bool hasProjectFile)
     {
-        if (stale)
+        if (CodeFixApplication.Refusal(action, stale, materialized) is { } refusal)
         {
-            SetStatus($"{action} cancelled because the script or its context changed. Try again.", "Invoklet.Status.CancelledBrush");
-            UpdateOutputUi();
-            return;
-        }
-        if (materialized is null)
-        {
-            SetStatus($"{action} could not be applied. Reopen the lightbulb menu to try again.", "Invoklet.Status.ErrorBrush");
+            SetStatus(refusal.Status, refusal.Cancelled ? "Invoklet.Status.CancelledBrush" : "Invoklet.Status.ErrorBrush");
             UpdateOutputUi();
             return;
         }
 
-        var newCode = hasProjectFile
-            ? materialized.NewCode
-            : PrependUsings(materialized.UsingsToAdd, materialized.NewCode);
+        var newCode = CodeFixApplication.NewCode(materialized!, hasProjectFile);
         if (document.Text != newCode)
             document.Text = newCode;
-        if (hasProjectFile && materialized.UsingsToAdd.Count > 0)
+        if (hasProjectFile && materialized!.UsingsToAdd.Count > 0)
             AddGlobalUsings(materialized.UsingsToAdd);
     }
-
-    private static string PrependUsings(IReadOnlyList<string> usings, string code) =>
-        usings.Count == 0 ? code : string.Concat(usings.Select(u => $"using {u};\n")) + code;
 
     // Defaults to C# for untitled tabs (no MdRunDocument yet — see SetDocumentContent).
     private string ResolveLanguageId()
