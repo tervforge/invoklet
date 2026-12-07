@@ -45,7 +45,7 @@ using IBreakpoint = Invoklet.Contracts.Debugging.IBreakpoint;
 
 namespace Invoklet.UserControls;
 
-public partial class EditorsTabItemControl : UserControl, IDisposable
+public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEventView
 {
     private readonly ILanguageHostRegistry _registry;
     private readonly ScriptHostRunner _hostRunner;
@@ -617,50 +617,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         }
         s.RunCts = runCts;
         var generation = _run.Begin();
-        void PostRun(Action action, ILanguageHost? expectedHost = null)
-        {
-            // Capture events while their host is still the active host. The dispatcher callback may
-            // run after normal completion has cleared RunningHost; generation still protects the
-            // queued action from Stop/Restart and a replacement host.
-            if (expectedHost is not null && !ReferenceEquals(expectedHost, s.RunningHost)) return;
-            _ui.Post(() =>
-            {
-                if (!_disposed && _run.IsCurrent(generation)) action();
-            });
-        }
-
-        // The events a host reports, on its own thread: the stage is kept synchronously, with this run's generation (a late
-        // callback must not name its stage for the next run, see ReachStage), the rest is posted.
-        void HandleHostEvent(ILanguageHost host, HostExecutionEvent @event)
-        {
-            if (@event is HostExecutionEvent.Stage stage)
-            {
-                _run.ReachStage(generation, stage.Value);
-                PostRun(() => ShowRunStage(stage.Value, stage.Detail), host);
-                return;
-            }
-
-            if (@event is HostExecutionEvent.Compiled compiled)
-            {
-                if (!ReferenceEquals(host, s.RunningHost) || !_run.IsCurrent(generation)) return;
-                UpdateIlOutput(compiled.BinaryPath, generation);
-                PostRun(RefreshIntelliSensePackages, host);
-                return;
-            }
-
-            PostRun(() =>
-            {
-                switch (@event)
-                {
-                    case HostExecutionEvent.Output output:
-                        AppendOutput(output.Data, output.Kind);
-                        break;
-                    case HostExecutionEvent.InputRequested input:
-                        ShowInputPrompt(input.Prompt, input.IsPassword);
-                        break;
-                }
-            }, host);
-        }
+        var events = new RunEventRouter(_run, generation, _ui, () => s.RunningHost, this);
 
         var cancelled = false;
         var failureShown = Task.CompletedTask;
@@ -707,9 +664,9 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
                             s.RunningHost = host;
                             s.SourceFilePath = host.SourceFilePath ?? "";
                         },
-                        Event: HandleHostEvent,
-                        BreakpointHit: (host, ctx) => PostRun(() => OnBreakpointHit(ctx), host),
-                        BreakpointVerified: (host, bp, verified, message) => PostRun(() => _breakpoints.Verified(bp, verified, message), host)),
+                        Event: events.Handle,
+                        BreakpointHit: (host, ctx) => events.Post(() => OnBreakpointHit(ctx), host),
+                        BreakpointVerified: (host, bp, verified, message) => events.Post(() => _breakpoints.Verified(bp, verified, message), host)),
                     runCts.Token);
                 if (hostResult.Error is not null) ExceptionDispatchInfo.Capture(hostResult.Error).Throw();
                 cancelled = hostResult.Cancelled;
@@ -826,6 +783,13 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         }
         return Task.CompletedTask;
     }
+
+    bool IRunEventView.IsClosed => _disposed;
+    void IRunEventView.ShowStage(RunStage stage, string? detail) => ShowRunStage(stage, detail);
+    void IRunEventView.ShowIl(string binaryPath, int generation) => UpdateIlOutput(binaryPath, generation);
+    void IRunEventView.RefreshPackages() => RefreshIntelliSensePackages();
+    void IRunEventView.AppendOutput(string data, OutputKind kind) => AppendOutput(data, kind);
+    void IRunEventView.ShowInputPrompt(string? prompt, bool isPassword) => ShowInputPrompt(prompt, isPassword);
 
     public void Dispose()
     {
