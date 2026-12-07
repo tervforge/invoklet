@@ -143,4 +143,29 @@ public sealed class TabFilePathsTests
         // Assert
         Assert.Equal(P("notes copy"), path);
     }
+
+    [Fact]
+    public void NextFreePath_NameIsFree_IsTheNameItself()
+    {
+        // Arrange (nothing exists)
+
+        // Act
+        var path = TabFilePaths.NextFreePath(P(""), "Report", ".inv", _ => false);
+
+        // Assert
+        Assert.Equal(P("Report.inv"), path);
+    }
+
+    [Fact]
+    public void NextFreePath_NamesTaken_IsTheFirstFreeNumber()
+    {
+        // Arrange
+        HashSet<string> taken = [P("New Folder"), P("New Folder 2")];
+
+        // Act
+        var path = TabFilePaths.NextFreePath(P(""), "New Folder", "", taken.Contains);
+
+        // Assert
+        Assert.Equal(P("New Folder 3"), path);
+    }
 }

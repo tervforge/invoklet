@@ -886,17 +886,8 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
             return;
         }
 
-        var dir = Path.GetDirectoryName(linqPath)!;
-        var baseName = Path.GetFileNameWithoutExtension(linqPath);
-
-        string newPath;
-        var i = 1;
-        do
-        {
-            var suffix = i == 1 ? "" : $" {i}";
-            newPath = Path.Combine(dir, $"{baseName}{suffix}.inv");
-            i++;
-        } while (File.Exists(newPath));
+        var newPath = TabFilePaths.NextFreePath(Path.GetDirectoryName(linqPath)!, Path.GetFileNameWithoutExtension(linqPath),
+            ".inv", File.Exists);
 
         try
         {

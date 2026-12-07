@@ -55,4 +55,14 @@ internal static class TabFilePaths
             if (!exists(path)) return path;
         }
     }
+
+    /// <summary>The first free name in the folder: "name.ext", "name 2.ext", and so on.</summary>
+    public static string NextFreePath(string folder, string name, string extension, Func<string, bool> exists)
+    {
+        for (var i = 1; ; i++)
+        {
+            var path = Path.Combine(folder, $"{name}{(i == 1 ? "" : $" {i}")}{extension}");
+            if (!exists(path)) return path;
+        }
+    }
 }
