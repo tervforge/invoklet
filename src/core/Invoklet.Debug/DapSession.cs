@@ -14,19 +14,13 @@ namespace Invoklet.Debug;
 /// language host (C#, VB, ...) — DAP/netcoredbg debugging works against compiled IL + PDB and
 /// doesn't care what source language produced them; only <paramref name="sourceFileExtension"/>
 /// (the ctor parameter) needs to vary per language, so the compiled source file's fallback path can
-/// be reconstructed correctly.
-///
-/// Message framing (from reference implementation VSCodeLocalDebuggerClient):
-///   Send:    Content-Length: {UTF-8-byte-count}\r\n\r\n{JSON-body-no-trailing-newline}
-///   Receive: read header byte-by-byte until "\r\n\r\n", parse Content-Length, read exactly N bytes.
+/// be reconstructed correctly. Messages are framed by <see cref="DapFraming"/>.
 ///
 /// Interactive model: on each "stopped" event the session pauses and calls _onBreakpointHit.
 /// The caller must invoke context.Resume(action) to unblock execution.
 /// </summary>
 public sealed class DapSession : IDapSession
 {
-    private const string ContentLengthPrefix = "Content-Length: ";
-
     // How long to wait for netcoredbg to acknowledge "disconnect" (and then actually exit) after the
     // debuggee finished, before giving up and force-killing it (named, not a bare
     // literal, since both used to be unexplained "2" seconds).
@@ -1061,11 +1055,7 @@ public sealed class DapSession : IDapSession
     {
         var json = JsonSerializer.Serialize(request, request.GetType(), _jsonOpts);
         _logger.LogDebug("[dap →] {Snippet}", json[..Math.Min(LogSnippetLength, json.Length)]);
-        var body = Encoding.UTF8.GetBytes(json);
-        var header = Encoding.ASCII.GetBytes($"Content-Length: {body.Length}\r\n\r\n");
-        var message = new byte[header.Length + body.Length];
-        header.CopyTo(message, 0);
-        body.CopyTo(message, header.Length);
+        var message = DapFraming.Frame(json);
 
         await _writeLock.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -1151,77 +1141,32 @@ public sealed class DapSession : IDapSession
         return await read.ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Reads one Content-Length-framed DAP message from the raw stdout stream.
-    /// Algorithm mirrors VSCodeLocalDebuggerClient.ReadData() from the netcoredbg test suite.
-    /// </summary>
+    /// <summary>Reads one DAP message (see <see cref="DapFraming"/>) from the debugger's stdout; null at its end or for one that isn't JSON.</summary>
     private async Task<JsonDocument?> ReadMessageAsync(CancellationToken ct)
     {
-        var stream = _process.OutputStream;
-        var singleByte = new byte[1];
-        var headerBuf = new List<byte>(64);
-
+        byte[]? bodyBytes;
         try
         {
-            // 1. Read byte-by-byte until we see the \r\n\r\n separator.
-            while (true)
-            {
-                int n = await stream.ReadAsync(singleByte.AsMemory(0, 1), ct).ConfigureAwait(false);
-                if (n == 0) return null; // EOF — debugger exited
-
-                headerBuf.Add(singleByte[0]);
-
-                int len = headerBuf.Count;
-                if (len >= 4
-                    && headerBuf[len - 4] == '\r'
-                    && headerBuf[len - 3] == '\n'
-                    && headerBuf[len - 2] == '\r'
-                    && headerBuf[len - 1] == '\n')
-                    break;
-            }
-
-            // 2. Parse "Content-Length: N" from the header.
-            var headerStr = Encoding.ASCII.GetString(headerBuf.ToArray());
-            int clIdx = headerStr.IndexOf(ContentLengthPrefix, StringComparison.OrdinalIgnoreCase);
-            if (clIdx < 0) return null;
-
-            int crIdx = headerStr.IndexOf('\r', clIdx + ContentLengthPrefix.Length);
-            if (crIdx < 0) return null;
-
-            if (!int.TryParse(
-                    headerStr.AsSpan(clIdx + ContentLengthPrefix.Length,
-                                     crIdx - clIdx - ContentLengthPrefix.Length),
-                    out int contentLength))
-                return null;
-
-            // 3. Read exactly contentLength bytes for the JSON body.
-            var bodyBytes = new byte[contentLength];
-            int read = 0;
-            while (read < contentLength)
-            {
-                int n = await stream.ReadAsync(bodyBytes.AsMemory(read, contentLength - read), ct).ConfigureAwait(false);
-                if (n == 0) return null;
-                read += n;
-            }
-
-            // 4. Parse JSON — decode only the exact N bytes (no null terminator).
-            try
-            {
-                var doc = JsonDocument.Parse(bodyBytes.AsMemory(0, contentLength));
-                var snippet = Encoding.UTF8.GetString(bodyBytes, 0, Math.Min(LogSnippetLength, contentLength));
-                _logger.LogDebug("[dap ←] {Snippet}", snippet);
-                return doc;
-            }
-            catch (JsonException ex)
-            {
-                var snippet = Encoding.UTF8.GetString(bodyBytes, 0, Math.Min(LogSnippetLength, contentLength));
-                _logger.LogWarning(ex, "DAP parse error | raw: {Raw}", snippet);
-                _outputHandler?.Invoke($"[dbg parse error] {ex.Message} | raw: {snippet}", OutputKind.StandardError);
-                return null;
-            }
+            bodyBytes = await DapFraming.ReadBodyAsync(_process.OutputStream, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
+            return null;
+        }
+        if (bodyBytes is null) return null;
+
+        // Decode only the exact N bytes (no null terminator).
+        var snippet = Encoding.UTF8.GetString(bodyBytes, 0, Math.Min(LogSnippetLength, bodyBytes.Length));
+        try
+        {
+            var doc = JsonDocument.Parse(bodyBytes);
+            _logger.LogDebug("[dap ←] {Snippet}", snippet);
+            return doc;
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogWarning(ex, "DAP parse error | raw: {Raw}", snippet);
+            _outputHandler?.Invoke($"[dbg parse error] {ex.Message} | raw: {snippet}", OutputKind.StandardError);
             return null;
         }
     }
