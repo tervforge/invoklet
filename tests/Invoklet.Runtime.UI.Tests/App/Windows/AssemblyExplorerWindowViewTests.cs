@@ -1220,7 +1220,7 @@ public class AssemblyExplorerWindowViewTests
         {
             Assert.True(theme.TryGetResource("Invoklet.Panel.BackgroundBrush", variant, out var brush), variant.ToString());
             var background = ((ISolidColorBrush)brush!).Color;
-            foreach (var (kind, (_, color)) in AssemblyExplorerWindow.KindIcons)
+            foreach (var (kind, (_, color)) in AssemblyTreeNodes.KindIcons)
             {
                 var contrast = Contrast(color, background);
                 Assert.True(contrast >= 3.0, $"{kind} {color} on {variant} {background}: {contrast:F2}");

@@ -569,14 +569,14 @@ public partial class AssemblyExplorerWindow : Window
         CancellationToken cancellationToken)
     {
         var text = description.Version is { } version ? $"{description.Name} ({version})" : description.Name;
-        var item = new TreeViewItem { Header = Node(AssemblyNodeKind.Assembly, text, assemblyPath: assemblyPath) };
+        var item = new TreeViewItem { Header = AssemblyTreeNodes.Create(AssemblyNodeKind.Assembly, text, assemblyPath: assemblyPath) };
 
-        var references = new TreeViewItem { Header = Node(AssemblyNodeKind.References, "References") };
+        var references = new TreeViewItem { Header = AssemblyTreeNodes.Create(AssemblyNodeKind.References, "References") };
         foreach (var reference in description.References)
         {
             references.Items.Add(new TreeViewItem
             {
-                Header = Node(AssemblyNodeKind.Reference, reference.Name, reference: reference,
+                Header = AssemblyTreeNodes.Create(AssemblyNodeKind.Reference, reference.Name, reference: reference,
                     isUnavailable: reference.ResolvedPath is null),
             });
         }
@@ -584,12 +584,12 @@ public partial class AssemblyExplorerWindow : Window
 
         if (description.Resources.Count > 0)
         {
-            var resources = new TreeViewItem { Header = Node(AssemblyNodeKind.Resources, "Resources") };
+            var resources = new TreeViewItem { Header = AssemblyTreeNodes.Create(AssemblyNodeKind.Resources, "Resources") };
             foreach (var resource in description.Resources)
             {
                 resources.Items.Add(new TreeViewItem
                 {
-                    Header = Node(AssemblyNodeKind.Resource, resource.Name,
+                    Header = AssemblyTreeNodes.Create(AssemblyNodeKind.Resource, resource.Name,
                         resource.IsPublic ? AssemblyAccess.Public : AssemblyAccess.Private,
                         assemblyPath: assemblyPath, isUnavailable: !resource.IsEmbedded, resource: resource),
                 });
@@ -603,7 +603,7 @@ public partial class AssemblyExplorerWindow : Window
         {
             var nsItem = new TreeViewItem
             {
-                Header = Node(AssemblyNodeKind.Namespace, string.IsNullOrEmpty(group.Namespace) ? "-" : group.Namespace),
+                Header = AssemblyTreeNodes.Create(AssemblyNodeKind.Namespace, string.IsNullOrEmpty(group.Namespace) ? "-" : group.Namespace),
             };
             foreach (var entry in group.Types)
             {
@@ -701,7 +701,7 @@ public partial class AssemblyExplorerWindow : Window
     // shows) and loads its contents on first expansion; an unresolved base type stays a leaf.
     private TreeViewItem CreateTypeItem(AssemblyTypeEntry entry, string browsedAssemblyPath)
     {
-        var node = Node(entry.Kind, entry.Text, entry.Access, entry.IsStatic, entry.IsAbstract,
+        var node = AssemblyTreeNodes.Create(entry.Kind, entry.Text, entry.Access, entry.IsStatic, entry.IsAbstract,
             entry.AssemblyPath ?? browsedAssemblyPath, type: entry);
         var item = new TreeViewItem { Header = node };
         if (!entry.IsResolved) return item;
@@ -751,7 +751,7 @@ public partial class AssemblyExplorerWindow : Window
         {
             item.Items.Add(new TreeViewItem
             {
-                Header = Node(member.Kind, member.Text, member.Access, member.IsStatic, member.IsAbstract,
+                Header = AssemblyTreeNodes.Create(member.Kind, member.Text, member.Access, member.IsStatic, member.IsAbstract,
                     assemblyPath, member: member),
             });
         }
@@ -759,7 +759,7 @@ public partial class AssemblyExplorerWindow : Window
         void AddGroup(AssemblyNodeKind kind, string text, IReadOnlyList<AssemblyTypeEntry> entries)
         {
             if (entries.Count == 0) return;
-            var group = new TreeViewItem { Header = Node(kind, text) };
+            var group = new TreeViewItem { Header = AssemblyTreeNodes.Create(kind, text) };
             foreach (var entry in entries)
                 group.Items.Add(CreateTypeItem(entry, assemblyPath));
             item.Items.Add(group);
@@ -850,19 +850,6 @@ public partial class AssemblyExplorerWindow : Window
 
     // ── Analyze (ILSpy's analyzer: context menu / Ctrl+R) ──
 
-    internal static string AnalysisLabel(AnalysisKind kind) => kind switch
-    {
-        AnalysisKind.UsedBy => "Used By",
-        AnalysisKind.Uses => "Uses",
-        AnalysisKind.ReadBy => "Read By",
-        AnalysisKind.AssignedBy => "Assigned By",
-        AnalysisKind.InstantiatedBy => "Instantiated By",
-        AnalysisKind.OverriddenBy => "Overridden By",
-        AnalysisKind.ImplementedBy => "Implemented By",
-        AnalysisKind.ExposedBy => "Exposed By",
-        _ => kind.ToString(),
-    };
-
     // The tree's context menu for the selected row: its analyses, and "Remove assembly" on an assembly row.
     private void BuildTreeContextMenu()
     {
@@ -889,7 +876,7 @@ public partial class AssemblyExplorerWindow : Window
         for (var i = 0; i < analyses.Count; i++)
         {
             var kind = analyses[i];
-            var item = new MenuItem { Header = "Analyze: " + AnalysisLabel(kind), Tag = "analysis" };
+            var item = new MenuItem { Header = "Analyze: " + AssemblyTreeNodes.AnalysisLabel(kind), Tag = "analysis" };
             if (i == 0) item.InputGesture = Keyboard.GestureFor(KeyCommands.ExplorerAnalyze);
             item.Click += (_, _) => Track(AnalyzeAsync(node, kind));
             TreeContextMenu.Items.Insert(position++, item);
@@ -911,7 +898,7 @@ public partial class AssemblyExplorerWindow : Window
         _analysisCts?.Cancel();
         var cts = _analysisCts = new CancellationTokenSource();
         _lastAnalysis = (node, kind);
-        AnalysisTitle.Text = $"{AnalysisLabel(kind)}: {node.Text}";
+        AnalysisTitle.Text = $"{AssemblyTreeNodes.AnalysisLabel(kind)}: {node.Text}";
         AnalysisStatus.Text = "Analyzing...";
         AnalysisResults.ItemsSource = null;
         AnalysisPanel.IsVisible = true;
@@ -946,9 +933,7 @@ public partial class AssemblyExplorerWindow : Window
         var several = hits.Select(h => h.AssemblyPath).Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).Any()
                       || hits.Any(h => !names.ContainsKey(h.AssemblyPath));
         AnalysisResults.ItemsSource = hits
-            .Select(hit => Node(hit.Kind, hit.Text, hit.Member?.Access ?? hit.Type.Access,
-                hit.Member?.IsStatic ?? hit.Type.IsStatic, hit.Member?.IsAbstract ?? hit.Type.IsAbstract,
-                hit.AssemblyPath, hit.Type, hit.Member,
+            .Select(hit => AssemblyTreeNodes.ForHit(hit,
                 several
                     ? $"{hit.Location} ({(names.TryGetValue(hit.AssemblyPath, out var name) ? name : Path.GetFileNameWithoutExtension(hit.AssemblyPath))})"
                     : hit.Location))
@@ -1014,10 +999,7 @@ public partial class AssemblyExplorerWindow : Window
             ? assemblies.ToDictionary(a => a.Path, a => a.Description.Name)
             : null;
         SearchResults.ItemsSource = hits.Take(SearchLimit)
-            .Select(hit => Node(hit.Kind, hit.Text, hit.Member?.Access ?? hit.Type.Access,
-                hit.Member?.IsStatic ?? hit.Type.IsStatic, hit.Member?.IsAbstract ?? hit.Type.IsAbstract,
-                hit.AssemblyPath, hit.Type, hit.Member,
-                names is null ? hit.Location : $"{hit.Location} ({names[hit.AssemblyPath]})"))
+            .Select(hit => AssemblyTreeNodes.ForHit(hit, names is null ? hit.Location : $"{hit.Location} ({names[hit.AssemblyPath]})"))
             .ToList();
         SearchStatus.Text = AssemblySearchIndex.DescribeCount(hits.Count, SearchLimit);
         SearchPanel.IsVisible = true;
@@ -1152,56 +1134,6 @@ public partial class AssemblyExplorerWindow : Window
         {
             return new DecompiledMemberResult($"// Failed to decompile: {ex.Message}", 1, target.Title);
         }
-    }
-
-    // One palette for every theme: icons sit straight on the panel background, and each colour keeps a
-    // WCAG non-text contrast of at least 3:1 against all eight themes' panel backgrounds (#20242B ...
-    // #F6F3EE) — checked by AssemblyExplorerWindowTests, so a new theme or colour can't silently fail it.
-    internal static readonly IReadOnlyDictionary<AssemblyNodeKind, (string IconKey, Color Color)> KindIcons =
-        new Dictionary<AssemblyNodeKind, (string, Color)>
-        {
-            [AssemblyNodeKind.Namespace] = ("Namespace", Color.FromRgb(0x86, 0x86, 0x86)),
-            [AssemblyNodeKind.Class] = ("Type", Color.FromRgb(0xC2, 0x7C, 0x0E)),
-            [AssemblyNodeKind.Struct] = ("Type", Color.FromRgb(0x2F, 0x86, 0xD6)),
-            [AssemblyNodeKind.Interface] = ("Interface", Color.FromRgb(0x2E, 0x8B, 0xC0)),
-            [AssemblyNodeKind.Enum] = ("Enum", Color.FromRgb(0xC2, 0x7C, 0x0E)),
-            [AssemblyNodeKind.Delegate] = ("Delegate", Color.FromRgb(0x90, 0x61, 0xD6)),
-            [AssemblyNodeKind.Field] = ("Field", Color.FromRgb(0x3D, 0x8A, 0xC7)),
-            [AssemblyNodeKind.Property] = ("Property", Color.FromRgb(0x86, 0x86, 0x86)),
-            [AssemblyNodeKind.Event] = ("Event", Color.FromRgb(0xD0, 0x76, 0x0B)),
-            [AssemblyNodeKind.Constructor] = ("Member", Color.FromRgb(0x7F, 0x6B, 0xD8)),
-            [AssemblyNodeKind.Method] = ("Member", Color.FromRgb(0x90, 0x61, 0xD6)),
-            [AssemblyNodeKind.BaseTypes] = ("BaseTypes", Color.FromRgb(0x86, 0x86, 0x86)),
-            [AssemblyNodeKind.DerivedTypes] = ("DerivedTypes", Color.FromRgb(0x86, 0x86, 0x86)),
-            [AssemblyNodeKind.Assembly] = ("Assembly", Color.FromRgb(0x7F, 0x6B, 0xD8)),
-            [AssemblyNodeKind.References] = ("References", Color.FromRgb(0x86, 0x86, 0x86)),
-            [AssemblyNodeKind.Reference] = ("Assembly", Color.FromRgb(0x86, 0x86, 0x86)),
-            [AssemblyNodeKind.Resources] = ("References", Color.FromRgb(0x86, 0x86, 0x86)),
-            [AssemblyNodeKind.Resource] = ("Resource", Color.FromRgb(0x86, 0x86, 0x86)),
-        };
-
-    private AssemblyTreeNode Node(
-        AssemblyNodeKind kind, string text, AssemblyAccess access = AssemblyAccess.Public,
-        bool isStatic = false, bool isAbstract = false, string? assemblyPath = null,
-        AssemblyTypeEntry? type = null, AssemblyMemberEntry? member = null, string? location = null,
-        AssemblyReferenceEntry? reference = null, bool isUnavailable = false, AssemblyResourceEntry? resource = null)
-    {
-        var (iconKey, color) = KindIcons[kind];
-        var accessKey = access switch
-        {
-            AssemblyAccess.Private or AssemblyAccess.PrivateProtected => "Private",
-            AssemblyAccess.Protected or AssemblyAccess.ProtectedInternal => "Protected",
-            AssemblyAccess.Internal => "Internal",
-            _ => null,
-        };
-        var icons = new AssemblyTreeNodeIcons(
-            "AsmIcon." + iconKey,
-            new SolidColorBrush(color),
-            accessKey is null ? null : "AsmOverlay." + accessKey,
-            isStatic ? "AsmOverlay.Static" : null);
-        return new AssemblyTreeNode(
-            kind, text, access, icons, isStatic, isAbstract, assemblyPath, type, member, location, reference,
-            isUnavailable, resource);
     }
 
     // internal (not private): lets tests drive a navigation directly without simulating a real F12
