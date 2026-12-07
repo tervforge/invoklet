@@ -2250,26 +2250,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         CommitMetadataChange();
     }
 
-    private string FrontMatterSnapshot()
-    {
-        if (State.MdRunDocument?.FrontMatter is not { } fm) return "";
-        return System.Text.Json.JsonSerializer.Serialize(new
-        {
-            fm.Version,
-            fm.Language,
-            fm.TargetSdk,
-            fm.Kind,
-            Packages = fm.Packages.OrderBy(p => p.Key, StringComparer.Ordinal).ToArray(),
-            fm.References,
-            fm.Namespaces,
-            fm.Arguments,
-            fm.ArgumentSets,
-            fm.SelectedArgumentSet,
-            fm.AllowUnsafe,
-            fm.Connections,
-            fm.UnknownEntries,
-        });
-    }
+    private string FrontMatterSnapshot() => FrontMatterEdits.Fingerprint(State.MdRunDocument?.FrontMatter);
 
     /// <summary>Pushes this tab's front-matter `namespaces:` list into its own IntelliSense instance.</summary>
     private void RefreshIntelliSenseUsings()
@@ -2302,16 +2283,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         var rpad = State.MdRunDocument;
         if (rpad is null) return;
 
-        var fmUsings = rpad.FrontMatter.Namespaces ??= [];
-        var added = false;
-        foreach (var ns in usings)
-            if (!fmUsings.Contains(ns))
-            {
-                fmUsings.Add(ns);
-                added = true;
-            }
-
-        if (!added) return;
+        if (!FrontMatterEdits.AddNamespaces(rpad.FrontMatter, usings)) return;
 
         RefreshIntelliSenseUsings();
         _intelliSense?.NotifyTextChanged(State.Editor.Text);
