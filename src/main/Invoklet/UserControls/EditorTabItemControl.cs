@@ -586,32 +586,14 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         // a fresh CTS after that stop generation has already been invalidated.
         if (_disposed || _run.IsStoppedSince(stopGeneration)) return;
 
-        _vm.RunState = debug ? RunState.RunDebug : RunState.Run;
-        ClearOutput();
-        _vm.HadRunError = false;
-        s.UnhandledDebugException = null;
-        _vm.DebugPanel.ClearStop();
-        s.ElapsedText = "";
-        // The IL of the last build stays until a new one replaces it (Compiled): a run that fails to
-        // compile or start has no IL of its own and must not take the previous one away.
-        SetStatus("Process", "Invoklet.Status.RunningBrush");
-        s.RunStopwatch.Restart();
-        StartRunClock();
-        if (s.MdRunDocument is { } doc && TargetSdkResolver.Warning(doc.FrontMatter.TargetSdk, platform) is { } sdkWarning)
-            s.Output.Append($"\n<div>warning: {HttpUtility.HtmlEncode(sdkWarning)}</div>");
-        UpdateOutputUi();
+        ShowRunStarting(debug, platform);
 
         s.RunCts?.Dispose();
         var runCts = new CancellationTokenSource();
         if (_disposed || _run.IsStoppedSince(stopGeneration))
         {
             runCts.Dispose();
-            if (!_disposed && !_run.Restarting)
-            {
-                _vm.RunState = RunState.Idle;
-                SetStatus("Cancelled", "Invoklet.Status.CancelledBrush");
-                UpdateOutputUi();
-            }
+            if (!_disposed && !_run.Restarting) ShowCancelledBeforeStart();
             return;
         }
         s.RunCts = runCts;
@@ -657,14 +639,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         }
         catch (Exception ex)
         {
-            _runLogger.LogError(ex, "Script host failed");
-            if (!_disposed)
-            {
-                // The stage is named in the message and the status; the exception text is kept as is.
-                if (_run.StageReached == RunStage.ReadingConnectionSchemas)
-                    s.Output.Append("\n<div class=\"error\">Reading the connection schemas failed.</div>");
-                AppendError(ex, _run.StageReached == RunStage.ReadingConnectionSchemas ? "Connection schemas failed" : "Error");
-            }
+            ReportRunFailure(ex, _run.StageReached);
         }
         finally
         {
@@ -683,21 +658,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
                 {
                     // Stop invalidates queued callbacks, but this run still owns its final UI cleanup.
                     if (!_disposed && ReferenceEquals(s.RunCts, runCts))
-                    {
-                        HideInputPrompt();
-
-                        _vm.RunState = RunState.Idle;
-                        State.Editor.DebugCurrentLine = null;
-                        s.RunStopwatch.Stop();
-                        _runClock?.Stop();
-                        s.ElapsedText = RunElapsed.Finished(s.RunStopwatch.Elapsed);
-
-                        _vm.DebugPanel.ClearStop();
-                        failureShown = ShowRunEnd(cancelled, runResult, selection is not null, generation);
-                        UpdateOutputUi();
-                        // Also when the script itself failed to compile: the restore before it may have succeeded.
-                        RefreshIntelliSensePackages();
-                    }
+                        failureShown = ShowRunFinished(cancelled, runResult, selection is not null, generation);
                 }
             }
             finally
@@ -710,6 +671,64 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
             await failureShown;
             if (!_disposed) await SaveRunOutput();
         }
+    }
+
+    // A run that passed its checks: a fresh output, the running status and the clock.
+    private void ShowRunStarting(bool debug, DotnetSdk platform)
+    {
+        var s = State;
+        _vm.RunState = debug ? RunState.RunDebug : RunState.Run;
+        ClearOutput();
+        _vm.HadRunError = false;
+        s.UnhandledDebugException = null;
+        _vm.DebugPanel.ClearStop();
+        s.ElapsedText = "";
+        // The IL of the last build stays until a new one replaces it (Compiled): a run that fails to
+        // compile or start has no IL of its own and must not take the previous one away.
+        SetStatus("Process", "Invoklet.Status.RunningBrush");
+        s.RunStopwatch.Restart();
+        StartRunClock();
+        if (s.MdRunDocument is { } doc && TargetSdkResolver.Warning(doc.FrontMatter.TargetSdk, platform) is { } sdkWarning)
+            s.Output.Append($"\n<div>warning: {HttpUtility.HtmlEncode(sdkWarning)}</div>");
+        UpdateOutputUi();
+    }
+
+    // Stopped after the run was shown as starting but before its host was created.
+    private void ShowCancelledBeforeStart()
+    {
+        _vm.RunState = RunState.Idle;
+        SetStatus("Cancelled", "Invoklet.Status.CancelledBrush");
+        UpdateOutputUi();
+    }
+
+    private void ReportRunFailure(Exception ex, RunStage? stage)
+    {
+        _runLogger.LogError(ex, "Script host failed");
+        if (_disposed) return;
+        // The stage is named in the message and the status; the exception text is kept as is.
+        if (stage == RunStage.ReadingConnectionSchemas)
+            State.Output.Append("\n<div class=\"error\">Reading the connection schemas failed.</div>");
+        AppendError(ex, stage == RunStage.ReadingConnectionSchemas ? "Connection schemas failed" : "Error");
+    }
+
+    // The end of a run this tab still owns: idle state, elapsed time, end status; for a failed run, the task that shows why.
+    private Task ShowRunFinished(bool cancelled, RunResult? runResult, bool isSelection, int generation)
+    {
+        var s = State;
+        HideInputPrompt();
+
+        _vm.RunState = RunState.Idle;
+        s.Editor.DebugCurrentLine = null;
+        s.RunStopwatch.Stop();
+        _runClock?.Stop();
+        s.ElapsedText = RunElapsed.Finished(s.RunStopwatch.Elapsed);
+
+        _vm.DebugPanel.ClearStop();
+        var failureShown = ShowRunEnd(cancelled, runResult, isSelection, generation);
+        UpdateOutputUi();
+        // Also when the script itself failed to compile: the restore before it may have succeeded.
+        RefreshIntelliSensePackages();
+        return failureShown;
     }
 
     // Why the run did not start, in the output and the status; a stop or restart during the checks shows nothing.
