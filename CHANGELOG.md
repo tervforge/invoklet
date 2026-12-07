@@ -3,10 +3,21 @@
 Notable changes in each Invoklet release. Downloads are on the
 [releases page](https://github.com/tervforge/invoklet/releases).
 
-## [Unreleased]
+## [0.14.2] — 2026-12-07
 
 ### Changed
 
+- Release plugin contract packages 1.2.0 so language plugins can respond to changes in script
+  arguments in the editor.
+
+## [0.14.1] — 2026-12-04
+
+### Changed
+
+- Keep Results responsive as scripts add tables or other output to a long page. When possible,
+  Invoklet lays out only the new output.
+- Make large Results smoother to scroll and reduce the memory they use.
+- Use all CPU cores for garbage collection to reduce pauses during memory-intensive runs.
 - Limit the amount of HTML retained by Results and show a notice when output is omitted.
 - Release Results memory when closing a tab or clearing the previous output.
 - Release cached text and embedded fonts when Results pages are replaced or closed.
@@ -17,15 +28,6 @@ Notable changes in each Invoklet release. Downloads are on the
   that arrives afterwards is still added on its own.
 - Keep Results responsive while a script writes a lot of output quickly: new output is laid out in small
   parts with input handled in between, and output that cannot be added on its own no longer stays half added.
-
-## [0.14.1] — 2026-12-04
-
-### Changed
-
-- Keep Results responsive as scripts add tables or other output to a long page. When possible,
-  Invoklet lays out only the new output.
-- Make large Results smoother to scroll and reduce the memory they use.
-- Use all CPU cores for garbage collection to reduce pauses during memory-intensive runs.
 
 ## [0.14.0] — 2026-12-02
 
@@ -1426,3 +1428,4 @@ better choice. RunPad began as DotPad two days after the last commit to the fork
 [0.14.0]: https://github.com/tervforge/invoklet/releases/tag/v0.14.0
 [0.13.0]: https://github.com/tervforge/invoklet/releases/tag/v0.13.0
 [0.14.1]: https://github.com/tervforge/invoklet/releases/tag/v0.14.1
+[0.14.2]: https://github.com/tervforge/invoklet/releases/tag/v0.14.2
