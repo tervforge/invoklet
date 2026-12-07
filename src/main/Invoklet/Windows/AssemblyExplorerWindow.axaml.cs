@@ -235,13 +235,56 @@ public partial class AssemblyExplorerWindow : Window
         _searchIndex = new AssemblySearchIndex(() => Browser);
 
         BrowseButton.Click += async (_, _) => await BrowseAsync();
+        WireDocumentTabs();
+        WireToolbar();
+        WireAssemblyTree();
+        WireAnalysisPanel();
+        WireWindowKeys();
+        WireSearch();
 
-        // the tab strip: picking a tab shows it, its × closes it (a Button inside the item template)
+        var editor = CreateCodeView(themeService);
+        EditorHost.Content = editor;
+        Closed += (_, _) => editor.Dispose();
+        ApplyKeyBindings();
+
+        // Same reasoning as EditorTabItemControl's own onAttached dance: SetLanguage calls Redraw()
+        // internally, which needs the editor already in the visual tree.
+        // A shown window: a theme change recolours its code at once.
+        void OnThemeChanged(ActiveTheme theme)
+        {
+            editor.SetTheme(theme.Editor.RawTheme);
+            editor.Background = themeService.GetBrush("Invoklet.Editor.BackgroundBrush");
+        }
+        themeService.ThemeChanged += OnThemeChanged;
+        Closed += (_, _) => themeService.ThemeChanged -= OnThemeChanged;
+        Closed += (_, _) => _closedCts.Cancel();
+
+        EventHandler<VisualTreeAttachmentEventArgs>? onAttached = null;
+        onAttached = (_, _) =>
+        {
+            editor.AttachedToVisualTree -= onAttached;
+            editor.SetLanguage(themeService.CurrentTheme.Editor.RawTheme, ".cs");
+            if (_pendingInitialResult is { } initial)
+            {
+                // decompiled as default C#; the row and target may already be known
+                Show(initial, _initialPageRow, _initialPageTarget, DecompilerView.Default);
+                if (_initialPageRow is not null) SelectSilently(_initialPageRow);
+                Track(RefreshCurrentAsync()); // with a target, in the current view if that's another one
+            }
+        };
+        editor.AttachedToVisualTree += onAttached;
+        RefreshTabStrip();
+    }
+
+    // The tab strip: picking a tab shows it, its × or a middle-click closes it.
+    private void WireDocumentTabs()
+    {
         DocumentTabs.SelectionChanged += (_, _) =>
         {
             if (!_syncingTabStrip && DocumentTabs.SelectedItem is TabHeader { Tab: DocumentTab tab } && tab != _activeTab)
                 ActivateTab(tab);
         };
+        // its × is a Button inside the item template
         DocumentTabs.AddHandler(Button.ClickEvent, (_, e) =>
         {
             if (e.Source is Button { DataContext: TabHeader { Tab: DocumentTab tab } })
@@ -259,18 +302,11 @@ public partial class AssemblyExplorerWindow : Window
             e.Handled = true;
             CloseTab(tab);
         }, RoutingStrategies.Tunnel);
+    }
 
-        // middle-click or Ctrl+click on a tree row opens it in a new tab
-        TypeTree.AddHandler(PointerPressedEvent, (_, e) =>
-        {
-            var point = e.GetCurrentPoint(TypeTree);
-            var newTab = point.Properties.IsMiddleButtonPressed
-                         || (point.Properties.IsLeftButtonPressed && e.KeyModifiers == Keyboard.CommandModifier);
-            if (!newTab || (e.Source as Visual)?.FindAncestorOfType<TreeViewItem>(includeSelf: true)
-                    is not { Header: AssemblyTreeNode node } row) return;
-            e.Handled = true;
-            Track(OpenInNewTabAsync(node, row));
-        }, RoutingStrategies.Tunnel);
+    // Save, drag and drop of assemblies, Back/Forward and the C#/IL view boxes.
+    private void WireToolbar()
+    {
         SaveCodeButton.Click += async (_, _) => await SaveCodeAsync();
 
         // Drop .dll/.exe files from the file manager anywhere on the window to add them to the tree.
@@ -295,6 +331,22 @@ public partial class AssemblyExplorerWindow : Window
         VersionBox.SelectedIndex = 0;
         LanguageBox.SelectionChanged += (_, _) => OnViewBoxChanged();
         VersionBox.SelectionChanged += (_, _) => OnViewBoxChanged();
+    }
+
+    // The assembly tree: selecting, opening in a new tab, references, removing and its context menu.
+    private void WireAssemblyTree()
+    {
+        // middle-click or Ctrl+click on a tree row opens it in a new tab
+        TypeTree.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            var point = e.GetCurrentPoint(TypeTree);
+            var newTab = point.Properties.IsMiddleButtonPressed
+                         || (point.Properties.IsLeftButtonPressed && e.KeyModifiers == Keyboard.CommandModifier);
+            if (!newTab || (e.Source as Visual)?.FindAncestorOfType<TreeViewItem>(includeSelf: true)
+                    is not { Header: AssemblyTreeNode node } row) return;
+            e.Handled = true;
+            Track(OpenInNewTabAsync(node, row));
+        }, RoutingStrategies.Tunnel);
         TypeTree.SelectionChanged += (_, _) =>
         {
             // the context menu follows the selected row however it gets opened (right-click, Menu key,
@@ -320,6 +372,16 @@ public partial class AssemblyExplorerWindow : Window
             e.Handled = true;
         };
         TreeContextMenu.Opening += (_, _) => BuildTreeContextMenu();
+        RemoveAssemblyMenuItem.Click += (_, _) =>
+        {
+            if (TypeTree.SelectedItem is TreeViewItem { Header: AssemblyTreeNode { Kind: AssemblyNodeKind.Assembly } } item)
+                RemoveAssembly(item);
+        };
+    }
+
+    // The Analyze pane.
+    private void WireAnalysisPanel()
+    {
         // toggling "Include virtual calls" re-runs the shown analysis
         IncludeVirtualCallsBox.IsCheckedChanged += (_, _) =>
         {
@@ -335,12 +397,33 @@ public partial class AssemblyExplorerWindow : Window
             if (AnalysisResults.SelectedItem is AssemblyTreeNode result)
                 _openingResult = OpenSearchResultAsync(result);
         };
-        RemoveAssemblyMenuItem.Click += (_, _) =>
-        {
-            if (TypeTree.SelectedItem is TreeViewItem { Header: AssemblyTreeNode { Kind: AssemblyNodeKind.Assembly } } item)
-                RemoveAssembly(item);
-        };
+    }
 
+    // The search box and its results.
+    private void WireSearch()
+    {
+        SearchBox.TextChanged += (_, _) => Track(SearchDebouncedAsync(SearchBox.Text ?? ""));
+        SearchBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) SearchBox.Text = "";
+            else if (e.Key == Key.Down && SearchResults.ItemCount > 0)
+            {
+                SearchResults.SelectedIndex = 0;
+                SearchResults.ContainerFromIndex(0)?.Focus();
+            }
+            else return;
+            e.Handled = true;
+        };
+        SearchResults.SelectionChanged += (_, _) =>
+        {
+            if (SearchResults.SelectedItem is AssemblyTreeNode result)
+                _openingResult = OpenSearchResultAsync(result);
+        };
+    }
+
+    // The window's own keys and mouse buttons.
+    private void WireWindowKeys()
+    {
         // Back/Forward (also the mouse's back/forward buttons, below) and the explorer's other keys,
         // anywhere in the window (Tunnel: before the editor or tree can use the keys). Save and Close
         // Tab share the main window's keys.
@@ -369,23 +452,6 @@ public partial class AssemblyExplorerWindow : Window
             e.Handled = true;
         }, RoutingStrategies.Tunnel);
 
-        SearchBox.TextChanged += (_, _) => Track(SearchDebouncedAsync(SearchBox.Text ?? ""));
-        SearchBox.KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Escape) SearchBox.Text = "";
-            else if (e.Key == Key.Down && SearchResults.ItemCount > 0)
-            {
-                SearchResults.SelectedIndex = 0;
-                SearchResults.ContainerFromIndex(0)?.Focus();
-            }
-            else return;
-            e.Handled = true;
-        };
-        SearchResults.SelectionChanged += (_, _) =>
-        {
-            if (SearchResults.SelectedItem is AssemblyTreeNode result)
-                _openingResult = OpenSearchResultAsync(result);
-        };
         AddHandler(PointerPressedEvent, (_, e) =>
         {
             var kind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
@@ -394,7 +460,11 @@ public partial class AssemblyExplorerWindow : Window
             else return;
             e.Handled = true;
         }, RoutingStrategies.Tunnel);
+    }
 
+    // The read-only code view, with Ctrl+click navigation and its Ctrl+hover underline.
+    private CodeTextEditor CreateCodeView(IThemeService themeService)
+    {
         var editor = new CodeTextEditor
         {
             IsReadOnly = true,
@@ -434,37 +504,8 @@ public partial class AssemblyExplorerWindow : Window
         {
             if (IsCommandKey(e.Key)) UpdateReferenceHover(null);
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
-        EditorHost.Content = editor;
-        Closed += (_, _) => editor.Dispose();
-        ApplyKeyBindings();
 
-        // Same reasoning as EditorTabItemControl's own onAttached dance: SetLanguage calls Redraw()
-        // internally, which needs the editor already in the visual tree.
-        // A shown window: a theme change recolours its code at once.
-        void OnThemeChanged(ActiveTheme theme)
-        {
-            editor.SetTheme(theme.Editor.RawTheme);
-            editor.Background = themeService.GetBrush("Invoklet.Editor.BackgroundBrush");
-        }
-        themeService.ThemeChanged += OnThemeChanged;
-        Closed += (_, _) => themeService.ThemeChanged -= OnThemeChanged;
-        Closed += (_, _) => _closedCts.Cancel();
-
-        EventHandler<VisualTreeAttachmentEventArgs>? onAttached = null;
-        onAttached = (_, _) =>
-        {
-            editor.AttachedToVisualTree -= onAttached;
-            editor.SetLanguage(themeService.CurrentTheme.Editor.RawTheme, ".cs");
-            if (_pendingInitialResult is { } initial)
-            {
-                // decompiled as default C#; the row and target may already be known
-                Show(initial, _initialPageRow, _initialPageTarget, DecompilerView.Default);
-                if (_initialPageRow is not null) SelectSilently(_initialPageRow);
-                Track(RefreshCurrentAsync()); // with a target, in the current view if that's another one
-            }
-        };
-        editor.AttachedToVisualTree += onAttached;
-        RefreshTabStrip();
+        return editor;
     }
 
     // XAML previewer only — mirrors the old DecompiledViewWindow's own empty ctor.
