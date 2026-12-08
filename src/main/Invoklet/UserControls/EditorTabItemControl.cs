@@ -1,5 +1,4 @@
 using System.Reactive.Linq;
-using System.Text;
 using System.Web;
 using Avalonia;
 using Avalonia.Controls;
@@ -675,7 +674,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         if (_disposed) return;
         // The stage is named in the message and the status; the exception text is kept as is.
         if (stage == RunStage.ReadingConnectionSchemas)
-            State.Output.Append("\n<div class=\"error\">Reading the connection schemas failed.</div>");
+            State.Output.Append(RunOutputHtml.Error("Reading the connection schemas failed."));
         AppendError(ex, stage == RunStage.ReadingConnectionSchemas ? "Connection schemas failed" : "Error");
     }
 
@@ -707,7 +706,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         {
             case RunBlockedByInvalidDocument invalid:
                 ClearOutput();
-                s.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(InvalidDocumentMessage(invalid.ParseError))}</div>");
+                s.Output.Append(RunOutputHtml.Error(InvalidDocumentMessage(invalid.ParseError)));
                 SetStatus("Invalid document", "Invoklet.Status.ErrorBrush");
                 UpdateOutputUi();
                 break;
@@ -720,7 +719,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
             case RunBlockedByArguments arguments:
                 ClearOutput();
                 _vm.HadRunError = true;
-                s.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(arguments.Message)}</div>");
+                s.Output.Append(RunOutputHtml.Error(arguments.Message));
                 SetStatus("Error", "Invoklet.Status.ErrorBrush");
                 UpdateOutputUi();
                 break;
@@ -1234,52 +1233,8 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
 
     private void AppendOutput(string data, OutputKind kind)
     {
-        if (kind == OutputKind.DumpHtml)
-        {
-            RenderDump(data);
-            return;
-        }
-
-        if (kind is OutputKind.StandardError or OutputKind.StandardErrorPartial)
-            State.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(data)}</div>");
-        // The compiler's warnings are the editor's to show (they are underlined in the code): in the results they only pushed the
-        // script's own output down. The command line still writes them, to its standard error.
-        else if (kind == OutputKind.Diagnostic)
-            return;
-        else
-            State.Output.Append($"\n<div class=\"out\">{HttpUtility.HtmlEncode(data)}</div>");
-    }
-
-    private static readonly System.Text.RegularExpressions.Regex DumpContainerIdRegex =
-        new("data-dp-id=\"([a-f0-9]+)\"", System.Text.RegularExpressions.RegexOptions.Compiled);
-
-    private void RenderDump(string base64)
-    {
-        try
-        {
-            var html = Encoding.UTF8.GetString(Convert.FromBase64String(base64.Trim()));
-            var wrapped = $"\n<div class=\"dp-dump\">{html}</div>";
-
-            // DumpContainer re-emits the same data-dp-id on every
-            // update — replace its existing block in place instead of appending a new one.
-            var idMatch = DumpContainerIdRegex.Match(html);
-            if (idMatch.Success)
-            {
-                var id = idMatch.Groups[1].Value;
-                var retained = State.DumpContainerBlocks.TryGetValue(id, out var previous)
-                    ? State.Output.Replace(previous, wrapped)
-                    : State.Output.Append(wrapped);
-                if (retained) State.DumpContainerBlocks[id] = wrapped;
-            }
-            else
-            {
-                State.Output.Append(wrapped);
-            }
-        }
-        catch
-        {
-            State.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(base64)}</div>");
-        }
+        if (kind == OutputKind.DumpHtml) RunOutputHtml.AppendDump(State.Output, State.DumpContainerBlocks, data);
+        else if (RunOutputHtml.Line(data, kind) is { } line) State.Output.Append(line);
     }
 
     private static string InvalidDocumentMessage(string parseError)
@@ -1315,7 +1270,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         {
             if (_disposed || !_run.IsCurrent(generation)) return;
             if (message is not null)
-                State.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(message)}</div>");
+                State.Output.Append(RunOutputHtml.Error(message));
             UpdateOutputUi();
         }).GetTask();
     }
@@ -1343,9 +1298,9 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
     {
         _vm.HadRunError = true;
         // A message of several lines (what failed, why, where) keeps its lines.
-        State.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(ex.Message).Replace("\n", "<br>")}</div>");
+        State.Output.Append(RunOutputHtml.MultilineError(ex.Message));
         if (ex.StackTrace is { } st)
-            State.Output.Append($"\n<pre class=\"stacktrace\">{HttpUtility.HtmlEncode(st)}</pre>");
+            State.Output.Append(RunOutputHtml.StackTrace(st));
         SetStatus(status, "Invoklet.Status.ErrorBrush");
         UpdateOutputUi();
     }
@@ -1919,7 +1874,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         _vm.RequiresBaselineConfirmation = script.RequiresBaselineConfirmation;
         if (script.Source == ScriptSource.File && script.ParseError is { } error)
         {
-            State.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(InvalidDocumentMessage(error))}</div>");
+            State.Output.Append(RunOutputHtml.Error(InvalidDocumentMessage(error)));
             SetStatus("Invalid document", "Invoklet.Status.ErrorBrush");
             UpdateOutputUi();
         }
