@@ -222,6 +222,7 @@ public sealed class ConnectionNavigationViewModel : ReactiveObject, IDisposable
     private IReadOnlyDictionary<string, ConnectionStatus> _statuses = new Dictionary<string, ConnectionStatus>();
     private readonly SynchronizationContext? _context;
     private int _statusGeneration;
+    private readonly object _statusGate = new();
     private int _statusRefreshQueued;
     private HashSet<string> _attached = new(StringComparer.Ordinal);
     private bool _groupingUnreadable;
@@ -409,15 +410,20 @@ public sealed class ConnectionNavigationViewModel : ReactiveObject, IDisposable
     public async Task RefreshStatusesAsync()
     {
         if (_disposed) return;
-        var generation = ++_statusGeneration;
+        var generation = Interlocked.Increment(ref _statusGeneration);
         var connections = _connections;
         var statuses = await Task.Run(() => FindStatuses(connections)).ConfigureAwait(true);
-        if (generation != _statusGeneration || !ReferenceEquals(connections, _connections)) return;
-        if (_disposed) return;
-        _statuses = statuses;
-        foreach (var node in AllNodes().Where(n => n.IsConnection))
-            node.Status = statuses.GetValueOrDefault(node.Id, ConnectionStatus.Ready);
-        foreach (var root in Nodes) root.RefreshCounts();
+        // Without a synchronization context (no UI thread) two checks can end on two threads at once: the check that
+        // they are still the latest and the update of the rows are one step, or an older check could overwrite a newer.
+        lock (_statusGate)
+        {
+            if (generation != Volatile.Read(ref _statusGeneration) || !ReferenceEquals(connections, _connections)) return;
+            if (_disposed) return;
+            _statuses = statuses;
+            foreach (var node in AllNodes().Where(n => n.IsConnection))
+                node.Status = statuses.GetValueOrDefault(node.Id, ConnectionStatus.Ready);
+            foreach (var root in Nodes) root.RefreshCounts();
+        }
     }
 
     public void Dispose()
