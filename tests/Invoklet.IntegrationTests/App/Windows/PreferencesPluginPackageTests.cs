@@ -165,8 +165,8 @@ public sealed class PreferencesPluginPackageTests
         try
         {
             await PreferencesPluginsFixture.ShowPluginsAsync(window);
-            window.FindControl<Button>("BrowsePluginsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Dispatcher.UIThread.RunJobs();
+            await PreferencesPluginsFixture.ClickAndWaitForRowsAsync(window, window.FindControl<Button>("BrowsePluginsButton")!,
+                nameof(PluginsPageViewModel.FeedPackages));
             Assert.Contains("A theme.", PreferencesPluginsFixture.PageText(window));
 
             await page.InstallFromFeedAsync(Assert.Single(page.FeedPackages), confirm.Object, TestContext.Current.CancellationToken);
@@ -412,7 +412,8 @@ public sealed class PreferencesPluginsFixture
         Dispatcher.UIThread.RunJobs();
     }
 
-    public static async Task ClickAndWaitForRowsAsync(PreferencesWindow window, Button button)
+    public static async Task ClickAndWaitForRowsAsync(PreferencesWindow window, Button button,
+        string rows = nameof(PluginsPageViewModel.Rows))
     {
         var page = ((PreferencesWindowViewModel)window.DataContext!).PluginsPage;
         var refreshed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -430,7 +431,7 @@ public sealed class PreferencesPluginsFixture
 
         void OnPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
         {
-            if (args.PropertyName == nameof(PluginsPageViewModel.Rows)) refreshed.TrySetResult();
+            if (args.PropertyName == rows) refreshed.TrySetResult();
         }
     }
 
