@@ -43,7 +43,7 @@ using IBreakpoint = Invoklet.Contracts.Debugging.IBreakpoint;
 
 namespace Invoklet.UserControls;
 
-public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEventView, IScriptRunSessionView
+public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEventView, IScriptRunSessionView, IEditorDebugStopView
 {
     private readonly ILanguageHostRegistry _registry;
     private readonly ScriptHostRunner _hostRunner;
@@ -83,6 +83,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
     private long _inputPromptRevision;
     private int _inputPromptGeneration;
     private readonly WatchEvaluator _watchEvaluator;
+    private readonly EditorDebugStops _debugStops;
     // Schema warm-up is owned by this tab; closing or superseding it must stop the read.
     private CancellationTokenSource? _connectionSchemaWarmupCts;
     private readonly object _connectionSchemaRefreshLock = new();
@@ -161,6 +162,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         _outputTabsControl = this.FindControl<TabControl>("OutputTabsControl");
         var editor = new CodeTextEditor { Background = _themeService.GetBrush("Invoklet.Editor.BackgroundBrush") };
         State = new EditorTabState(editor);
+        _debugStops = new EditorDebugStops(this);
         _watchEvaluator = new WatchEvaluator(() => State.CurrentDebugCtx, w => _vm.DebugPanel.WatchExpressions.Contains(w));
         SetupResultsOutput(themeService, prefs);
 
@@ -802,6 +804,148 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
     }
 
     private void CancelButton_Click(object? sender, RoutedEventArgs e) => Cancel();
+
+    // ── Debugger ───────────────────────────────────────────────────────────────
+
+    private void DbgStepOver_Click(object? sender, RoutedEventArgs e) => ResumeDebug(DebugAction.StepOver);
+    private void DbgStepIn_Click(object? sender, RoutedEventArgs e) => ResumeDebug(DebugAction.StepIn);
+    private void DbgStepOut_Click(object? sender, RoutedEventArgs e) => ResumeDebug(DebugAction.StepOut);
+
+    private void DbgPause_Click(object? sender, RoutedEventArgs e) => Pause();
+
+    private void DbgRunToCursor_Click(object? sender, RoutedEventArgs e) => RunToCursor();
+
+    // Also reached from Run → Pause in the main menu, which is enabled whatever the run state.
+    public async void Pause() => await _debugStops.PauseAsync();
+
+    public async void RunToCursor() => await _debugStops.RunToCursorAsync();
+
+    internal void ResumeDebug(DebugAction action) => _debugStops.Resume(action);
+
+    internal void OnBreakpointHit(IBreakpointHitContext context) => _debugStops.Enter(context);
+
+    IBreakpointHitContext? IEditorDebugStopView.CurrentStop
+    {
+        get => State.CurrentDebugCtx;
+        set => State.CurrentDebugCtx = value;
+    }
+
+    RunState IEditorDebugStopView.RunState
+    {
+        get => _vm.RunState;
+        set => _vm.RunState = value;
+    }
+
+    int IEditorDebugStopView.CaretLine => State.Editor.TextArea.Caret.Line;
+    ILanguageHost? IEditorDebugStopView.RunningHost => State.RunningHost;
+    CancellationToken IEditorDebugStopView.RunToken => State.RunCts!.Token;
+
+    void IEditorDebugStopView.ShowStop(IBreakpointHitContext stop, int line)
+    {
+        State.Editor.DebugCurrentLine = line;
+        // The Debugger tab, so the user sees the variables at once.
+        if (_outputTabsControl is { } tabs) tabs.SelectedIndex = 1;
+        _vm.DebugPanel.ShowHit(stop);
+    }
+
+    void IEditorDebugStopView.ClearStop()
+    {
+        State.Editor.DebugCurrentLine = null;
+        _vm.DebugPanel.ClearStop();
+    }
+
+    void IEditorDebugStopView.KeepUnhandled(DebugExceptionInfo exception) => State.UnhandledDebugException = exception;
+
+    void IEditorDebugStopView.ShowStatus(string text, string colorKey)
+    {
+        SetStatus(text, colorKey);
+        UpdateOutputUi();
+    }
+
+    void IEditorDebugStopView.InvalidateHoverTooltip() => InvalidateHoverTooltip();
+    void IEditorDebugStopView.CancelWatchEvaluations() => CancelAllWatchEvaluations();
+
+    void IEditorDebugStopView.EvaluateWatches()
+    {
+        foreach (var w in _vm.DebugPanel.WatchExpressions) _ = EvaluateWatchAsync(w);
+    }
+
+    void IEditorDebugStopView.ShowError(Exception error) => AppendError(error);
+
+    private Windows.BreakpointConditionDialog? _breakpointDialog;
+    internal Windows.BreakpointConditionDialog? BreakpointDialog => _breakpointDialog;
+
+    private async void OnBreakpointRightClicked(int line, Avalonia.CodeTextEditor.Breakpoints.IBreakpoint? bp)
+    {
+        await RunUiActionAsync(() => EditBreakpointOptionsAsync(line, bp), "Editing breakpoint options");
+    }
+
+    private async Task EditBreakpointOptionsAsync(int line, Avalonia.CodeTextEditor.Breakpoints.IBreakpoint? bp)
+    {
+        if (_disposed) return;
+        _breakpointDialog?.Close();
+        var editor = State.Editor;
+        var offset = editor.Document.GetLineByNumber(line).Offset;
+        using var panel = new BreakpointConditionEditor(bp?.Condition, bp?.HitCondition, bp?.IsEnabled ?? true,
+            (expression, ct) =>
+            {
+                var code = editor.Text;
+                return Task.Run(() => _intelliSense?.AnalyzeBreakpointConditionAsync(code, offset, expression, ct)
+                    ?? Task.FromResult<BreakpointConditionAnalysis?>(null), ct);
+            });
+        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+
+        var dialog = new Windows.BreakpointConditionDialog(panel, owner);
+        _breakpointDialog = dialog;
+        try
+        {
+            var result = await dialog.ShowDialog<(string? Condition, string? HitCondition, bool Enabled)?>(owner);
+            if (result is { } value && !_disposed)
+                ApplyBreakpointOptions(line, value.Condition, value.HitCondition, value.Enabled);
+        }
+        finally
+        {
+            if (ReferenceEquals(_breakpointDialog, dialog)) _breakpointDialog = null;
+            dialog.Close();
+        }
+    }
+
+    internal void ApplyBreakpointOptions(int line, string? condition, string? hitCondition, bool enabled)
+        => _breakpoints.Apply(line, condition, hitCondition, enabled);
+
+    // Named (not an anonymous lambda) so Dispose can unsubscribe it — this control and
+    // its ViewModel are always created/destroyed as a pair today (EditorTabsControl.cs), so it isn't
+    // an active leak yet, but leaving it unpaired with the rest of Dispose's own subscriptions
+    // (_prefs.Changed/_selectedKindSub) would turn into a real one the moment that assumption changes.
+    private void OnWatchExpressionsCollectionChanged(object? sender,
+        System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (e.NewItems is not null)
+            foreach (WatchExpression w in e.NewItems)
+            {
+                w.PropertyChanged += OnWatchExpressionPropertyChanged;
+                _ = EvaluateWatchAsync(w);
+            }
+
+        if (e.OldItems is not null)
+            foreach (WatchExpression w in e.OldItems)
+            {
+                w.PropertyChanged -= OnWatchExpressionPropertyChanged;
+                CancelWatchEvaluation(w);
+            }
+    }
+
+    private void OnWatchExpressionPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(WatchExpression.Expression)) return;
+        if (sender is WatchExpression w) _ = EvaluateWatchAsync(w);
+    }
+
+    private Task EvaluateWatchAsync(WatchExpression w) => _watchEvaluator.EvaluateAsync(w);
+
+    private void CancelWatchEvaluation(WatchExpression w) => _watchEvaluator.Cancel(w);
+
+    private void CancelAllWatchEvaluations() => _watchEvaluator.CancelAll();
 
     // ── Format / navigation ────────────────────────────────────────────────────
 
