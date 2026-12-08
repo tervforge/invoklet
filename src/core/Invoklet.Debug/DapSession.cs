@@ -319,57 +319,71 @@ public sealed class DapSession : IDapSession
             if (doc is null) break;
 
             var root = doc.RootElement;
-            var msgType = GetStr(root, "type");
-
-            if (msgType == "response")
-                ThrowIfFatalResponseFailed(root);
-
-            if (msgType == "response" && !launchSent && GetStr(root, "command") == "initialize")
+            switch (GetStr(root, "type"))
             {
-                if (root.TryGetProperty("body", out var capabilities))
-                {
-                    _declaredExceptionFilters = DapExceptionFilters.Declared(capabilities);
-                    _supportsExceptionInfo = capabilities.ValueKind == JsonValueKind.Object
-                        && capabilities.TryGetProperty("supportsExceptionInfoRequest", out var exceptionInfo)
-                        && exceptionInfo.ValueKind == JsonValueKind.True;
-                }
-
-                if (_attachProcessId is { } processId)
-                    await SendAsync(new AttachRequest { seq = NextSeq(), arguments = new AttachRequestArguments { processId = processId } }, ct);
-                else
-                    await SendAsync(new LaunchRequest { seq = NextSeq(), arguments = BuildLaunchArguments() }, ct);
-                launchSent = true;
+                case "response":
+                    launchSent = await HandleResponseAsync(doc, launchSent, ct);
+                    break;
+                case "event" when await HandleEventAsync(root, ct):
+                    return;
             }
-            else if (msgType == "response" && GetStr(root, "command") == "configurationDone")
-            {
+        }
+    }
+
+    // Returns whether the launch (or attach) request has been sent by now.
+    private async Task<bool> HandleResponseAsync(JsonDocument doc, bool launchSent, CancellationToken ct)
+    {
+        var root = doc.RootElement;
+        ThrowIfFatalResponseFailed(root);
+        switch (GetStr(root, "command"))
+        {
+            case "initialize" when !launchSent:
+                await StartDebuggeeAsync(root, ct);
+                return true;
+
+            case "configurationDone":
                 if (_onConfigured is { } configured) await configured(ct);
-            }
+                break;
+
             // The only "setBreakpoints" response that can organically reach this top-level dispatch
             // is SendBreakpointsWhileRunningAsync's — every OTHER send of that request (the initial
             // one in SendBreakpointsAsync, resyncs in ResendBreakpointsAsync) reads its own response
             // inline via ReadResponseForCommandAsync before control ever returns here. Reporting it
             // gives the margin its verified/message verdict for a breakpoint added/removed while
             // running without waiting for a later "stopped" event to relay it instead.
-            else if (msgType == "response" && GetStr(root, "command") == "setBreakpoints")
-            {
+            case "setBreakpoints":
                 ReportVerification(doc, _breakpoints);
-            }
-            else if (msgType == "response" && !IsSuccess(root) && _lastStop is { } stop
-                     && GetStr(root, "command") is { } command && ResumeCommandNames.TryGetValue(command, out var commandName))
-            {
+                break;
+
+            case { } command when !IsSuccess(root) && _lastStop is { } stop
+                                  && ResumeCommandNames.TryGetValue(command, out var commandName):
                 var message = GetStr(root, "message") ?? "unknown error";
                 _logger.LogWarning("Debugger request '{Command}' failed: {Message}", command, message);
                 _isPaused = true;
                 await HandleStoppedAsync(stop.ThreadId, stop.Reason, stop.Text,
                     $"The debugger couldn't {commandName}: {message}", ct);
                 _isPaused = false;
-            }
-            else if (msgType == "event")
-            {
-                if (await HandleEventAsync(root, ct))
-                    return;
-            }
+                break;
         }
+
+        return launchSent;
+    }
+
+    // Answers the "initialize" response: keeps the adapter's capabilities, then launches or attaches.
+    private async Task StartDebuggeeAsync(JsonElement initializeResponse, CancellationToken ct)
+    {
+        if (initializeResponse.TryGetProperty("body", out var capabilities))
+        {
+            _declaredExceptionFilters = DapExceptionFilters.Declared(capabilities);
+            _supportsExceptionInfo = capabilities.ValueKind == JsonValueKind.Object
+                && capabilities.TryGetProperty("supportsExceptionInfoRequest", out var exceptionInfo)
+                && exceptionInfo.ValueKind == JsonValueKind.True;
+        }
+
+        if (_attachProcessId is { } processId)
+            await SendAsync(new AttachRequest { seq = NextSeq(), arguments = new AttachRequestArguments { processId = processId } }, ct);
+        else
+            await SendAsync(new LaunchRequest { seq = NextSeq(), arguments = BuildLaunchArguments() }, ct);
     }
 
     private async Task<bool> HandleEventAsync(JsonElement root, CancellationToken ct)
@@ -383,23 +397,7 @@ public sealed class DapSession : IDapSession
                 break;
 
             case "stopped":
-                var body = root.GetProperty("body");
-                var threadId = body.TryGetProperty("threadId", out var tid) ? tid.GetInt32() : 1;
-                _activeThreadId = threadId;
-                _isPaused = true;
-                if (DapStopDetails.ToStopReason(GetStr(body, "reason")) is { } reason)
-                {
-                    // "text" is netcoredbg's (and vsdbg's) one-line description of an exception
-                    // stop: "An unhandled exception of type '...' occurred in ...".
-                    var text = GetStr(body, "text") ?? GetStr(body, "description");
-                    _lastStop = (threadId, reason, text);
-                    await HandleStoppedAsync(threadId, reason, text, resumeError: null, ct);
-                }
-                else
-                {
-                    await SendContinueAsync(threadId, ct);
-                }
-                _isPaused = false;
+                await HandleStoppedEventAsync(root.GetProperty("body"), ct);
                 break;
 
             case "output":
@@ -421,6 +419,26 @@ public sealed class DapSession : IDapSession
         }
 
         return false;
+    }
+
+    private async Task HandleStoppedEventAsync(JsonElement body, CancellationToken ct)
+    {
+        var threadId = body.TryGetProperty("threadId", out var tid) ? tid.GetInt32() : 1;
+        _activeThreadId = threadId;
+        _isPaused = true;
+        if (DapStopDetails.ToStopReason(GetStr(body, "reason")) is { } reason)
+        {
+            // "text" is netcoredbg's (and vsdbg's) one-line description of an exception
+            // stop: "An unhandled exception of type '...' occurred in ...".
+            var text = GetStr(body, "text") ?? GetStr(body, "description");
+            _lastStop = (threadId, reason, text);
+            await HandleStoppedAsync(threadId, reason, text, resumeError: null, ct);
+        }
+        else
+        {
+            await SendContinueAsync(threadId, ct);
+        }
+        _isPaused = false;
     }
 
     // ─── Stopped: gather context → notify caller → wait for Resume ───────────
