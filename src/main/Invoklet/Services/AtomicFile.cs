@@ -125,8 +125,24 @@ internal static class AtomicFile
         if (link(temp, target) == 0) return;
         var error = Marshal.GetLastPInvokeError();
         if (error == EEXIST) throw new IOException($"The file '{target}' already exists.");
-        // A file system without hard links (FAT, some network shares): the move that checks first.
-        File.Move(temp, target, overwrite: false);
+        // A file system without hard links (FAT, some network shares).
+        ClaimAndMove(temp, target);
+    }
+
+    // The name is taken by creating the file exclusively, which is one step on any file system, and the bytes then replace that
+    // empty file. Until they do, the file is there but empty; a second writer is refused (IOException) either way.
+    internal static void ClaimAndMove(string temp, string target)
+    {
+        new FileStream(target, FileMode.CreateNew, FileAccess.Write).Dispose();
+        try
+        {
+            File.Move(temp, target, overwrite: true);
+        }
+        catch
+        {
+            File.Delete(target);
+            throw;
+        }
     }
 
     private const int EEXIST = 17; // the same on macOS and Linux
