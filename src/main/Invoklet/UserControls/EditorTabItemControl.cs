@@ -1249,22 +1249,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
     {
         if (_disposed || !_run.IsCurrent(generation)) return Task.CompletedTask;
         _vm.HadRunError = true;
-        var (message, status) = result.Outcome switch
-        {
-            // The compiler's own errors are already in the output; for a selection, say why a name
-            // declared elsewhere in the script can be missing.
-            RunOutcome.CompilationFailed when selection => (
-                "Execute Selection compiles only the selected statements: methods, types and variables declared outside the selection are not available.",
-                "Compilation failed"),
-            RunOutcome.CompilationFailed => (null, _run.StageReached switch
-            {
-                RunStage.RestoringPackages => "Package restore failed",
-                RunStage.GeneratingConnections => "Connection contract failed",
-                _ => "Compilation failed",
-            }),
-            RunOutcome.StartFailed => ("Failed to start the compiled script.", "Error"),
-            _ => ($"Process exited with code {result.ExitCode}.", $"Exit code {result.ExitCode}"),
-        };
+        var (message, status) = RunStatusText.Failure(result, selection, _run.StageReached);
         SetStatus(status, "Invoklet.Status.ErrorBrush");
         return Dispatcher.InvokeAsync(() =>
         {
@@ -1276,21 +1261,11 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
     }
 
     // Shows the stage a run has reached; the status keeps its running color until the run ends.
-    // Only the stage's own progress is shown, never a percentage.
     private void ShowRunStage(RunStage stage, string? detail)
     {
         // A stage reported just before the run ended must not replace its outcome.
         if (_vm.RunState == RunState.Idle) return;
-        var text = stage switch
-        {
-            RunStage.ReadingConnectionSchemas => "Reading connection schemas…",
-            RunStage.RestoringPackages => "Restoring packages…",
-            RunStage.GeneratingConnections => "Generating connections…",
-            RunStage.Compiling => "Compiling…",
-            _ => "Process",
-        };
-        if (detail is not null && stage != RunStage.Running) text = text[..^1] + $" ({detail})…";
-        SetStatus(text, "Invoklet.Status.RunningBrush");
+        SetStatus(RunStatusText.Stage(stage, detail), "Invoklet.Status.RunningBrush");
         UpdateOutputUi();
     }
 
