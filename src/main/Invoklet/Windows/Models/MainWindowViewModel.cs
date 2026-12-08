@@ -74,8 +74,7 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
             _recoveryRevision = snapshot.Revision;
             var frames = snapshot.Tabs;
             if (_disposed) return;
-            if (frames.Where(t => t.FilePath is not null).Select(t => t.FilePath!).Distinct(FilePathComparer).Count()
-                != frames.Count(t => t.FilePath is not null)) throw new InvalidDataException("Duplicate recovery paths.");
+            if (snapshot.HasDuplicatePaths(FilePathComparer)) throw new InvalidDataException("Duplicate recovery paths.");
             _restoringSession = true;
             try
             {
@@ -208,11 +207,7 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
             var tabs = await WaitForPendingWorkAsync(exclude);
             var frames = tabs.Select(t => t.CaptureRecovery?.Invoke()
                 ?? throw new InvalidOperationException("Editor capture is unavailable.")).ToList();
-            // A pristine in-memory tab is disposable: keeping it in the stash makes the next
-            // startup restore a tab that can later look dirty even though the user never edited it.
-            frames = frames.Where(ShouldKeepRecoveryTab).ToList();
-            var active = frames.FirstOrDefault(t => t.Id == ActiveTab?.RecoveryId)?.Id ?? frames.LastOrDefault()?.Id;
-            await _recoveryCoordinator!.CommitAsync(new RecoverySnapshot { Revision = ++_recoveryRevision, Tabs = frames, ActiveTab = active });
+            await _recoveryCoordinator!.CommitAsync(RecoverySnapshot.Checkpoint(++_recoveryRevision, frames, ActiveTab?.RecoveryId));
             return true;
         }
         catch (Exception ex)
@@ -223,9 +218,6 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
             return false;
         }
     }
-
-    internal static bool ShouldKeepRecoveryTab(RecoveryTab tab) =>
-        tab.FilePath is not null || tab.IsDirty || tab.OriginalPath is not null;
 
 
     // The tabs once every editor exists and no save, Save As or workspace operation is running.

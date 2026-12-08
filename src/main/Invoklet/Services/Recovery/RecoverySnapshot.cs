@@ -50,6 +50,34 @@ public sealed record RecoverySnapshot
 
     /// <summary>The other sessions whose drafts this one imported (see <see cref="RecoveryImport"/>).</summary>
     public IReadOnlyList<RecoveryImportRecord>? ImportedSessions { get; init; }
+
+    /// <summary>
+    /// The checkpoint of a window's tabs, without the ones not worth keeping (<see cref="Keeps"/>). The active tab is
+    /// <paramref name="active"/> while it is kept, otherwise the last kept tab.
+    /// </summary>
+    public static RecoverySnapshot Checkpoint(long revision, IEnumerable<RecoveryTab> tabs, Guid? active)
+    {
+        var kept = tabs.Where(Keeps).ToList();
+        return new RecoverySnapshot
+        {
+            Revision = revision,
+            Tabs = kept,
+            ActiveTab = kept.FirstOrDefault(t => t.Id == active)?.Id ?? kept.LastOrDefault()?.Id,
+        };
+    }
+
+    /// <summary>
+    /// A pristine in-memory tab is disposable: keeping it in the stash makes the next startup restore a tab that can
+    /// later look dirty even though the user never edited it.
+    /// </summary>
+    public static bool Keeps(RecoveryTab tab) => tab.FilePath is not null || tab.IsDirty || tab.OriginalPath is not null;
+
+    /// <summary>Whether two of the tabs are the same file, which a checkpoint never holds.</summary>
+    public bool HasDuplicatePaths(StringComparer comparer)
+    {
+        var paths = Tabs.Select(t => t.FilePath).OfType<string>().ToList();
+        return paths.Distinct(comparer).Count() != paths.Count;
+    }
 }
 
 public interface IRecoveryStore : IDisposable
