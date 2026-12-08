@@ -85,7 +85,17 @@ internal sealed class RunLifecycle
         Volatile.Read(ref _stage) is var value && value >= 0 && (int)(value >> 32) == RunGeneration ? (RunStage)(int)value : null;
 
     /// <summary>Records the stage the run of <paramref name="generation"/> reached. May be called from any thread.</summary>
-    internal void ReachStage(int generation, RunStage stage) => Volatile.Write(ref _stage, ((long)generation << 32) | (uint)stage);
+    internal void ReachStage(int generation, RunStage stage)
+    {
+        var value = ((long)generation << 32) | (uint)stage;
+        // A run's report never replaces a later run's: compared and swapped in one step, as the next run may report meanwhile.
+        for (var seen = Volatile.Read(ref _stage); seen < 0 || (int)(seen >> 32) <= generation;)
+        {
+            var was = Interlocked.CompareExchange(ref _stage, value, seen);
+            if (was == seen) return;
+            seen = was;
+        }
+    }
 
     internal bool IsStoppedSince(int stopGeneration) => stopGeneration != StopGeneration;
 

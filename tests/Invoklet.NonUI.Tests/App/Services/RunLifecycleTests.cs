@@ -381,4 +381,22 @@ public sealed class RunLifecycleTests
         // Assert
         Assert.Null(sut.StageReached);
     }
+
+    [Fact]
+    public void StageReached_StoppedRunReportsAfterTheNextRunsStage_KeepsTheNextRunsStage()
+    {
+        // Arrange
+        var fixture = new RunLifecycleFixture();
+        var sut = fixture.CreateSut();
+        var stopped = sut.Begin();
+        sut.Stop();
+        var next = sut.Begin();
+        sut.ReachStage(next, RunStage.RestoringPackages);
+
+        // Act
+        sut.ReachStage(stopped, RunStage.Compiling);
+
+        // Assert
+        Assert.Equal(RunStage.RestoringPackages, sut.StageReached);
+    }
 }
