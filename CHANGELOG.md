@@ -3,6 +3,13 @@
 Notable changes in each Invoklet release. Downloads are on the
 [releases page](https://github.com/tervforge/invoklet/releases).
 
+## [Unreleased]
+
+### Fixed
+
+- On macOS and Linux, New File in two windows at the same moment can no longer replace the file the other
+  window just created.
+
 ## [0.14.2] — 2026-12-07
 
 ### Changed

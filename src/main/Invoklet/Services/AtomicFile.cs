@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace Invoklet.Services;
 
 /// <summary>
@@ -110,8 +112,27 @@ internal static class AtomicFile
         // Only now, when the bytes are written, does the file get its permissions: the target's, or what a new file gets here.
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(temp, overwrite && File.Exists(target) ? File.GetUnixFileMode(target) : DefaultMode(Path.GetDirectoryName(target)!));
-        File.Move(temp, target, overwrite);
+        if (overwrite || OperatingSystem.IsWindows()) File.Move(temp, target, overwrite);
+        else CreateNew(temp, target);
     }
+
+    // On macOS and Linux File.Move without overwrite checks that the target is free and then renames: two writers can both find it
+    // free, and the second replaces the first's file. A hard link is made only if the name is free, in one step; the temporary
+    // file is then removed like any other (Discard). Windows' own move without overwrite already is one step.
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private static void CreateNew(string temp, string target)
+    {
+        if (link(temp, target) == 0) return;
+        var error = Marshal.GetLastPInvokeError();
+        if (error == EEXIST) throw new IOException($"The file '{target}' already exists.");
+        // A file system without hard links (FAT, some network shares): the move that checks first.
+        File.Move(temp, target, overwrite: false);
+    }
+
+    private const int EEXIST = 17; // the same on macOS and Linux
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int link(string existingPath, string newPath);
 
     // The permissions a new file gets in the folder (the user's umask applied), found by making an empty one.
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
