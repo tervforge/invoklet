@@ -129,7 +129,11 @@ done
 while IFS= read -r -d '' FILE; do
     [[ "$FILE" == "$APP/Contents/MacOS/Invoklet" ]] && continue
     if [[ "$(file -b "$FILE")" == *Mach-O* ]]; then
-        codesign --force --timestamp=none --sign - "$FILE"
+        # Replacing a vendor signature in place can fail while processing its timestamp.
+        if codesign --display "$FILE" >/dev/null 2>&1; then
+            codesign --remove-signature "$FILE"
+        fi
+        codesign --timestamp=none --sign - "$FILE"
     fi
 done < <(find "$APP/Contents" -type f -print0)
 codesign --force --timestamp=none --sign - "$APP"
