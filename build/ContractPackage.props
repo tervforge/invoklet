@@ -4,6 +4,9 @@
        only add. A plugin that uses something a minor release added sets the manifest's minAppVersion to the first Invoklet with it.
        The host always supplies its own copy of these assemblies, so a plugin package leaves them out. -->
   <PropertyGroup>
+    <!-- Both: a plugin built for .NET 10 keeps referencing them, and a plugin built for .NET 10 loads in an Invoklet on .NET 11. -->
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <InvokletContractsVersion>1.2.0</InvokletContractsVersion>
     <IsPackable>true</IsPackable>
     <PackageId>$(MSBuildProjectName)</PackageId>

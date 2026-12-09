@@ -2,6 +2,8 @@
   <!-- A library plugin another fixture plugin depends on: proves a dependant loads the types its dependency loaded, not a copy. -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
+    <!-- Older than the application: a plugin built for .NET 10 loads, and a plugin built for the application's .NET derives from it. -->
+    <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>Invoklet.Plugins.Fixtures.Library</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
