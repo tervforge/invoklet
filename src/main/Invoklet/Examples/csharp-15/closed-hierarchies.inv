@@ -1,0 +1,32 @@
+---
+version: "1.0"
+language: csharp
+targetSdk: net11.0
+kind: Statements
+---
+
+# Closed hierarchies
+
+A `closed` class or record (C# 15, .NET 11) is abstract and can only be derived from in the
+same assembly, so the compiler knows every subtype. A `switch` that handles them all needs no `_` fallback, and
+adding a new subtype turns every switch that misses it into a warning.
+
+```csharp run
+Shape[] shapes = [new Circle(1.5), new Rectangle(2, 3), new Square(4)];
+
+shapes
+    .Select(shape => new { Shape = shape.GetType().Name, Area = Math.Round(Area(shape), 2) })
+    .Dump("Areas");
+
+static double Area(Shape shape) => shape switch
+{
+    Circle c => Math.PI * c.Radius * c.Radius,
+    Square s => s.Side * s.Side,
+    Rectangle r => r.Width * r.Height,
+};
+
+closed record Shape;
+record Circle(double Radius) : Shape;
+record Rectangle(double Width, double Height) : Shape;
+record Square(double Side) : Shape;
+```

@@ -1,0 +1,64 @@
+---
+version: "1.0"
+language: csharp
+targetSdk: net11.0
+kind: Program
+---
+
+# More of C# 15
+
+Three smaller C# 15 features, each in one method:
+
+- **labeled `break` and `continue`** leave or restart an outer loop by its label;
+- **collection expression arguments**: `with(...)` as the first element passes arguments to
+  the collection's constructor, such as a capacity or a comparer;
+- **extension indexers**: an `extension` block can declare an indexer for a type you don't own.
+
+```csharp run
+void Main()
+{
+    FirstPairAddingUpTo(10).Dump("First pair adding up to 10");
+    UniqueNames().Dump("Unique names, ignoring case");
+    EvenNumber(3).Dump("The fourth even number");
+}
+
+(int, int)? FirstPairAddingUpTo(int sum)
+{
+    int[] numbers = [3, 8, 1, 7, 2, 9];
+    (int, int)? found = null;
+    outer:
+    for (var i = 0; i < numbers.Length; i++)
+    {
+        for (var j = i + 1; j < numbers.Length; j++)
+        {
+            if (numbers[i] + numbers[j] == sum)
+            {
+                found = (numbers[i], numbers[j]);
+                break outer;
+            }
+        }
+    }
+    return found;
+}
+
+HashSet<string> UniqueNames()
+{
+    HashSet<string> names = [with(StringComparer.OrdinalIgnoreCase), "Ada", "ada", "Grace", "GRACE", "Linus"];
+    return names;
+}
+
+int EvenNumber(int index)
+{
+    var evens = Enumerable.Range(0, 100).Where(n => n % 2 == 0);
+    return evens[index];
+}
+
+static class SequenceExtensions
+{
+    extension<T>(IEnumerable<T> source)
+    {
+        // A sequence has no indexer of its own; this one counts to the element.
+        public T this[int index] => source.ElementAt(index);
+    }
+}
+```

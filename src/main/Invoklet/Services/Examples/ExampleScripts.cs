@@ -10,10 +10,10 @@ namespace Invoklet.Services.Examples;
 /// <param name="Folder">Its folder under Examples, e.g. "getting-started"; empty at the top.</param>
 public sealed record ExampleScript(string Id, string Title, string Text, MdRunLanguage Language, MdRunKind Kind, string Folder = "")
 {
-    /// <summary>The folder's name as the Samples tree shows it: "getting-started" → "Getting started".</summary>
+    /// <summary>The folder's name as the Samples tree shows it: "getting-started" → "Getting started", "csharp-15" → "C# 15".</summary>
     public static string FolderTitle(string folder)
     {
-        var name = folder.Replace('-', ' ');
+        var name = folder.Replace('-', ' ').Replace("csharp", "C#", StringComparison.Ordinal);
         return name.Length == 0 ? name : char.ToUpperInvariant(name[0]) + name[1..];
     }
 }
@@ -35,6 +35,7 @@ public static class ExampleScripts
         "getting-started/vb-quick-start.inv", "getting-started/vb-program-kind.inv",
         "output/products-overview.inv", "output/live-output.inv",
         "debugging/debugging-loop.inv",
+        "csharp-15/unions.inv", "csharp-15/closed-hierarchies.inv", "csharp-15/more-csharp-15.inv",
     ];
 
     private static readonly Lazy<IReadOnlyList<ExampleScript>> Loaded = new(() => Load(typeof(ExampleScripts).Assembly));
