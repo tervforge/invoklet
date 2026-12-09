@@ -47,6 +47,16 @@ public sealed class VbLanguageHostFactory : ILanguageHostFactory, IDotnetLanguag
         BracePairs = new Dictionary<char, char> { ['('] = ')', ['['] = ']' },
         AutoCloseBraces = new HashSet<char> { '[' },
         LineCommentPrefix = "'",
+        SurroundTemplates = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["If"] = "If ${1:condition} Then\n$selected$\nEnd If${0}",
+            ["While"] = "While ${1:condition}\n$selected$\nEnd While${0}",
+            ["For Each"] = "For Each ${1:item} In ${2:items}\n$selected$\nNext${0}",
+            ["Try / Catch"] = "Try\n$selected$\nCatch ex As ${1:Exception}\n\t${0}\nEnd Try",
+            ["Try / Finally"] = "Try\n$selected$\nFinally\n\t${0}\nEnd Try",
+            ["Using"] = "Using ${1:resource}\n$selected$\nEnd Using${0}",
+            ["SyncLock"] = "SyncLock ${1:Me}\n$selected$\nEnd SyncLock${0}",
+        },
         IndentationStrategy = IndentationStrategyKind.Default,
         // VB's blocks aren't brace-delimited, so the default brace-based
         // folding strategy folded nothing at all in a .vb file. VbFoldingRegions.Compute lives right

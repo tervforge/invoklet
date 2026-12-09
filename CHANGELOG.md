@@ -29,6 +29,8 @@ Notable changes in each Invoklet release. Downloads are on the
   using when one is accepted.
 - Postfix templates after a dot: `items.foreach`, `.var`, `.if`, `.not`, `.notnull`, `.return`, `.await` and more
   wrap the expression already written.
+- **Surround With** (Ctrl+Alt+J, Cmd+Alt+J on macOS, or the editor's context menu) puts the selected lines inside
+  `if`, `while`, `foreach`, `try`/`catch`, `using`, `lock` and more, in C# and Visual Basic.
 - Plugin contract packages 1.3.0 let a language plugin give hover details, rename what a refactoring names, offer
   refactorings for a selection and replace text before the caret on completion.
 

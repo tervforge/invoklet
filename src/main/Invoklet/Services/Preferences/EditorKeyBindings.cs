@@ -17,6 +17,7 @@ public static class EditorKeyBindings
         editor.GoToDefinitionGesture = keyboard.GestureFor(KeyCommands.GoToDefinition);
         editor.FindReferencesGesture = keyboard.GestureFor(KeyCommands.FindReferences);
         editor.ToggleLineCommentGesture = keyboard.GestureFor(KeyCommands.ToggleLineComment);
+        editor.SurroundWithGesture = keyboard.GestureFor(KeyCommands.SurroundWith);
         editor.CommandModifier = keyboard.CommandModifier;
         Configure(ApplicationCommands.Find, KeyCommands.FindText);
         Configure(ApplicationCommands.Replace, KeyCommands.ReplaceText);

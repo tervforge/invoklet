@@ -1635,6 +1635,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         editor.LineCommentPrefix = profile.LineCommentPrefix;
         editor.MemberTemplateSnippet = profile.MemberTemplateSnippet;
         editor.MemberTemplateTitle = profile.MemberTemplateTitle;
+        foreach (var (name, template) in profile.SurroundTemplates) editor.SurroundTemplates[name] = template;
 
         editor.TextArea.IndentationStrategy = profile.IndentationStrategy switch
         {
