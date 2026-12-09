@@ -1030,7 +1030,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
             {
                 return new SnippetCompletionData(
                     item.DisplayText, template, CompletionIcons.GetIcon(item.Kind),
-                    segment => editor.ExpandSnippet(segment.Offset, segment.Length, template));
+                    segment => editor.ExpandSnippet(segment.Offset - item.ReplaceBefore, segment.Length + item.ReplaceBefore, template));
             }
 
             return new EditorCompletionData(

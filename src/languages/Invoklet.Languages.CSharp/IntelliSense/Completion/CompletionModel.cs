@@ -54,7 +54,7 @@ internal sealed record SimpleCompletionItem(
     string DisplayText, CompletionItemKind Kind, IReadOnlyList<DisplayTextSegment> Signature,
     string? Summary, string SortText, double Priority, IReadOnlyList<string> UsingsToAdd,
     string? Detail = null, int OverloadCount = 1, bool IsOwnMember = false,
-    string? InsertTemplate = null, CompletionSourceKind Source = CompletionSourceKind.Roslyn) : ICompletionItem;
+    string? InsertTemplate = null, CompletionSourceKind Source = CompletionSourceKind.Roslyn, int ReplaceBefore = 0) : ICompletionItem;
 
 internal sealed class SimpleCompletionList(IReadOnlyList<ICompletionItem> items, CompletionContextKind context) : ICompletionList
 {

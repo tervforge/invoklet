@@ -9,6 +9,9 @@ namespace Invoklet.Languages.CSharp.IntelliSense.Completion.Providers;
 // behaves like typing the dot rather than listing every name and keyword in scope.
 internal sealed class MemberAccessProvider : ICompletionProvider
 {
+    // The user's offset of a document offset on the caret's line, which the projection leaves where it is.
+    private static int UserOffsetOf(int documentOffset, CompletionRequest request) => request.Position - (request.Offset - documentOffset);
+
     // Extension methods of namespaces not imported yet (`list.ToImmutableArray` without `using System.Collections.Immutable`),
     // one item per name and namespace, after what is in scope. A name in scope already is not offered again.
     private static IEnumerable<ICompletionItem> ImportableExtensionItems(Compilation compilation, ITypeSymbol receiver, List<ISymbol> members)
@@ -94,6 +97,8 @@ internal sealed class MemberAccessProvider : ICompletionProvider
                     .Where(i => !generatedApiRoot || i.DisplayText.StartsWith(memberPrefix, StringComparison.OrdinalIgnoreCase))
                     .Select(i => generatedApiRoot ? PromoteGeneratedApiItem(i) : i)
                     .Concat(isStaticQualifier || generatedApiRoot ? [] : ImportableExtensionItems(model.Compilation, type, members))
+                    .Concat(isStaticQualifier || generatedApiRoot || memberAccess is null ? [] : PostfixTemplates.For(model, qualifier, type,
+                        request.Position - GetIdentifierPrefix(request.Code, request.Position).Length - UserOffsetOf(qualifier.SpanStart, request)))
                     .OrderBy(i => i.SortText, StringComparer.Ordinal)
                     .ToList();
                 var kind = generatedApiRoot ? CompletionContextKind.GeneratedApiMember
