@@ -9,6 +9,30 @@ namespace Invoklet.Languages.CSharp.IntelliSense.Completion.Providers;
 // behaves like typing the dot rather than listing every name and keyword in scope.
 internal sealed class MemberAccessProvider : ICompletionProvider
 {
+    // Extension methods of namespaces not imported yet (`list.ToImmutableArray` without `using System.Collections.Immutable`),
+    // one item per name and namespace, after what is in scope. A name in scope already is not offered again.
+    private static IEnumerable<ICompletionItem> ImportableExtensionItems(Compilation compilation, ITypeSymbol receiver, List<ISymbol> members)
+    {
+        var visibleNames = members.Select(m => m.Name).ToHashSet(StringComparer.Ordinal);
+        var visibleTypes = members.OfType<IMethodSymbol>()
+            .Select(m => m.ReducedFrom?.ContainingType)
+            .OfType<INamedTypeSymbol>()
+            .ToHashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        return ImportableExtensionMethods.Find(compilation, receiver, visibleTypes)
+            .Where(method => !visibleNames.Contains(method.Name))
+            .GroupBy(method => (method.Name, Namespace: method.ContainingNamespace.ToDisplayString()))
+            .Select(group =>
+            {
+                const int rank = 3; // after the members in scope, as an importable type is after the types in scope
+                var item = (SimpleCompletionItem)BuildExtensionMethodItem(group.First(), receiver);
+                return (ICompletionItem)(item with
+                {
+                    SortText = $"{rank}{item.DisplayText}", Priority = ScopeRankPriority(rank), UsingsToAdd = [group.Key.Namespace],
+                    Detail = group.Key.Namespace, OverloadCount = group.Count(), Source = CompletionSourceKind.ImportableType,
+                });
+            });
+    }
+
     public SimpleCompletionList? Provide(CompletionRequest request)
     {
         var pos = request.Offset;
@@ -60,14 +84,16 @@ internal sealed class MemberAccessProvider : ICompletionProvider
                 var memberPrefix = generatedApiRoot ? beforeCaret[(beforeCaret.LastIndexOf('.') + 1)..] : "";
                 // LookupSymbols(container: type) returns static and instance members alike.
                 // Extension methods only apply to an instance.
-                var memberItems = GroupByDisplayText(model
-                        .LookupSymbols(pos, container: type, includeReducedExtensionMethods: !isStaticQualifier)
-                        .Where(s => MatchesQualifierStaticness(s, isStaticQualifier))
+                var members = model.LookupSymbols(pos, container: type, includeReducedExtensionMethods: !isStaticQualifier)
+                    .Where(s => MatchesQualifierStaticness(s, isStaticQualifier))
+                    .ToList();
+                var memberItems = GroupByDisplayText(members
                         .Select(s => ToItem(s, currentType: type))
                         .Where(i => i != null)
                         .Cast<ICompletionItem>())
                     .Where(i => !generatedApiRoot || i.DisplayText.StartsWith(memberPrefix, StringComparison.OrdinalIgnoreCase))
                     .Select(i => generatedApiRoot ? PromoteGeneratedApiItem(i) : i)
+                    .Concat(isStaticQualifier || generatedApiRoot ? [] : ImportableExtensionItems(model.Compilation, type, members))
                     .OrderBy(i => i.SortText, StringComparer.Ordinal)
                     .ToList();
                 var kind = generatedApiRoot ? CompletionContextKind.GeneratedApiMember
