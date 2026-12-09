@@ -44,6 +44,7 @@ internal static class DumpRenderer
 
     private static void RenderValue(StringBuilder sb, object? value, int depth, DumpOptions options)
     {
+        value = UnionCase(value);
         if (value is null)
         {
             sb.Append("<span class=\"dp-null\">null</span>");
@@ -163,10 +164,17 @@ internal static class DumpRenderer
 
     // DateOnly/TimeOnly (.NET 6+) can't be referenced by type here — this library targets
     // netstandard2.0 (predates both), which is fine at runtime (netstandard2.0 is ABI-compatible with
-    // the net10.0 process a compiled script actually runs as) but means detecting/formatting them can
+    // the .NET process a compiled script actually runs as) but means detecting/formatting them can
     // only go through reflection (FullName match + the IFormattable interface, which IS available in
     // netstandard2.0), never a direct `is DateOnly`/`(DateOnly)value` in this project's own source.
     private static bool IsDateOnlyOrTimeOnly(Type type) => type.FullName is "System.DateOnly" or "System.TimeOnly";
+
+    // A C# 15 union holds one of its cases, which is shown instead of the union. IUnion (.NET 11) is found by name, for the same reason.
+    private static object? UnionCase(object? value) =>
+        value?.GetType() is { IsValueType: true } type
+        && type.GetInterface("System.Runtime.CompilerServices.IUnion")?.GetProperty("Value") is { } property
+            ? UnionCase(property.GetValue(value, null))
+            : value;
 
     private static readonly HashSet<Type> IntegralNumberTypes =
     [
@@ -317,7 +325,7 @@ internal static class DumpRenderer
         var items = new List<object?>();
         foreach (var item in enumerable)
         {
-            items.Add(item);
+            items.Add(UnionCase(item));
             if (items.Count > maxRows) break;
         }
 
