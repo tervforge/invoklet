@@ -55,7 +55,7 @@ public class CSharpGrammarTests
 
     [Theory]
     [InlineData("public closed class Shape;")]
-    [InlineData("closed abstract record Shape;")]
+    [InlineData("closed partial record Shape;")]
     [InlineData("namespace Shapes\n{\n    public closed partial class Shape { }\n}")]
     public void ClosedModifier_Should_BeAModifier(string source)
     {
