@@ -13,7 +13,7 @@ Notable changes in each Invoklet release. Downloads are on the
 
 ### Changed
 
-- Invoklet runs on .NET 11. Plugins built for .NET 10 keep working, and the plugin contract packages now target both
+- Invoklet runs on .NET 11. Plugins built for .NET 10 keep working, and plugin contract packages 1.2.1 target both
   .NET 10 and .NET 11.
 
 ## [0.14.3] — 2026-12-09
