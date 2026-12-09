@@ -1497,7 +1497,7 @@ public class CodeTextEditor : TextEditor, IDisposable
     {
         _registryOptions = options;
         _textMateInstallation?.Dispose();
-        _textMateInstallation = this.InstallTextMate(new IlAwareRegistryOptions(options, theme));
+        _textMateInstallation = this.InstallTextMate(new InvokletRegistryOptions(options, theme));
         GrammarScope = null; // the new installation has no grammar yet
         return SetGrammarByExtension(languageExtension);
     }

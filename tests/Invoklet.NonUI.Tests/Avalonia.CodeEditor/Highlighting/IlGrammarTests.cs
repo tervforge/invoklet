@@ -16,7 +16,7 @@ public class IlGrammarTests
     }
 
     private static Registry CreateRegistry(ThemeName theme) =>
-        new(new IlAwareRegistryOptions(new RegistryOptions(theme)));
+        new(new InvokletRegistryOptions(new RegistryOptions(theme)));
 
     private static List<List<Token>> Tokenize(params string[] lines)
     {
