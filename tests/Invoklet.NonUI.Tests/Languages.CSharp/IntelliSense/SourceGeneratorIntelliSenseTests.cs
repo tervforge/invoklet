@@ -176,18 +176,18 @@ public sealed class SourceGeneratorIntelliSenseTests : IAsyncDisposable
         Assert.Empty(Errors(await EditorDiagnosticsAsync(service, valid)));
     }
 
-    // A System.Text.Json generator warning (SYSLIB1038, a [JsonInclude] member it can't access) is on
-    // the member's name in both, without making the build fail.
+    // A System.Text.Json generator warning (SYSLIB1220, a [JsonConverter] naming a type that is not a converter) is on
+    // the attribute in both, without making the build fail.
     [Fact]
-    public async Task AJsonGeneratorWarning_Should_MarkTheMemberName_InBuildAndEditor()
+    public async Task AJsonGeneratorWarning_Should_MarkTheAttribute_InBuildAndEditor()
     {
         const string code = """
             Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new Item(), ItemContext.Default.Item));
 
             public class Item
             {
-                [System.Text.Json.Serialization.JsonInclude]
-                private int Hidden { get; set; }
+                [System.Text.Json.Serialization.JsonConverter(typeof(int))]
+                public int Converted { get; set; }
                 public int Shown { get; set; }
             }
 
@@ -196,17 +196,17 @@ public sealed class SourceGeneratorIntelliSenseTests : IAsyncDisposable
             {
             }
             """;
-        const string notVisible = "has been annotated with the JsonIncludeAttribute but is not visible to the source generator";
+        const string notAConverter = "is not a converter type";
 
         Assert.Empty(await BuildErrorsAsync(code));
-        Assert.Contains(await BuildDiagnosticsAsync(code), d => d.Code == "SYSLIB1038" && d.Line == 6 && d.Column == 17);
+        Assert.Contains(await BuildDiagnosticsAsync(code), d => d.Code == "SYSLIB1220" && d.Line == 5 && d.Column == 6);
 
         using var service = CreateService();
         var diagnostics = await EditorDiagnosticsAsync(service, code);
         Assert.Empty(Errors(diagnostics));
-        var warning = Assert.Single(diagnostics, d => d.Message.Contains(notVisible, StringComparison.Ordinal));
+        var warning = Assert.Single(diagnostics, d => d.Message.Contains(notAConverter, StringComparison.Ordinal));
         Assert.Equal(DiagnosticSeverity.Warning, warning.Severity);
-        Assert.Equal("Hidden", code[warning.StartOffset..warning.EndOffset]);
+        Assert.Equal("System.Text.Json.Serialization.JsonConverter(typeof(int))", code[warning.StartOffset..warning.EndOffset]);
     }
 
     private static List<IDiagnosticInfo> Errors(IReadOnlyList<IDiagnosticInfo> diagnostics) =>

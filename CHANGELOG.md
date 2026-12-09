@@ -11,6 +11,11 @@ Notable changes in each Invoklet release. Downloads are on the
   is updated to Roslyn 5.12.
 - The setup wizard installs the latest release of .NET 11 instead of .NET 10, and never a preview.
 
+### Changed
+
+- Invoklet runs on .NET 11. Plugins built for .NET 10 keep working, and the plugin contract packages now target both
+  .NET 10 and .NET 11.
+
 ## [0.14.3] — 2026-12-09
 
 ### Fixed
