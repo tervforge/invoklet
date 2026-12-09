@@ -18,6 +18,10 @@ internal static class XmlDocSummary
         GetElementText(symbol, "param",
             element => element.Attributes("name").Any(a => a.Value == parameterName) ? element : null);
 
+    public static string? GetTypeParameterSummary(ISymbol symbol, string typeParameterName) =>
+        GetElementText(symbol, "typeparam",
+            element => element.Attributes("name").Any(a => a.Value == typeParameterName) ? element : null);
+
     private static string? GetElementText(ISymbol symbol, string elementName, Func<XElement, XElement?> match)
     {
         var xml = symbol.GetDocumentationCommentXml(expandIncludes: true);

@@ -53,7 +53,7 @@ public sealed class CSharpLanguageHostFactory : ILanguageHostFactory, IDotnetLan
     public EditorLanguageProfile EditorProfile { get; } = new()
     {
         CompletionTriggers = new HashSet<char> { '.' },
-        OverloadTriggers = new HashSet<char> { '(', '[', ',' },
+        OverloadTriggers = new HashSet<char> { '(', '[', '<', ',' },
         IdentifierChars = new HashSet<char> { '_' },
         ContextualTriggers = new HashSet<char> { '<' }, // generic type arguments, e.g. "List<"
         // "new " — constructible-type completion; "override " — overridable-member completion with

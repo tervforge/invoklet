@@ -301,6 +301,34 @@ public class CSharpIntelliSenseSignatureHelpTests
     }
 
     [Fact]
+    public async Task SignatureHelp_InTypeArguments_Should_ShowTheTypeParameters()
+    {
+        var (selected, active) = await SignatureAtAsync("var map = new System.Collections.Generic.Dictionary<string, |");
+
+        Assert.Contains("Dictionary<TKey, TValue>", selected);
+        Assert.Equal("TValue", active);
+    }
+
+    [Fact]
+    public async Task SignatureHelp_InTheTypeArgumentsOfAMethod_Should_ShowItsTypeParameters()
+    {
+        var (selected, active) = await SignatureAtAsync(
+            "var pair = Make<|\nstatic (TFirst, TSecond) Make<TFirst, TSecond>(TFirst first, TSecond second) => (first, second);\n");
+
+        Assert.Contains("Make<TFirst, TSecond>", selected);
+        Assert.Equal("TFirst", active);
+    }
+
+    [Fact]
+    public async Task SignatureHelp_AfterALessThanComparison_Should_ShowNothing()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string code = "var count = 3;\nvar small = count <";
+
+        Assert.Null(await service.GetSignatureHelpAsync(code, code.Length, ct: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task SignatureHelp_InAnArrayElementAccess_Should_ShowNothing()
     {
         using var service = new CSharpIntelliSenseFixture().CreateSut();
