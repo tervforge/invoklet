@@ -1,3 +1,5 @@
+using Invoklet.Languages.DotnetCommon.Sdk;
+
 namespace Invoklet.Services.Setup;
 
 // Every external source SetupInstallerService pulls from, plus install-time limits — kept in one
@@ -8,9 +10,11 @@ internal static class SetupConstants
     public const string DotnetInstallScriptUrlWindows = "https://dot.net/v1/dotnet-install.ps1";
     public const string DotnetInstallScriptUrlUnix = "https://dot.net/v1/dotnet-install.sh";
 
-    // The .NET the setup installs, and Microsoft's list of its releases, whose "latest-sdk" is the version shown and installed.
-    public const string DotnetChannel = "10.0";
-    public const string DotnetReleaseMetadataUrl = "https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json";
+    // The .NET the setup installs: the newest scripts can target. Microsoft's list of its releases gives
+    // "latest-sdk", the version shown and installed.
+    public static readonly string DotnetChannel = $"{DotnetSdkProvider.MaxSupportedSdkMajorVersion}.0";
+    public static readonly string DotnetReleaseMetadataUrl =
+        $"https://builds.dotnet.microsoft.com/dotnet/release-metadata/{DotnetChannel}/releases.json";
 
     // GitHub's answer for the latest release, whose "tag_name" is the version shown and installed.
     public const string NetcoredbgLatestReleaseApi = "https://api.github.com/repos/Samsung/netcoredbg/releases/latest";

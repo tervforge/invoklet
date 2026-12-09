@@ -9,6 +9,7 @@ Notable changes in each Invoklet release. Downloads are on the
 
 - Scripts can target .NET 11 and use C# 15 when the .NET 11 SDK is installed; the built-in C# compiler
   is updated to Roslyn 5.12.
+- The setup wizard installs the latest release of .NET 11 instead of .NET 10, and never a preview.
 
 ## [0.14.3] — 2026-12-09
 
