@@ -14,6 +14,8 @@ Notable changes in each Invoklet release. Downloads are on the
 - The editor highlights and completes the C# 15 `union` and `closed` keywords.
 - C# 15 samples in a new **C# 15** folder of **Samples**: unions, closed hierarchies, and labeled `break`,
   collection expression arguments and extension indexers.
+- Samples for C# 9 to C# 14, one **Samples** folder per version, each targeting the first .NET whose C# has
+  those features.
 
 ### Changed
 

@@ -35,6 +35,10 @@ public static class ExampleScripts
         "getting-started/vb-quick-start.inv", "getting-started/vb-program-kind.inv",
         "output/products-overview.inv", "output/live-output.inv",
         "debugging/debugging-loop.inv",
+        "csharp-9/records-and-patterns.inv", "csharp-10/record-structs-and-property-patterns.inv",
+        "csharp-11/raw-strings-and-list-patterns.inv", "csharp-11/required-members-and-generic-math.inv",
+        "csharp-12/primary-constructors-and-collections.inv", "csharp-13/params-collections-and-lock.inv",
+        "csharp-14/extension-members-and-field.inv",
         "csharp-15/unions.inv", "csharp-15/closed-hierarchies.inv", "csharp-15/more-csharp-15.inv",
     ];
 
