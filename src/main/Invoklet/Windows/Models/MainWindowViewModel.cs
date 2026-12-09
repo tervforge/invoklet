@@ -25,82 +25,21 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
     private readonly IPreferencesService _prefs;
     private readonly ILanguageHostRegistry _languageRegistry;
     private readonly ILogger<MainWindowViewModel> _logger;
-    private readonly IRecoveryStore? _recovery;
     private readonly ISessionSnapshotLoader _snapshotLoader;
     private readonly IDiskOperations _disk;
-    private readonly ISessionRecoveryCoordinator? _recoveryCoordinator;
-    private readonly bool _recoveryMode;
-    private readonly SemaphoreSlim _recoveryGate = new(1);
-    private Task? _restoreTask;
-    private long _recoveryRevision;
-    private bool _recoveryFailed;
+    private readonly DraftRecovery _drafts;
     private readonly WorkspaceWork _work = new();
 
     private Task TrackWorkspaceOperation(Func<Task> operation) => _work.Track(operation);
 
-    public bool RestoresDrafts => _recovery is not null && _recoveryMode && !_recoveryFailed;
+    public bool RestoresDrafts => _drafts.IsOn;
 
-    public Task RestoreSessionAsync() => _restoreTask ??= RestoreDraftsAsync();
+    public Task RestoreSessionAsync() => _drafts.RestoreAsync();
 
     public bool IsRestoringWorkspace
     {
         get;
         private set => this.RaiseAndSetIfChanged(ref field, value);
-    }
-
-    private async Task RestoreDraftsAsync()
-    {
-        IsRestoringWorkspace = true;
-        try { await RestoreDraftsCoreAsync(); }
-        finally { IsRestoringWorkspace = false; }
-    }
-
-    private async Task RestoreDraftsCoreAsync()
-    {
-        if (!RestoresDrafts) { RestoreSession(); return; }
-        try
-        {
-            var loaded = await _recoveryCoordinator!.LoadAsync();
-            var snapshot = loaded.Snapshot;
-            if (_disposed) return;
-            var imports = loaded.Imports;
-            if (snapshot is null)
-            {
-                RestoreSession();
-                AddImportedDrafts(imports);
-                RecoveryNotice = JoinNotice(_importNotice, loaded.Warning);
-                return;
-            }
-            _recoveryRevision = snapshot.Revision;
-            var frames = snapshot.Tabs;
-            if (_disposed) return;
-            if (snapshot.HasDuplicatePaths(FilePathComparer)) throw new InvalidDataException("Duplicate recovery paths.");
-            _restoringSession = true;
-            try
-            {
-                if (frames.Count == 0)
-                {
-                    // An explicit empty checkpoint means the user closed all tabs. Do not create
-                    // a fresh blank tab on the next start; only a missing snapshot uses the normal
-                    // file-backed session fallback above.
-                }
-                foreach (var frame in frames)
-                    AddRecoveredTab(frame);
-                ActiveTab = Tabs.FirstOrDefault(t => t.RecoveryId == snapshot.ActiveTab) ?? Tabs.FirstOrDefault();
-            }
-            finally { _restoringSession = false; }
-            AddImportedDrafts(imports);
-            PersistSession();
-            RecoveryNotice = JoinNotice(_importNotice, loaded.Warning);
-        }
-        catch (Exception ex)
-        {
-            _recoveryFailed = true;
-            _logger.LogWarning("Could not restore drafts ({ErrorType})", ex.GetType().Name);
-            RecoveryNotice = "Saved drafts could not be read and have been kept unchanged. File-backed session restoration and normal save confirmations will be used."
-                + (_recovery?.Warning is { } details ? "\n" + details : "");
-            if (!_disposed && Tabs.Count == 0) RestoreSession();
-        }
     }
 
     /// <summary>A non-modal startup notice about drafts: what was imported, and what could not be
@@ -113,24 +52,10 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
 
     public void DismissRecoveryNotice() => RecoveryNotice = null;
 
-    // Opens the drafts of other Invoklet windows (RecoveryImportPlan). Nothing is checkpointed here: the next checkpoint
-    // (closing a tab or the app) records the imports, and until then their sessions stay locked and unchanged, so a crash
-    // only offers the same drafts again.
-    private void AddImportedDrafts(IReadOnlyList<RecoveryImport> imports)
-    {
-        var plan = RecoveryImportPlan.For(imports, _openTabs.ContainsKey);
-        if (plan.Tabs.Count == 0) return;
-        var active = ActiveTab;
-        _restoringSession = true;
-        try
-        {
-            foreach (var frame in plan.Tabs)
-                AddRecoveredTab(frame);
-            if (active is not null) ActiveTab = active;
-        }
-        finally { _restoringSession = false; }
-        _importNotice = plan.Notice;
-    }
+    /// <inheritdoc cref="DraftRecovery.ConfirmExitAsync"/>
+    public Task<bool?> ConfirmExitWithDraftsAsync() => _drafts.ConfirmExitAsync();
+
+    public Task<bool> CheckpointRecoveryAsync() => _drafts.CheckpointAsync();
 
     private void AddRecoveredTab(RecoveryTab frame)
     {
@@ -145,85 +70,57 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
         AddTab(vm);
     }
 
-    private string? _importNotice;
-
-    private static string? JoinNotice(string? first, string? second) =>
-        first is null ? second : second is null ? first : first + "\n" + second;
-
-    /// <summary>
-    /// Closing the app while draft recovery is on. Once the restore, the editors and any pending
-    /// save or file operation have finished: without unsaved tabs the workspace is checkpointed;
-    /// otherwise the user chooses Save All (the usual Save, Save As and changed-on-disk questions;
-    /// any cancel or failure keeps the app open, without undoing saves already made), Keep in Stash
-    /// (closes only once the drafts are durably checkpointed) or Cancel. True means the app may
-    /// close; null that draft recovery turned out unavailable, so the normal confirmations apply.
-    /// </summary>
-    public async Task<bool?> ConfirmExitWithDraftsAsync()
-    {
-        if (_restoreTask is { } restoring) await restoring;
-        if (!RestoresDrafts) return null;
-        await _recoveryGate.WaitAsync();
-        try
-        {
-            try { await WaitForPendingWorkAsync(null); }
-            catch (Exception ex)
-            {
-                // Not knowing which tabs are unsaved must not close anything.
-                _logger.LogWarning("Could not finish pending work before closing ({ErrorType})", ex.GetType().Name);
-                await _windowService.ShowErrorAsync("Not Closed",
-                    "A save or file operation did not finish. Nothing has been closed; try closing again.");
-                return false;
-            }
-            var unsaved = Tabs.Where(t => t.IsDirty).ToList();
-            if (unsaved.Count == 0) return await CheckpointRecoveryCoreAsync();
-            switch (await _windowService.ShowExitUnsavedDialogAsync(unsaved.Select(t => t.FileName).ToList()))
-            {
-                case ExitUnsavedChoice.KeepInStash:
-                    return await CheckpointRecoveryCoreAsync();
-                case ExitUnsavedChoice.SaveAll:
-                    if (!await Unsaved.SaveAllAsync(unsaved, Tabs.Contains)) return false;
-                    // The session (which files are open, the active tab) is still kept for the next start.
-                    return await CheckpointRecoveryCoreAsync();
-                default:
-                    return false;
-            }
-        }
-        finally { _recoveryGate.Release(); }
-    }
-
-    public async Task<bool> CheckpointRecoveryAsync()
-    {
-        if (_restoreTask is { } restoring) await restoring;
-        if (!RestoresDrafts) return false;
-        await _recoveryGate.WaitAsync();
-        try { return await CheckpointRecoveryCoreAsync(); }
-        finally { _recoveryGate.Release(); }
-    }
-
-    private async Task<bool> CheckpointRecoveryCoreAsync(EditorTabItemViewModel? exclude = null)
-    {
-        try
-        {
-            var tabs = await WaitForPendingWorkAsync(exclude);
-            var frames = tabs.Select(t => t.CaptureRecovery?.Invoke()
-                ?? throw new InvalidOperationException("Editor capture is unavailable.")).ToList();
-            await _recoveryCoordinator!.CommitAsync(RecoverySnapshot.Checkpoint(++_recoveryRevision, frames, ActiveTab?.RecoveryId));
-            return true;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning("Could not checkpoint drafts ({ErrorType})", ex.GetType().Name);
-            await _windowService.ShowErrorAsync("Drafts Not Saved",
-                "Draft recovery could not be saved. Nothing has been closed. Check free space and permissions, then close again to retry, or save your files manually.");
-            return false;
-        }
-    }
-
-
     // The tabs once every editor exists and no save, Save As or workspace operation is running.
     private Task<List<EditorTabItemViewModel>> WaitForPendingWorkAsync(EditorTabItemViewModel? exclude)
         => _work.WaitUntilIdleAsync<EditorTabItemViewModel>(
             () => [.. Tabs], tab => tab != exclude, tab => tab.RecoveryReady.Task, tab => [tab.PendingSave, tab.PendingSaveAs]);
+
+    // The tabs and the session as draft recovery sees them.
+    private sealed class DraftWorkspace(MainWindowViewModel owner) : IDraftWorkspace
+    {
+        public bool IsClosed => owner._disposed;
+        public bool HasTabs => owner.Tabs.Count > 0;
+        public Guid? ActiveTabId => owner.ActiveTab?.RecoveryId;
+        public bool IsOpen(string path) => owner._openTabs.ContainsKey(path);
+        public void RestoreSession() => owner.RestoreSession();
+        public void PersistSession() => owner.PersistSession();
+
+        public void RestoreDrafts(IReadOnlyList<RecoveryTab> drafts, Guid? activeId)
+        {
+            Open(drafts);
+            owner.ActiveTab = owner.Tabs.FirstOrDefault(t => t.RecoveryId == activeId) ?? owner.Tabs.FirstOrDefault();
+        }
+
+        public void ImportDrafts(IReadOnlyList<RecoveryTab> drafts)
+        {
+            var active = owner.ActiveTab;
+            Open(drafts);
+            if (active is not null) owner.ActiveTab = active;
+        }
+
+        // Opening a restored tab is not a change of the session to record.
+        private void Open(IReadOnlyList<RecoveryTab> drafts)
+        {
+            owner._restoringSession = true;
+            try
+            {
+                foreach (var draft in drafts) owner.AddRecoveredTab(draft);
+            }
+            finally { owner._restoringSession = false; }
+        }
+
+        public async Task<IReadOnlyList<DraftTab>> WaitForPendingWorkAsync(object? exclude)
+            => [.. (await owner.WaitForPendingWorkAsync(exclude as EditorTabItemViewModel)).Select(t => new DraftTab(t, t.FileName, t.IsDirty))];
+
+        public RecoveryTab Capture(DraftTab tab) => ((EditorTabItemViewModel)tab.Handle).CaptureRecovery?.Invoke()
+            ?? throw new InvalidOperationException("Editor capture is unavailable.");
+
+        public Task<bool> SaveAllAsync(IReadOnlyList<DraftTab> tabs)
+            => owner.Unsaved.SaveAllAsync([.. tabs.Select(t => (EditorTabItemViewModel)t.Handle)], owner.Tabs.Contains);
+
+        public void ShowNotice(string? notice) => owner.RecoveryNotice = notice;
+        public void ShowRestoring(bool restoring) => owner.IsRestoringWorkspace = restoring;
+    }
 
     // Debounce for file-watcher-triggered tree refreshes — a single file save/rename can raise
     // several FileSystemWatcher events in quick succession; wait for them to settle before
@@ -314,7 +211,7 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
 
     internal async Task OpenScriptAsync(string path)
     {
-        if (_restoreTask is { IsCompleted: false } restoring) await restoring;
+        await _drafts.Restored;
         if (_disposed) return;
         try
         {
@@ -790,14 +687,7 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
     // path the tab's own [x] button/Ctrl+W use, rather than a second, parallel way to trigger this.
     async Task IEditorTabActions.CloseAsync(EditorTabItemViewModel vm)
     {
-        await _recoveryGate.WaitAsync();
-        try
-        {
-            if (!await ResolveUnsavedChangesBeforeCloseAsync(vm)) return;
-            if (RestoresDrafts && !await CheckpointRecoveryCoreAsync(vm)) return;
-            CloseTab(vm);
-        }
-        finally { _recoveryGate.Release(); }
+        await _drafts.CloseTabAsync(vm, () => ResolveUnsavedChangesBeforeCloseAsync(vm), () => CloseTab(vm));
     }
 
     // The single "may this dirty tab's content be dropped now?" decision, shared by a
@@ -845,7 +735,7 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
 
     private async Task ImportLinqFileCoreAsync()
     {
-        if (_restoreTask is { IsCompleted: false } restoring) await restoring;
+        await _drafts.Restored;
         if (_disposed) return;
         var linqPath = await _windowService.ShowOpenLinqFileDialogAsync(_fileSystemService.Folder);
         if (linqPath is null) return;
@@ -1044,10 +934,10 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
         _windowService = windowService;
         _prefs = prefs;
         _logger = logger ?? NullLogger<MainWindowViewModel>.Instance;
-        _recovery = recovery;
         _snapshotLoader = snapshotLoader ?? new DiskSessionSnapshotLoader();
-        _recoveryCoordinator = recoveryCoordinator ?? (_recovery is null ? null : new SessionRecoveryCoordinator(_recovery, _snapshotLoader));
-        _recoveryMode = prefs.Appearance?.RestoreUnsavedTabs ?? true;
+        _drafts = new DraftRecovery(new DraftWorkspace(this), recovery,
+            recoveryCoordinator ?? (recovery is null ? null : new SessionRecoveryCoordinator(recovery, _snapshotLoader)),
+            prefs.Appearance?.RestoreUnsavedTabs ?? true, windowService, _logger);
         // FileTreeViewModel now needs IPreferencesService (RenameGesture/
         // DeleteGesture) and ILanguageHostRegistry (per-language file icon), so this moves from a
         // property initializer (which would run before _prefs is assigned above) into the
