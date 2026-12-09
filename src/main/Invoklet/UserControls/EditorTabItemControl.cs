@@ -43,7 +43,7 @@ using IBreakpoint = Invoklet.Contracts.Debugging.IBreakpoint;
 
 namespace Invoklet.UserControls;
 
-public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEventView, IScriptRunSessionView, IEditorDebugStopView, IScriptSettingsView, IEditorCodeFixView
+public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEventView, IScriptRunSessionView, IEditorDebugStopView, IScriptSettingsView, IEditorCodeFixView, ISymbolRenameView
 {
     private readonly ILanguageHostRegistry _registry;
     private readonly ScriptHostRunner _hostRunner;
@@ -997,50 +997,19 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         }, "Go to line");
     }
 
-    // F2 (CodeTextEditor.RenameSymbolRequested).
-    private async Task ShowRenameSymbolAsync(CodeTextEditor editor, IIntelliSenseService intelliSense)
+    TextDocument ISymbolRenameView.Document => State.Editor.Document;
+    MdRunDocument? ISymbolRenameView.Script => State.MdRunDocument;
+    int ISymbolRenameView.CaretOffset => State.Editor.TextArea.Caret.Offset;
+    bool ISymbolRenameView.IsClosed => _disposed;
+    void ISymbolRenameView.FocusEditor() => State.Editor.Focus();
+
+    async Task<string?> ISymbolRenameView.AskNewNameAsync(string currentName) =>
+        TopLevel.GetTopLevel(this) is Window owner ? await new Windows.RenameSymbolDialog(currentName).ShowDialog<string?>(owner) : null;
+
+    void ISymbolRenameView.ShowStatus(string text, string colorKey)
     {
-        var owner = TopLevel.GetTopLevel(this) as Window;
-        if (owner is null) return;
-
-        var document = editor.Document;
-        var version = document.Version;
-        var script = State.MdRunDocument;
-        var code = document.Text;
-        var caretOffset = editor.TextArea.Caret.Offset;
-        var info = await intelliSense.GetRenameInfoAsync(code, caretOffset, CancellationToken.None);
-        if (!IsRenameCurrent()) return;
-        if (info is null || info.Spans.Count == 0) return; // nothing renameable at the caret
-
-        var dialog = new Windows.RenameSymbolDialog(info.CurrentName);
-        var newName = await dialog.ShowDialog<string?>(owner);
-        if (string.IsNullOrEmpty(newName) || newName == info.CurrentName) return;
-        if (!IsRenameCurrent()) return;
-
-        var conflict = await intelliSense.CheckRenameAsync(code, caretOffset, newName, CancellationToken.None);
-        if (!IsRenameCurrent()) return;
-        if (conflict is not null)
-        {
-            SetStatus(conflict, "Invoklet.Status.ErrorBrush");
-            UpdateOutputUi();
-            editor.Focus();
-            return;
-        }
-
-        EditorNavigationMenus.ApplyRenameEdits(document, info.Spans, newName);
-        editor.Focus();
-
-        bool IsRenameCurrent()
-        {
-            if (_disposed) return false;
-            // Reload can edit the document in place or replace only the script header.
-            if (ReferenceEquals(editor.Document, document) && ReferenceEquals(document.Version, version)
-                && ReferenceEquals(State.MdRunDocument, script)) return true;
-
-            SetStatus("Rename cancelled because the script changed. Try again.", "Invoklet.Status.CancelledBrush");
-            UpdateOutputUi();
-            return false;
-        }
+        SetStatus(text, colorKey);
+        UpdateOutputUi();
     }
 
     internal int RedrawsRun => _analysis?.RedrawsRun ?? 0; // test observability
@@ -1103,7 +1072,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
     private async void OnRenameSymbolRequested(object? sender, EventArgs e)
     {
         if (_disposed || _intelliSense is null) return;
-        await RunUiActionAsync(() => ShowRenameSymbolAsync(State.Editor, _intelliSense), "Rename symbol");
+        await RunUiActionAsync(new SymbolRename(this, _intelliSense).RenameAsync, "Rename symbol");
     }
 
     private async void OnFindReferencesRequested(object? sender, EventArgs e)
