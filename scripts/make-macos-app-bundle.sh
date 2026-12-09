@@ -125,13 +125,14 @@ done
 # next to the main executable, then the bundle itself, which signs Contents/MacOS/Invoklet with the
 # Info.plist bound and seals Contents/Resources (managed .dlls, data, satellites, icon) and the
 # symlinks as resources.
+# Ad-hoc signatures need no timestamp authority, so opt out explicitly on every host.
 while IFS= read -r -d '' FILE; do
     [[ "$FILE" == "$APP/Contents/MacOS/Invoklet" ]] && continue
     if [[ "$(file -b "$FILE")" == *Mach-O* ]]; then
-        codesign --force --sign - "$FILE"
+        codesign --force --timestamp=none --sign - "$FILE"
     fi
 done < <(find "$APP/Contents" -type f -print0)
-codesign --force --sign - "$APP"
+codesign --force --timestamp=none --sign - "$APP"
 
 # Fail the build rather than ship a bundle macOS would reject.
 codesign --verify --deep --strict --verbose=2 "$APP"
