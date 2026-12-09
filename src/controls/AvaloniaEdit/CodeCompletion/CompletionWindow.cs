@@ -167,6 +167,7 @@ public class CompletionWindow : CompletionWindowBase
         // The window must close before Complete() is called.
         // If the Complete callback pushes stacked input handlers, we don't want to pop those when the CC window closes.
         var item = CompletionList.SelectedItem;
+        if (item is not null) CompletionList.NoteAccepted(item.Text);
 
         var endOffset = EndOffset;
         if (e is KeyEventArgs { Key: Key.Tab } && WordEndOffsetProvider is { } getWordEnd)
