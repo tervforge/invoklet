@@ -1003,8 +1003,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
     bool ISymbolRenameView.IsClosed => _disposed;
     void ISymbolRenameView.FocusEditor() => State.Editor.Focus();
 
-    async Task<string?> ISymbolRenameView.AskNewNameAsync(string currentName) =>
-        TopLevel.GetTopLevel(this) is Window owner ? await new Windows.RenameSymbolDialog(currentName).ShowDialog<string?>(owner) : null;
+    Task<string?> ISymbolRenameView.AskNewNameAsync(string currentName) => State.Editor.AskNameInlineAsync(currentName);
 
     void ISymbolRenameView.ShowStatus(string text, string colorKey)
     {

@@ -21,7 +21,7 @@ Notable changes in each Invoklet release. Downloads are on the
 - Parameter info also appears in indexers (`list[`), attributes, `base(`/`this(` constructor calls and the base type
   of a primary constructor.
 - With inlay hints on, a literal, `null` or `default` argument shows the name of its parameter (`width: 3`).
-- After a refactoring that makes up a name, such as **Introduce local**, the rename dialog opens on it.
+- After a refactoring that makes up a name, such as **Introduce local**, the rename box opens on it.
 - With code selected, the lightbulb offers what applies to the selection: **Extract method**, and on selected fields
   **Generate constructor** and **Generate Equals and GetHashCode**.
 - Parameter info shows the type parameters while typing type arguments (`Dictionary<string, `).
@@ -33,6 +33,7 @@ Notable changes in each Invoklet release. Downloads are on the
   `if`, `while`, `foreach`, `try`/`catch`, `using`, `lock` and more, in C# and Visual Basic.
 - On a C# parameter the lightbulb offers **Move parameter left/right** and **Remove parameter**, which change every
   call in the script to match.
+- Rename (F2) asks for the new name in a box right over the name instead of a dialog.
 - Plugin contract packages 1.3.0 let a language plugin give hover details, rename what a refactoring names, offer
   refactorings for a selection and replace text before the caret on completion.
 

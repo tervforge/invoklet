@@ -23,7 +23,7 @@ namespace Invoklet.Runtime.UI.Tests.App.Windows;
 public class EscapeClosesDialogsTests
 {
     public static TheoryData<string> Dialogs => new(
-        "error", "newfile", "goto", "reload", "revert", "exit", "conflict", "unsaved", "rename", "connection", "secret", "about",
+        "error", "newfile", "goto", "reload", "revert", "exit", "conflict", "unsaved", "connection", "secret", "about",
         "preferences", "nuget", "setup", "secretchange");
 
     private static Window Create(string kind) => kind switch
@@ -36,7 +36,6 @@ public class EscapeClosesDialogsTests
         "exit" => new ExitUnsavedDialog(["a.inv", "b.inv"]),
         "conflict" => new SaveConflictDialog("a.inv"),
         "unsaved" => new UnsavedChangesDialog("a.inv"),
-        "rename" => new RenameSymbolDialog("Name"),
         "connection" => new ConnectionPackageConfirmationDialog("Add it?"),
         "secret" => new SecretAccessDialog("report.inv", "billing", isSave: false),
         "preferences" => new PreferencesWindow(PreferencesViewModel()),

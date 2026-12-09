@@ -156,13 +156,13 @@ public class ExternalFileChangeReloadTests
 
         editor.TextArea.Caret.Offset = caret;
         h.PressRename();
-        await TestWait.WhileAsync(() => h.Dialogs.Count == 0);
-        var dialog = Assert.IsType<RenameSymbolDialog>(Assert.Single(h.Dialogs));
-        dialog.FindControl<TextBox>("NameBox")!.Text = "count";
-        var confirm = dialog.FindControl<Button>("OkButton")!;
+        await TestWait.WhileAsync(() => editor.NameBoxForTests is null);
+        var nameBox = editor.NameBoxForTests!.Box;
+        nameBox.Text = "count";
+        void Confirm() => nameBox.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
         if (reloadDuringConflictCheck)
         {
-            confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Confirm();
             await checking.Task.WaitAsync(TestWait.DefaultTimeout, TestContext.Current.CancellationToken);
         }
 
@@ -171,7 +171,7 @@ public class ExternalFileChangeReloadTests
         if (reloadDuringConflictCheck)
             finishCheck.SetResult(null);
         else
-            confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Confirm();
 
         const string cancelled = "Rename cancelled because the script changed. Try again.";
         var status = ctrl.FindControl<TextBlock>("ExecStatusBlock")!;

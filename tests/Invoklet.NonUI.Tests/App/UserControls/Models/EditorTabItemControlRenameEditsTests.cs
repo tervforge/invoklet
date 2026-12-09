@@ -7,9 +7,7 @@ namespace Invoklet.NonUI.Tests.App.UserControls.Models;
 
 // EditorNavigationMenus.ApplyRenameEdits is the actual
 // edit-application logic behind F2 rename, split out specifically so it's testable against a plain
-// TextDocument without a real modal RenameSymbolDialog in the loop (there's no existing seam to
-// stub ShowDialog in this codebase — see ShowGoToLine/GoToLineDialog, which has no test coverage
-// for the same reason). Symbol resolution itself (which spans to replace) is covered separately by
+// TextDocument without the editor's name box in the loop. Symbol resolution itself (which spans to replace) is covered separately by
 // CSharpIntelliSenseRenameTests.cs.
 [Trait("Platform", "Independent")]
 public class EditorTabItemControlRenameEditsTests

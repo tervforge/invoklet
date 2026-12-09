@@ -167,6 +167,7 @@ public class CodeTextEditor : TextEditor, IDisposable
     // The latest check for an offer, for tests to await.
     internal Task MemberTemplateOfferTask { get; private set; } = Task.CompletedTask;
     internal MemberTemplateOffer? MemberTemplateOfferForTests => _memberOffer;
+    internal InlineNameBox? NameBoxForTests { get; private set; }
 
     private MemberTemplateOffer? _memberOffer;
     private CancellationTokenSource? _memberOfferCts;
@@ -644,6 +645,16 @@ public class CodeTextEditor : TextEditor, IDisposable
         };
         menu.Closed += (_, _) => TextArea.Focus();
         menu.Open(textView);
+    }
+
+    /// <summary>Asks for a new name in a box right over the name at the caret (see <see cref="InlineNameBox"/>): the new
+    /// name, or null when the user kept the old one.</summary>
+    public async Task<string?> AskNameInlineAsync(string currentName)
+    {
+        if (Document is null) return null;
+        var box = NameBoxForTests = new InlineNameBox(this, currentName);
+        try { return await box.AskAsync(GetWordStart(TextArea.Caret.Offset)); }
+        finally { NameBoxForTests = null; }
     }
 
     /// <summary>Puts the lines the selection (or, without one, the caret) touches inside
