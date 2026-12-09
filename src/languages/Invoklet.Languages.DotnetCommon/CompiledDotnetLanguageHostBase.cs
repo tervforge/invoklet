@@ -44,7 +44,7 @@ public delegate IChildProcess DebuggerChildProcessFactory(ExecutionOptions optio
 /// <see cref="ProjectProfile"/>, <see cref="CreateCompiler"/>, <see cref="ApplyKindTransform"/> and <see cref="CalcKindOffset"/> —
 /// see CSharpLanguageHost/VbLanguageHost for how small that makes each one.
 /// </summary>
-public abstract class CompiledDotnetLanguageHostBase : LanguageHostBase
+public abstract class CompiledDotnetLanguageHostBase : LanguageHostBase, IScriptStoreHost
 {
     // How long a script that listens for Stop gets to finish on its own before it is ended.
     internal static readonly TimeSpan DefaultStopGracePeriod = TimeSpan.FromSeconds(3);
@@ -64,6 +64,7 @@ public abstract class CompiledDotnetLanguageHostBase : LanguageHostBase
     private CancellationTokenSource? _runCts;
     private IDapSession? _currentSession;
     private Stream? _currentInputStream;
+    private readonly ScriptStoreRequests _stores;
 
     private IReadOnlyList<IVariableInfo> _lastDebugVariables = [];
 
@@ -103,6 +104,7 @@ public abstract class CompiledDotnetLanguageHostBase : LanguageHostBase
     {
         _options = options;
         _loggerFactory = loggerFactory;
+        _stores = new ScriptStoreRequests(this, loggerFactory.CreateLogger<CompiledDotnetLanguageHostBase>());
         _compilerFactory = compilerFactory ?? ((_, o, lf) => CreateCompiler(o, lf));
         _executionProcessFactory = executionProcessFactory
             ?? new ExecutionChildProcessFactory((options, assemblyPath, parentPid, currentQueryPath, arguments)
@@ -495,20 +497,7 @@ public abstract class CompiledDotnetLanguageHostBase : LanguageHostBase
     public override async Task SendInputAsync(string text, CancellationToken cancellationToken)
     {
         if (_currentInputStream is not { } stream) return;
-        // The answer to a missing secret is kept before the script gets it, so it is there next time.
-        // An empty answer is no secret (the script reports it missing), so nothing is kept.
-        if (Interlocked.Exchange(ref _pendingSecret, null) is { } secret && text.Length > 0)
-        {
-            try
-            {
-                await SaveSecretAsync(secret, text, isSave: false, cancellationToken);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                // The script still gets its value; only keeping it for next time failed.
-                _loggerFactory.CreateLogger<CompiledDotnetLanguageHostBase>().LogWarning(ex, "Could not keep the secret '{Name}' in the Secret Store", secret);
-            }
-        }
+        await _stores.KeepAnswerAsync(text, cancellationToken);
         var bytes = Encoding.UTF8.GetBytes(text + "\n");
         await stream.WriteAsync(bytes, cancellationToken);
         await stream.FlushAsync(cancellationToken);
@@ -541,152 +530,21 @@ public abstract class CompiledDotnetLanguageHostBase : LanguageHostBase
                     break;
                 default:
                     var request = ScriptOutputProtocol.ParseInputRequest(payload);
-                    if (request is { Path: { } pathName, Read: true })
-                    {
-                        _ = AnswerPathAsync(pathName); // Util.GetPath: the script gets one path, never the store
-                        break;
-                    }
-                    if (request is { Secret: { } read, Read: true })
-                    {
-                        _ = AnswerSecretAsync(read); // Util.GetSecret: read here, so the store's key stays in this process
-                        break;
-                    }
-                    if (request is { Secret: { } name } && (request.Value is not null || request.Remove))
-                    {
-                        _ = KeepSecretAsync(name, request.Value); // Util.SetSecret
-                        break;
-                    }
-                    _pendingSecret = request.Secret;
+                    if (_stores.TryAnswer(request, out _)) break;
                     OnInputRequested(request.Prompt, request.IsPassword);
                     break;
             }
         };
     }
 
-    // The secret the script is asking for (Util.GetSecret found none), to keep with the answer.
-    private string? _pendingSecret;
+    Stream? IScriptStoreHost.ScriptInput => _currentInputStream;
+    CancellationToken IScriptStoreHost.RunToken => _runCts?.Token ?? CancellationToken.None;
 
-    // Util.GetSecret: 1 and the value, 0 for none, 2 and why the store can't be read (Base64 after the digit), or 3 when the user
-    // didn't let the script read it, on the script's stdin.
-    private async Task AnswerSecretAsync(string name)
-    {
-        if (_currentInputStream is not { } stream) return;
-        string answer;
-        try
-        {
-            answer = !await MayReadSecretAsync(name) ? "3"
-                : await Task.Run(() => SecretReader?.Invoke(name)) is { } value
-                ? "1" + Convert.ToBase64String(Encoding.UTF8.GetBytes(value))
-                : "0";
-        }
-        catch (Exception ex)
-        {
-            _loggerFactory.CreateLogger<CompiledDotnetLanguageHostBase>().LogWarning(ex, "Could not read the secret '{Name}' from the Secret Store", name);
-            answer = "2" + Convert.ToBase64String(Encoding.UTF8.GetBytes($"Invoklet's Secret Store can't be read: {ex.Message}"));
-        }
-        try
-        {
-            await stream.WriteAsync(Encoding.UTF8.GetBytes(answer + "\n"));
-            await stream.FlushAsync();
-        }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
-        {
-            // The script ended meanwhile.
-        }
-    }
-
-    private SecretAccess RequestSecretAccess(string name, bool isSave) =>
+    SecretAccess IScriptStoreHost.RequestSecretAccess(string name, bool isSave) =>
         _options.SecretContext?.Request(name, isSave)
         ?? new SecretAccess(_options.CurrentQueryPath, name, isSave) { RunIdentity = _runCts };
 
-    private async Task<bool> MayReadSecretAsync(string name)
-    {
-        if (SecretAccessApprover is not { } approve) return true;
-        try
-        {
-            return await approve(RequestSecretAccess(name, isSave: false), _runCts?.Token ?? CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            if (ex is not OperationCanceledException)
-                _loggerFactory.CreateLogger<CompiledDotnetLanguageHostBase>().LogWarning(ex, "Could not ask whether the script may use the secret '{Name}'", name);
-            return false;
-        }
-    }
-
-    private async Task<bool?> SaveSecretAsync(string name, string? value, bool isSave, CancellationToken cancellationToken)
-    {
-        if (ScriptSecretSaver is { } saveScriptSecret)
-            return await saveScriptSecret(RequestSecretAccess(name, isSave), value, cancellationToken);
-        if (SecretSaver is not { } save) return null;
-        if (SecretAccessApprover is not null) return false;
-        await Task.Run(() => save(name, value), cancellationToken);
-        return true;
-    }
-
-    // Util.SetSecret: 1 for saved, 0 for unavailable or a store error, 3 for denied.
-    private async Task KeepSecretAsync(string name, string? value)
-    {
-        if (_currentInputStream is not { } stream) return;
-        bool? kept = null;
-        try
-        {
-            kept = await SaveSecretAsync(name, value, isSave: true, _runCts?.Token ?? CancellationToken.None);
-        }
-        catch (OperationCanceledException) { return; }
-        catch (Exception ex)
-        {
-            _loggerFactory.CreateLogger<CompiledDotnetLanguageHostBase>().LogWarning(ex, "Could not keep the secret '{Name}' in the Secret Store", name);
-        }
-
-        try
-        {
-            await stream.WriteAsync(Encoding.UTF8.GetBytes(kept is true ? "1\n" : kept is false ? "3\n" : "0\n"));
-            await stream.FlushAsync();
-        }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
-        {
-            // The script ended meanwhile.
-        }
-    }
-
-    // Util.GetPath: 1 and the path, 0 for none, 2 and why the store can't be read, or 4 and why the name isn't valid (Base64 after the
-    // digit), on the script's stdin. Reading needs nobody's say: a path is no secret, and the script gets only the one it names.
-    private async Task AnswerPathAsync(string name)
-    {
-        if (_currentInputStream is not { } stream) return;
-        string answer;
-        try
-        {
-            var valid = PathStoreRules.Name(name);
-            answer = await Task.Run(() => PathReader?.Invoke(valid)) is { } path ? "1" + Base64(path) : "0";
-        }
-        catch (ArgumentException ex)
-        {
-            answer = "4" + Base64(ex.Message);
-        }
-        catch (Exception ex)
-        {
-            _loggerFactory.CreateLogger<CompiledDotnetLanguageHostBase>().LogWarning(ex, "Could not read the path '{Name}' from the Path Store", name);
-            answer = "2" + Base64($"Invoklet's Path Store can't be read: {ex.Message}");
-        }
-        await AnswerAsync(stream, answer);
-    }
-
     private static string Base64(string text) => Convert.ToBase64String(Encoding.UTF8.GetBytes(text));
-
-    private static async Task AnswerAsync(Stream stream, string answer)
-    {
-        try
-        {
-            await stream.WriteAsync(Encoding.UTF8.GetBytes(answer + "\n"));
-            await stream.FlushAsync();
-        }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
-        {
-            // The script ended meanwhile.
-        }
-    }
 
     private static void EmitDiagnostics(IReadOnlyList<IDiagnostic> diagnostics, OutputReceivedHandler? handler)
     {
