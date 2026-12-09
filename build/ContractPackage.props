@@ -7,7 +7,7 @@
     <!-- Both: a plugin built for .NET 10 keeps referencing them, and a plugin built for .NET 10 loads in an Invoklet on .NET 11. -->
     <TargetFramework></TargetFramework>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <InvokletContractsVersion>1.2.1</InvokletContractsVersion>
+    <InvokletContractsVersion>1.3.0</InvokletContractsVersion>
     <IsPackable>true</IsPackable>
     <PackageId>$(MSBuildProjectName)</PackageId>
     <Version>$(InvokletContractsVersion)</Version>
