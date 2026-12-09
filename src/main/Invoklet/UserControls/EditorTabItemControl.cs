@@ -43,7 +43,7 @@ using IBreakpoint = Invoklet.Contracts.Debugging.IBreakpoint;
 
 namespace Invoklet.UserControls;
 
-public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEventView, IScriptRunSessionView, IEditorDebugStopView
+public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEventView, IScriptRunSessionView, IEditorDebugStopView, IScriptSettingsView
 {
     private readonly ILanguageHostRegistry _registry;
     private readonly ScriptHostRunner _hostRunner;
@@ -84,6 +84,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
     private int _inputPromptGeneration;
     private readonly WatchEvaluator _watchEvaluator;
     private readonly EditorDebugStops _debugStops;
+    private readonly ScriptSettingsEditor _settings;
     // Schema warm-up is owned by this tab; closing or superseding it must stop the read.
     private CancellationTokenSource? _connectionSchemaWarmupCts;
     private readonly object _connectionSchemaRefreshLock = new();
@@ -163,6 +164,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         var editor = new CodeTextEditor { Background = _themeService.GetBrush("Invoklet.Editor.BackgroundBrush") };
         State = new EditorTabState(editor);
         _debugStops = new EditorDebugStops(this);
+        _settings = new ScriptSettingsEditor(this, _connectionDrivers);
         _watchEvaluator = new WatchEvaluator(() => State.CurrentDebugCtx, w => _vm.DebugPanel.WatchExpressions.Contains(w));
         SetupResultsOutput(themeService, prefs);
 
@@ -198,7 +200,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         };
         editor.TextArea.TextEntered += _textEnteredHandler;
 
-        _selectedKindSub = _vm.WhenAnyValue(x => x.SelectedKind).Subscribe(OnSelectedKindChanged);
+        _selectedKindSub = _vm.WhenAnyValue(x => x.SelectedKind).Subscribe(_settings.ChangeKind);
         _filePath = _vm.FilePath;
         _filePathSub = _vm.WhenAnyValue(x => x.FilePath).Skip(1).Subscribe(OnFilePathChanged);
         // Another target framework can mean other compile assets of the same packages.
@@ -2096,39 +2098,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
     private void RefreshIntelliSenseKind()
         => _intelliSense?.UpdateKind(State.MdRunDocument?.FrontMatter.Kind ?? MdRunKind.Statements);
 
-    // Adds namespaces to the .inv front matter's `namespaces:` list (compiled in as `global using` —
-    // see docs/ImplementationPlanRPad.md) instead of inserting `using X;` text into the script, and
-    // persists + re-syncs IntelliSense immediately so the fix's effect (squiggle gone) is visible
-    // right away rather than waiting for the next save/run.
-    private void AddGlobalUsings(IReadOnlyList<string> usings)
-    {
-        var rpad = State.MdRunDocument;
-        if (rpad is null) return;
-
-        if (!FrontMatterEdits.AddNamespaces(rpad.FrontMatter, usings)) return;
-
-        RefreshIntelliSenseUsings();
-        _intelliSense?.NotifyTextChanged(State.Editor.Text);
-        CommitMetadataChange();
-    }
-
-    // FrontMatter.Kind is the source of truth (like usings/packages/references above) — SelectedKind
-    // is just the combobox's mirror of it. Guards against writing on the initial sync in
-    // SetDocumentContent (which sets SelectedKind from the same value already on FrontMatter.Kind)
-    // and only reacts to genuine user-driven changes.
-    private void OnSelectedKindChanged(string? kind)
-    {
-        var rpad = State.MdRunDocument;
-        if (rpad is null || kind is null) return;
-        if (!Enum.TryParse(kind, out MdRunKind parsedKind) || rpad.FrontMatter.Kind == parsedKind) return;
-
-        rpad.FrontMatter.Kind = parsedKind;
-        ApplyKindTemplate(parsedKind);
-        RefreshIntelliSenseKind();
-        UpdateProjectInfoBlock();
-        _intelliSense?.NotifyTextChanged(State.Editor.Text);
-        CommitMetadataChange();
-    }
+    private void AddGlobalUsings(IReadOnlyList<string> usings) => _settings.AddUsings(usings);
 
     // Switching to Program gives an empty script its Main skeleton and wraps existing statements in
     // Main (the language decides how; see ILanguageHostFactory.CodeForKind) — one replacement, so a
@@ -2154,29 +2124,24 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         // The new target's references, C# version and symbols apply to the text already in the
         // editor: analyse it again once they are in, as the squiggles would otherwise wait for the next edit.
         RefreshIntelliSenseContext(reanalyze: true);
-        if (_syncingSdk || sdk is null || State.MdRunDocument is not { } rpad) return;
-
-        var target = ReferenceEquals(sdk, _vm.LatestSdk) ? TargetSdk.Default : TargetSdkResolver.ToTarget(sdk);
-        if (target == rpad.FrontMatter.TargetSdk) return;
-        // A connection's packages follow the framework (EF Core 8 on net8.0): left as they were, the script wouldn't restore.
-        var retargeted = ConnectionPackages.Retarget(rpad.FrontMatter.Connections, _connectionDrivers, rpad.FrontMatter.Packages,
-            rpad.FrontMatter.TargetSdk.ToString(), target.ToString());
-        foreach (var (id, version) in retargeted) rpad.FrontMatter.Packages[id] = new Package(version);
-        rpad.FrontMatter.TargetSdk = target;
-        if (retargeted.Count > 0) RefreshIntelliSenseContext(reanalyze: true);
-        UpdateProjectInfoBlock();
-        CommitMetadataChange();
+        if (!_syncingSdk) _settings.ChangeSdk(sdk);
     }
 
     private void OnSelectedArgumentSetChanged(string? choice)
     {
-        if (_syncingArgumentSet || choice is null || State.MdRunDocument is not { } rpad) return;
-        var selected = choice == "Defaults" ? null : choice;
-        if (rpad.FrontMatter.SelectedArgumentSet == selected) return;
-        rpad.FrontMatter.SelectedArgumentSet = selected;
-        RefreshIntelliSenseArguments();
-        CommitMetadataChange();
+        if (!_syncingArgumentSet) _settings.ChangeArgumentSet(choice);
     }
+
+    MdRunFrontMatter? IScriptSettingsView.FrontMatter => State.MdRunDocument?.FrontMatter;
+    DotnetSdk? IScriptSettingsView.LatestSdk => _vm.LatestSdk;
+    void IScriptSettingsView.ApplyKindTemplate(MdRunKind kind) => ApplyKindTemplate(kind);
+    void IScriptSettingsView.RefreshUsings() => RefreshIntelliSenseUsings();
+    void IScriptSettingsView.RefreshArguments() => RefreshIntelliSenseArguments();
+    void IScriptSettingsView.RefreshKind() => RefreshIntelliSenseKind();
+    void IScriptSettingsView.RefreshContext() => RefreshIntelliSenseContext(reanalyze: true);
+    void IScriptSettingsView.Reanalyze() => _intelliSense?.NotifyTextChanged(State.Editor.Text);
+    void IScriptSettingsView.ShowProjectInfo() => UpdateProjectInfoBlock();
+    void IScriptSettingsView.Commit() => CommitMetadataChange();
 
     // "{Kind} · {TargetSdk}" status-bar readout for the currently open .inv —
     // called on open (SetDocumentContent) and again whenever the kind combobox changes it.
