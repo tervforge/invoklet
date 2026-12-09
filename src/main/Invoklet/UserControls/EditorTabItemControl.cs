@@ -1578,7 +1578,11 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
                 return;
             }
 
-            var offset = editor.TextArea.Caret.Offset;
+            // A selection asks for what applies to it (Extract method), a bare caret for what applies there.
+            var selection = editor.TextArea.Selection;
+            var (offset, length) = selection.IsEmpty || selection.Segments.Count() != 1
+                ? (editor.TextArea.Caret.Offset, 0)
+                : (selection.SurroundingSegment.Offset, selection.SurroundingSegment.Length);
             // a snapshot, materialized only if this caret position survives the debounce — every typed
             // character moves the caret, and editor.Text here copied the whole document per keystroke
             var snapshot = editor.Document.CreateSnapshot();
@@ -1588,7 +1592,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
                 try
                 {
                     string? text = null; // read once the position survives the debounce
-                    var result = await refactoringRequests.RequestAsync(() => text = snapshot.Text, offset);
+                    var result = await refactoringRequests.RequestAsync(() => text = snapshot.Text, offset, length);
 
                     await Dispatcher.InvokeAsync(() =>
                     {

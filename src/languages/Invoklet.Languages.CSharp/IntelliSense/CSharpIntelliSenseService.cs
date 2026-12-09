@@ -221,7 +221,10 @@ public sealed class CSharpIntelliSenseService : IIntelliSenseService
     // ── Refactorings, fixes and missing usings ─────────────
 
     public Task<IReadOnlyList<ICodeFixInfo>?> GetRefactoringsAsync(string code, int position, CancellationToken ct = default)
-        => _refactorings.GetRefactoringsAsync(code, position, ct);
+        => _refactorings.GetRefactoringsAsync(code, position, 0, ct);
+
+    public Task<IReadOnlyList<ICodeFixInfo>?> GetRefactoringsAsync(string code, int start, int length, CancellationToken ct = default)
+        => _refactorings.GetRefactoringsAsync(code, start, length, ct);
 
     public Task<IMaterializedFix?> MaterializeFixAsync(string code, string key, CancellationToken ct = default)
         => _refactorings.MaterializeFixAsync(code, key, ct);

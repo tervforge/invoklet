@@ -16,7 +16,8 @@ internal sealed class RefactoringRequests(IIntelliSenseService intelliSense, Tim
     private long _generation;
 
     /// <param name="text">Reads the text of the document; called only if the position survives the debounce, so it costs nothing per keystroke.</param>
-    public async Task<RefactoringResult> RequestAsync(Func<string> text, int offset)
+    /// <param name="length">The length of the selection starting at <paramref name="offset"/>; 0 for a bare caret.</param>
+    public async Task<RefactoringResult> RequestAsync(Func<string> text, int offset, int length = 0)
     {
         using var request = new CancellationTokenSource();
         var generation = Supersede(request);
@@ -24,7 +25,9 @@ internal sealed class RefactoringRequests(IIntelliSenseService intelliSense, Tim
         try
         {
             await Task.Delay(debounce, token);
-            var refactorings = await intelliSense.GetRefactoringsAsync(text(), offset, token);
+            var refactorings = length == 0
+                ? await intelliSense.GetRefactoringsAsync(text(), offset, token)
+                : await intelliSense.GetRefactoringsAsync(text(), offset, length, token);
             token.ThrowIfCancellationRequested();
             return new RefactoringResult(refactorings, generation);
         }

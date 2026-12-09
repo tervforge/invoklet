@@ -142,6 +142,22 @@ public class CSharpIntelliSenseRefactoringsTests
     }
 
     [Fact]
+    public async Task GetRefactoringsAsync_ForSelectedStatements_Should_ExtractAMethodAndPointAtItsName()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string statements = "var a = 1;\nvar b = a + 2;\n";
+        const string code = "int Total()\n{\n" + statements + "return 3;\n}\nConsole.WriteLine(Total());\n";
+        var ct = TestContext.Current.CancellationToken;
+
+        var refactorings = await service.GetRefactoringsAsync(code, code.IndexOf(statements, StringComparison.Ordinal), statements.Length, ct);
+        var extract = Assert.Single(refactorings!, r => r.Title.StartsWith("Extract method", StringComparison.OrdinalIgnoreCase));
+        var materialized = await service.MaterializeFixAsync(code, extract.Key, ct);
+
+        var offset = Assert.IsType<int>(materialized!.RenameOffset);
+        Assert.StartsWith("NewMethod(", materialized.NewCode[offset..], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task MaterializeFixAsync_Should_NotPointAnywhere_WhenTheRefactoringNamesNothing()
     {
         using var service = new CSharpIntelliSenseFixture().CreateSut();
