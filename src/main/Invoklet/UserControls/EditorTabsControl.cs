@@ -43,6 +43,7 @@ public partial class EditorTabsControl : UserControl, IDisposable, ITabDiskHost,
     private readonly IThemeService? _themeService;
     private readonly IWindowService? _windowService;
     private readonly ILanguageHostRegistry? _registry;
+    private readonly TabEditorServices? _editorServices;
     private readonly IPreferencesService? _prefs;
     private readonly IBuildCacheService? _buildCache;
 
@@ -74,6 +75,7 @@ public partial class EditorTabsControl : UserControl, IDisposable, ITabDiskHost,
         _themeService = themeService;
         _windowService = windowService;
         _registry = registry;
+        _editorServices = new TabEditorServices(registry, runLogger);
         _prefs = prefs;
         _buildCache = buildCache;
         _runLogger = runLogger;
@@ -543,80 +545,26 @@ public partial class EditorTabsControl : UserControl, IDisposable, ITabDiskHost,
 
     // ── Helpers ────────────────────────────────────────────────────────────────
 
-    // Each tab gets its own editor services from its language's module: they are stateful (one
-    // workspace and document per instance — each script can reference different NuGet packages), so
-    // a shared instance would let one tab's references and last-synced text stomp another tab's.
-    // Creating one can be real disk/CPU work with no Avalonia dependency (C# loads metadata for every
-    // BCL assembly), so it runs off the UI thread instead of freezing the app on open.
-    //
     // The language comes from the file's own front matter (the same cheap parse EditorsTabItemControl.
-    // SetDocumentContent does again later) or, for a brand-new, never-saved tab (vm.FilePath is null,
-    // nothing to peek), from the tab's own pending choice — a new VB tab must not get the services of
-    // the default language. An invalid document (PeekDocumentLanguage → null) opens as raw text, and a
-    // language without editor services gets none: both without any language-specific test here.
-    // A creation cancelled because the tab closed comes back as null.
-    private async Task<IIntelliSenseService?> CreateIntelliSenseAsync(EditorTabItemViewModel vm, CancellationToken cancellationToken)
+    // SetDocumentContent does again later) or, for a brand-new, never-saved tab, from the tab's own
+    // pending choice — a new VB tab must not get the services of the default language. An invalid
+    // document (PeekDocumentLanguage → null) opens as raw text. Creating the services can be real
+    // disk/CPU work with no Avalonia dependency, so it runs off the UI thread.
+    private Task<IIntelliSenseService?> CreateIntelliSenseAsync(EditorTabItemViewModel vm, CancellationToken cancellationToken)
     {
+        if (_editorServices is not { } services) return Task.FromResult<IIntelliSenseService?>(null);
         var language = vm.RestoredRecovery is { } recovered
             ? recovered.Document?.FrontMatter.Language
             : vm.FilePath is null ? vm.NewFileLanguage : MdRunFilePeek.PeekDocumentLanguage(vm.FilePath);
-        if (_registry is not { } registry || language is not { } known || known == MdRunLanguage.Unknown) return null;
-        var id = known.ToLanguageId();
-
-        var work = registry.CreateIntelliSenseAsync(id, cancellationToken);
-        // The tab must not wait for a creation that never ends or ignores the cancellation (a language's start-up that hangs would
-        // keep the tab, and the splash screen behind it, for ever): after the timeout, or once the tab is closed, it goes on without
-        // services, and whatever the creation returns later is disposed by whoever it reaches.
-        using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var finished = await Task.WhenAny(work, Task.Delay(ServiceCreationTimeout, timer.Token));
-        await timer.CancelAsync(); // the timer of a creation that finished in time must not run on
-        if (!ReferenceEquals(finished, work))
-        {
-            _ = work.ContinueWith(late => DisposeLate(late, id), TaskScheduler.Default);
-            if (!cancellationToken.IsCancellationRequested)
-                _runLogger?.LogWarning("The editor services of {Language} were not ready after {Timeout}; the tab opens without them.", id, ServiceCreationTimeout);
-            return null;
-        }
-
-        try
-        {
-            return await work;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return null;
-        }
-        catch (Exception ex)
-        {
-            // A language whose services cannot start must not take the application down from an async void handler: the tab opens
-            // as plain text.
-            _runLogger?.LogWarning(ex, "The editor services of {Language} could not be created; the tab opens without them.", id);
-            return null;
-        }
-    }
-
-    // What a creation returns after nobody is waiting for it any more. A failure to dispose it is logged: nothing else can see it.
-    private void DisposeLate(Task<IIntelliSenseService?> late, string language)
-    {
-        // Nobody awaits a creation the tab stopped waiting for: its failure is logged here, not left unobserved.
-        if (late.IsFaulted)
-        {
-            _runLogger?.LogWarning(late.Exception, "The editor services of {Language} that arrived late could not be created.", language);
-            return;
-        }
-        if (!late.IsCompletedSuccessfully) return; // cancelled
-        try
-        {
-            late.Result?.Dispose();
-        }
-        catch (Exception ex)
-        {
-            _runLogger?.LogWarning(ex, "The editor services of {Language} that arrived late could not be disposed.", language);
-        }
+        return services.CreateAsync(language, cancellationToken);
     }
 
     /// <summary>How long a tab waits for the editor services of its language before it opens without them.</summary>
-    internal TimeSpan ServiceCreationTimeout { get; set; } = TimeSpan.FromSeconds(60);
+    internal TimeSpan ServiceCreationTimeout
+    {
+        get => _editorServices?.Timeout ?? TimeSpan.Zero;
+        set { if (_editorServices is not null) _editorServices.Timeout = value; }
+    }
 
     // Avalonia controls (CodeTextEditor, InitializeComponent, ...) must be constructed on the
     // UI thread, so the control itself is created here, synchronously.
