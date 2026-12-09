@@ -158,6 +158,22 @@ public class CSharpIntelliSenseRefactoringsTests
     }
 
     [Fact]
+    public async Task GetRefactoringsAsync_ForSelectedFields_Should_GenerateAConstructorAndEqualityFromThem()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string fields = "    private readonly string _name;\n    private readonly int _age;\n";
+        const string code = "class Person\n{\n" + fields + "}\n";
+        var ct = TestContext.Current.CancellationToken;
+
+        var refactorings = await service.GetRefactoringsAsync(code, code.IndexOf(fields, StringComparison.Ordinal), fields.Length, ct);
+
+        var constructor = Assert.Single(refactorings!, r => r.Title == "Generate constructor 'Person(string name, int age)'");
+        Assert.Contains(refactorings!, r => r.Title == "Generate Equals and GetHashCode");
+        var materialized = await service.MaterializeFixAsync(code, constructor.Key, ct);
+        Assert.Contains("public Person(string name, int age)", materialized!.NewCode, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task MaterializeFixAsync_Should_NotPointAnywhere_WhenTheRefactoringNamesNothing()
     {
         using var service = new CSharpIntelliSenseFixture().CreateSut();

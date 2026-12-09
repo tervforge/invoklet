@@ -22,9 +22,18 @@ Notable changes in each Invoklet release. Downloads are on the
   of a primary constructor.
 - With inlay hints on, a literal, `null` or `default` argument shows the name of its parameter (`width: 3`).
 - After a refactoring that makes up a name, such as **Introduce local**, the rename dialog opens on it.
+- With code selected, the lightbulb offers what applies to the selection: **Extract method**, and on selected fields
+  **Generate constructor** and **Generate Equals and GetHashCode**.
+- Parameter info shows the type parameters while typing type arguments (`Dictionary<string, `).
+- After a dot, completion offers extension methods of namespaces not imported yet (`ToImmutableArray`) and adds the
+  using when one is accepted.
+- Postfix templates after a dot: `items.foreach`, `.var`, `.if`, `.not`, `.notnull`, `.return`, `.await` and more
+  wrap the expression already written.
 
 ### Changed
 
+- Completion ranks a CamelHumps match (`sbu` for `StringBuilder`) above a name that merely contains the letters,
+  and among equal matches prefers the name accepted most recently.
 - `Dump()` of a list whose items are of different types shows each item with its own members, instead of
   the first item's columns with an error for every other type.
 - Invoklet runs on .NET 11. Plugins built for .NET 10 keep working, and plugin contract packages 1.2.1 target both
