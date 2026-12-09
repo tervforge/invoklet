@@ -360,7 +360,10 @@ internal static class DumpRenderer
             }
             else
             {
-                var props = GetMembers(firstNonNull!.GetType(), options);
+                // Items of different types (a union's cases, a base class's subtypes) have no columns in common: each gets its own grid.
+                var props = items.Take(shownCount).All(x => x is null || x.GetType() == firstNonNull!.GetType())
+                    ? GetMembers(firstNonNull!.GetType(), options)
+                    : [];
 
                 if (props.Length == 0)
                 {

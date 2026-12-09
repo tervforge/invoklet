@@ -62,6 +62,16 @@ public class DumpRendererUnionTests
     }
 
     [Fact]
+    public void Render_UnionsOfDifferentCasesInAList_ShowEachCaseWithItsOwnMembers()
+    {
+        var result = Rendered(new List<Pet> { new Cat("Tom"), new Dog(7) }, null);
+
+        Assert.Contains("Name", result);
+        Assert.Contains("Age", result);
+        Assert.DoesNotContain("dp-error", result);
+    }
+
+    [Fact]
     public void Render_AUnionInAnObject_ShowsTheCaseAsTheMember()
     {
         Assert.Equal(Rendered(new { Pet = new Cat("Tom") }, null), Rendered(new { Pet = (Pet)new Cat("Tom") }, null));
