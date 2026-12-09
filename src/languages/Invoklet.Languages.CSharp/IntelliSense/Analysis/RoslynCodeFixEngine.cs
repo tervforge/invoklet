@@ -115,6 +115,8 @@ internal sealed class RoslynCodeFixEngine
             if (languages != null && languages.Contains(LanguageNames.CSharp))
                 refactoringProviders.Add(provider);
         }
+        // Invoklet's own refactorings, which are not MEF parts.
+        refactoringProviders.Add(new ParameterSignatureRefactoringProvider());
         _refactoringProviders = refactoringProviders;
     }
 

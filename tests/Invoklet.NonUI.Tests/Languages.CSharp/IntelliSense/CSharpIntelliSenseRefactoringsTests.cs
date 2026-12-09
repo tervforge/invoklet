@@ -326,4 +326,57 @@ public class CSharpIntelliSenseRefactoringsTests
 
         Assert.Null(usings);
     }
+
+    private static async Task<string> ApplyRefactoringAsync(string code, string at, string title)
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        var ct = TestContext.Current.CancellationToken;
+        var refactorings = await service.GetRefactoringsAsync(code, code.IndexOf(at, StringComparison.Ordinal), ct);
+        var refactoring = Assert.Single(refactorings!, r => r.Title == title);
+        return (await service.MaterializeFixAsync(code, refactoring.Key, ct))!.NewCode;
+    }
+
+    [Fact]
+    public async Task MoveParameter_Should_ReorderTheDeclarationAndEveryCall()
+    {
+        const string code = "int Area(int width, int height) => width * height;\nvar a = Area(2, Area(3, 4));\nvar b = Area(height: 5, width: 6);\n";
+
+        var moved = await ApplyRefactoringAsync(code, "height)", "Move parameter 'height' left");
+
+        Assert.Equal("int Area(int height, int width) => width * height;\nvar a = Area(Area(4, 3), 2);\nvar b = Area(height: 5, width: 6);\n", moved);
+    }
+
+    [Fact]
+    public async Task MoveParameter_Should_NameAnArgument_WhoseNeighbourIsOmitted()
+    {
+        const string code = "class C\n{\n    void M(int a = 1, int b = 2) { }\n    void N() => M(7);\n}\n";
+
+        var moved = await ApplyRefactoringAsync(code, "int a", "Move parameter 'a' right");
+
+        Assert.Contains("void M(int b = 2, int a = 1)", moved, StringComparison.Ordinal);
+        Assert.Contains("M(a: 7)", moved, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RemoveParameter_Should_RemoveItsArguments_FromConstructorCalls()
+    {
+        const string code = "class P\n{\n    public P(string name, int age, params string[] tags) { }\n}\nvar p = new P(\"a\", 3, \"x\", \"y\");\nP q = new(\"b\", age: 4);\n";
+
+        var removed = await ApplyRefactoringAsync(code, "int age", "Remove parameter 'age'");
+
+        Assert.Contains("public P(string name, params string[] tags)", removed, StringComparison.Ordinal);
+        Assert.Contains("new P(\"a\", \"x\", \"y\")", removed, StringComparison.Ordinal);
+        Assert.Contains("new(\"b\")", removed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ChangeSignature_Should_NotBeOffered_ForAnOverride()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string code = "class C\n{\n    public override bool Equals(object? obj) => false;\n    public override int GetHashCode() => 0;\n}\n";
+
+        var refactorings = await service.GetRefactoringsAsync(code, code.IndexOf("object?", StringComparison.Ordinal), TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain(refactorings ?? [], r => r.Title.Contains("parameter 'obj'", StringComparison.Ordinal));
+    }
 }
