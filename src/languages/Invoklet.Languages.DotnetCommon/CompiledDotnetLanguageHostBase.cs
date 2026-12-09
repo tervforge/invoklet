@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 using Invoklet.Build.Core.Models;
 using Invoklet.Build.Core.ProcessRunners;
 using Invoklet.Contracts;
@@ -47,16 +46,6 @@ public delegate IChildProcess DebuggerChildProcessFactory(ExecutionOptions optio
 /// </summary>
 public abstract class CompiledDotnetLanguageHostBase : LanguageHostBase
 {
-    // New format: Record Separator + base64 — see Invoklet.Runtime.ObjectExtensions.DumpLinePrefixChar.
-    private const char RsPrefix = '\x1e';
-
-    // ASCII Unit Separator + base64 JSON — see Invoklet.Runtime.Util.InputRequestPrefixChar.
-    private const char InputRequestPrefix = '\x1f';
-
-    // ASCII Group Separator — see Invoklet.Runtime.Util.CancelListeningPrefixChar: the script asked for
-    // Util.CancellationToken, so Stop asks it to finish (RequestStop) before ending it.
-    private const char CancelListeningPrefix = '\x1d';
-
     // How long a script that listens for Stop gets to finish on its own before it is ended.
     internal static readonly TimeSpan DefaultStopGracePeriod = TimeSpan.FromSeconds(3);
 
@@ -527,21 +516,14 @@ public abstract class CompiledDotnetLanguageHostBase : LanguageHostBase
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    // Recognizes both sentinel-prefixed lines a running script can emit on stdout: RsPrefix for
-    // ObjectExtensions.Dump (DumpHtml, unconditional) and InputRequestPrefix for Util.ReadLine/
-    // GetSecret/SetSecret (only while _currentInputStream is set, i.e. while a script Invoklet started runs).
-    //
-    // A record is recognized anywhere in a stdout line, not only at its start: a script that wrote
-    // text without a line break (Console.Write) before calling Dump/ReadLine leaves the record after
-    // that text. The text before it is delivered as a partial line. To keep arbitrary output from being
-    // taken for a record, the sentinel must be followed by the rest of the line being a valid base64
-    // payload (the cancel marker: nothing at all).
+    // Takes the records of ScriptOutputProtocol out of the script's stdout: a Dump becomes DumpHtml, a request for input is
+    // answered or shown, and the rest of the line is delivered as it was.
     private OutputReceivedHandler? WrapWithSentinelDetection(OutputReceivedHandler? handler)
     {
         if (handler is null) return null;
         return (data, kind) =>
         {
-            if (kind != OutputKind.StandardOutput || !TryFindRecord(data, out int at))
+            if (kind != OutputKind.StandardOutput || !ScriptOutputProtocol.TryFindRecord(data, _currentInputStream is not null, out int at))
             {
                 handler(data, kind);
                 return;
@@ -551,14 +533,14 @@ public abstract class CompiledDotnetLanguageHostBase : LanguageHostBase
             string payload = data[(at + 1)..];
             switch (data[at])
             {
-                case RsPrefix:
+                case ScriptOutputProtocol.DumpPrefix:
                     handler(payload, OutputKind.DumpHtml);
                     break;
-                case CancelListeningPrefix:
+                case ScriptOutputProtocol.CancelListeningPrefix:
                     _scriptListensForStop = true;
                     break;
                 default:
-                    var request = ParseInputRequest(payload);
+                    var request = ScriptOutputProtocol.ParseInputRequest(payload);
                     if (request is { Path: { } pathName, Read: true })
                     {
                         _ = AnswerPathAsync(pathName); // Util.GetPath: the script gets one path, never the store
@@ -579,36 +561,6 @@ public abstract class CompiledDotnetLanguageHostBase : LanguageHostBase
                     break;
             }
         };
-    }
-
-    private bool TryFindRecord(string line, out int index)
-    {
-        for (int i = 0; i < line.Length; i++)
-        {
-            char c = line[i];
-            ReadOnlySpan<char> payload = line.AsSpan(i + 1);
-            bool isRecord = c switch
-            {
-                RsPrefix => IsBase64Payload(payload),
-                CancelListeningPrefix => payload.IsEmpty,
-                InputRequestPrefix => _currentInputStream is not null && IsBase64Payload(payload),
-                _ => false,
-            };
-            if (isRecord)
-            {
-                index = i;
-                return true;
-            }
-        }
-        index = -1;
-        return false;
-    }
-
-    // The payload is trimmed as the consumers do (a stray CR or space must not hide a record).
-    private static bool IsBase64Payload(ReadOnlySpan<char> payload)
-    {
-        payload = payload.Trim();
-        return !payload.IsEmpty && Convert.TryFromBase64Chars(payload, new byte[payload.Length], out _);
     }
 
     // The secret the script is asking for (Util.GetSecret found none), to keep with the answer.
@@ -736,30 +688,6 @@ public abstract class CompiledDotnetLanguageHostBase : LanguageHostBase
         }
     }
 
-    private static (string? Prompt, bool IsPassword, string? Secret, string? Value, bool Remove, bool Read, string? Path) ParseInputRequest(string base64)
-    {
-        try
-        {
-            var json = Encoding.UTF8.GetString(Convert.FromBase64String(base64));
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-            var prompt = root.TryGetProperty("Prompt", out var p) && p.ValueKind == JsonValueKind.String
-                ? p.GetString()
-                : null;
-            var isPassword = root.TryGetProperty("IsPassword", out var ip) && ip.ValueKind == JsonValueKind.True;
-            var secret = root.TryGetProperty("Secret", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() : null;
-            var value = root.TryGetProperty("Value", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-            var remove = root.TryGetProperty("Remove", out var r) && r.ValueKind == JsonValueKind.True;
-            var read = root.TryGetProperty("Read", out var rd) && rd.ValueKind == JsonValueKind.True;
-            var path = root.TryGetProperty("Path", out var pa) && pa.ValueKind == JsonValueKind.String ? pa.GetString() : null;
-            return (prompt, isPassword, secret, value, remove, read, path);
-        }
-        catch (Exception)
-        {
-            return (null, false, null, null, false, false, null);
-        }
-    }
-
     private static void EmitDiagnostics(IReadOnlyList<IDiagnostic> diagnostics, OutputReceivedHandler? handler)
     {
         if (handler is null) return;
@@ -833,7 +761,7 @@ public abstract class CompiledDotnetLanguageHostBase : LanguageHostBase
         private static bool HoldsRecord(StringBuilder pending)
         {
             for (int i = 0; i < pending.Length; i++)
-                if (pending[i] is RsPrefix or InputRequestPrefix) return true;
+                if (pending[i] is ScriptOutputProtocol.DumpPrefix or ScriptOutputProtocol.InputRequestPrefix) return true;
             return false;
         }
 
