@@ -25,6 +25,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\main\Invoklet\Invoklet.csproj" />
+    <Compile Include="../fixtures/connections/*.cs" Link="Fixtures/Connections/%(Filename)%(Extension)" />
     <!-- ControlClick lives in the macOS integration; its tests run on every OS. -->
     <ProjectReference Include="..\..\src\desktop\Invoklet.Desktop.MacOS\Invoklet.Desktop.MacOS.csproj" />
     <!-- The sample connector of the plugin documentation: built and copied here, never referenced, so only the plugin host loads it. -->

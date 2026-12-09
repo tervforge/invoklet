@@ -235,13 +235,56 @@ public partial class AssemblyExplorerWindow : Window
         _searchIndex = new AssemblySearchIndex(() => Browser);
 
         BrowseButton.Click += async (_, _) => await BrowseAsync();
+        WireDocumentTabs();
+        WireToolbar();
+        WireAssemblyTree();
+        WireAnalysisPanel();
+        WireWindowKeys();
+        WireSearch();
 
-        // the tab strip: picking a tab shows it, its × closes it (a Button inside the item template)
+        var editor = CreateCodeView(themeService);
+        EditorHost.Content = editor;
+        Closed += (_, _) => editor.Dispose();
+        ApplyKeyBindings();
+
+        // Same reasoning as EditorTabItemControl's own onAttached dance: SetLanguage calls Redraw()
+        // internally, which needs the editor already in the visual tree.
+        // A shown window: a theme change recolours its code at once.
+        void OnThemeChanged(ActiveTheme theme)
+        {
+            editor.SetTheme(theme.Editor.RawTheme);
+            editor.Background = themeService.GetBrush("Invoklet.Editor.BackgroundBrush");
+        }
+        themeService.ThemeChanged += OnThemeChanged;
+        Closed += (_, _) => themeService.ThemeChanged -= OnThemeChanged;
+        Closed += (_, _) => _closedCts.Cancel();
+
+        EventHandler<VisualTreeAttachmentEventArgs>? onAttached = null;
+        onAttached = (_, _) =>
+        {
+            editor.AttachedToVisualTree -= onAttached;
+            editor.SetLanguage(themeService.CurrentTheme.Editor.RawTheme, ".cs");
+            if (_pendingInitialResult is { } initial)
+            {
+                // decompiled as default C#; the row and target may already be known
+                Show(initial, _initialPageRow, _initialPageTarget, DecompilerView.Default);
+                if (_initialPageRow is not null) SelectSilently(_initialPageRow);
+                Track(RefreshCurrentAsync()); // with a target, in the current view if that's another one
+            }
+        };
+        editor.AttachedToVisualTree += onAttached;
+        RefreshTabStrip();
+    }
+
+    // The tab strip: picking a tab shows it, its × or a middle-click closes it.
+    private void WireDocumentTabs()
+    {
         DocumentTabs.SelectionChanged += (_, _) =>
         {
             if (!_syncingTabStrip && DocumentTabs.SelectedItem is TabHeader { Tab: DocumentTab tab } && tab != _activeTab)
                 ActivateTab(tab);
         };
+        // its × is a Button inside the item template
         DocumentTabs.AddHandler(Button.ClickEvent, (_, e) =>
         {
             if (e.Source is Button { DataContext: TabHeader { Tab: DocumentTab tab } })
@@ -259,18 +302,11 @@ public partial class AssemblyExplorerWindow : Window
             e.Handled = true;
             CloseTab(tab);
         }, RoutingStrategies.Tunnel);
+    }
 
-        // middle-click or Ctrl+click on a tree row opens it in a new tab
-        TypeTree.AddHandler(PointerPressedEvent, (_, e) =>
-        {
-            var point = e.GetCurrentPoint(TypeTree);
-            var newTab = point.Properties.IsMiddleButtonPressed
-                         || (point.Properties.IsLeftButtonPressed && e.KeyModifiers == Keyboard.CommandModifier);
-            if (!newTab || (e.Source as Visual)?.FindAncestorOfType<TreeViewItem>(includeSelf: true)
-                    is not { Header: AssemblyTreeNode node } row) return;
-            e.Handled = true;
-            Track(OpenInNewTabAsync(node, row));
-        }, RoutingStrategies.Tunnel);
+    // Save, drag and drop of assemblies, Back/Forward and the C#/IL view boxes.
+    private void WireToolbar()
+    {
         SaveCodeButton.Click += async (_, _) => await SaveCodeAsync();
 
         // Drop .dll/.exe files from the file manager anywhere on the window to add them to the tree.
@@ -295,6 +331,22 @@ public partial class AssemblyExplorerWindow : Window
         VersionBox.SelectedIndex = 0;
         LanguageBox.SelectionChanged += (_, _) => OnViewBoxChanged();
         VersionBox.SelectionChanged += (_, _) => OnViewBoxChanged();
+    }
+
+    // The assembly tree: selecting, opening in a new tab, references, removing and its context menu.
+    private void WireAssemblyTree()
+    {
+        // middle-click or Ctrl+click on a tree row opens it in a new tab
+        TypeTree.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            var point = e.GetCurrentPoint(TypeTree);
+            var newTab = point.Properties.IsMiddleButtonPressed
+                         || (point.Properties.IsLeftButtonPressed && e.KeyModifiers == Keyboard.CommandModifier);
+            if (!newTab || (e.Source as Visual)?.FindAncestorOfType<TreeViewItem>(includeSelf: true)
+                    is not { Header: AssemblyTreeNode node } row) return;
+            e.Handled = true;
+            Track(OpenInNewTabAsync(node, row));
+        }, RoutingStrategies.Tunnel);
         TypeTree.SelectionChanged += (_, _) =>
         {
             // the context menu follows the selected row however it gets opened (right-click, Menu key,
@@ -320,6 +372,16 @@ public partial class AssemblyExplorerWindow : Window
             e.Handled = true;
         };
         TreeContextMenu.Opening += (_, _) => BuildTreeContextMenu();
+        RemoveAssemblyMenuItem.Click += (_, _) =>
+        {
+            if (TypeTree.SelectedItem is TreeViewItem { Header: AssemblyTreeNode { Kind: AssemblyNodeKind.Assembly } } item)
+                RemoveAssembly(item);
+        };
+    }
+
+    // The Analyze pane.
+    private void WireAnalysisPanel()
+    {
         // toggling "Include virtual calls" re-runs the shown analysis
         IncludeVirtualCallsBox.IsCheckedChanged += (_, _) =>
         {
@@ -335,12 +397,33 @@ public partial class AssemblyExplorerWindow : Window
             if (AnalysisResults.SelectedItem is AssemblyTreeNode result)
                 _openingResult = OpenSearchResultAsync(result);
         };
-        RemoveAssemblyMenuItem.Click += (_, _) =>
-        {
-            if (TypeTree.SelectedItem is TreeViewItem { Header: AssemblyTreeNode { Kind: AssemblyNodeKind.Assembly } } item)
-                RemoveAssembly(item);
-        };
+    }
 
+    // The search box and its results.
+    private void WireSearch()
+    {
+        SearchBox.TextChanged += (_, _) => Track(SearchDebouncedAsync(SearchBox.Text ?? ""));
+        SearchBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) SearchBox.Text = "";
+            else if (e.Key == Key.Down && SearchResults.ItemCount > 0)
+            {
+                SearchResults.SelectedIndex = 0;
+                SearchResults.ContainerFromIndex(0)?.Focus();
+            }
+            else return;
+            e.Handled = true;
+        };
+        SearchResults.SelectionChanged += (_, _) =>
+        {
+            if (SearchResults.SelectedItem is AssemblyTreeNode result)
+                _openingResult = OpenSearchResultAsync(result);
+        };
+    }
+
+    // The window's own keys and mouse buttons.
+    private void WireWindowKeys()
+    {
         // Back/Forward (also the mouse's back/forward buttons, below) and the explorer's other keys,
         // anywhere in the window (Tunnel: before the editor or tree can use the keys). Save and Close
         // Tab share the main window's keys.
@@ -369,23 +452,6 @@ public partial class AssemblyExplorerWindow : Window
             e.Handled = true;
         }, RoutingStrategies.Tunnel);
 
-        SearchBox.TextChanged += (_, _) => Track(SearchDebouncedAsync(SearchBox.Text ?? ""));
-        SearchBox.KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Escape) SearchBox.Text = "";
-            else if (e.Key == Key.Down && SearchResults.ItemCount > 0)
-            {
-                SearchResults.SelectedIndex = 0;
-                SearchResults.ContainerFromIndex(0)?.Focus();
-            }
-            else return;
-            e.Handled = true;
-        };
-        SearchResults.SelectionChanged += (_, _) =>
-        {
-            if (SearchResults.SelectedItem is AssemblyTreeNode result)
-                _openingResult = OpenSearchResultAsync(result);
-        };
         AddHandler(PointerPressedEvent, (_, e) =>
         {
             var kind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
@@ -394,7 +460,11 @@ public partial class AssemblyExplorerWindow : Window
             else return;
             e.Handled = true;
         }, RoutingStrategies.Tunnel);
+    }
 
+    // The read-only code view, with Ctrl+click navigation and its Ctrl+hover underline.
+    private CodeTextEditor CreateCodeView(IThemeService themeService)
+    {
         var editor = new CodeTextEditor
         {
             IsReadOnly = true,
@@ -434,37 +504,8 @@ public partial class AssemblyExplorerWindow : Window
         {
             if (IsCommandKey(e.Key)) UpdateReferenceHover(null);
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
-        EditorHost.Content = editor;
-        Closed += (_, _) => editor.Dispose();
-        ApplyKeyBindings();
 
-        // Same reasoning as EditorTabItemControl's own onAttached dance: SetLanguage calls Redraw()
-        // internally, which needs the editor already in the visual tree.
-        // A shown window: a theme change recolours its code at once.
-        void OnThemeChanged(ActiveTheme theme)
-        {
-            editor.SetTheme(theme.Editor.RawTheme);
-            editor.Background = themeService.GetBrush("Invoklet.Editor.BackgroundBrush");
-        }
-        themeService.ThemeChanged += OnThemeChanged;
-        Closed += (_, _) => themeService.ThemeChanged -= OnThemeChanged;
-        Closed += (_, _) => _closedCts.Cancel();
-
-        EventHandler<VisualTreeAttachmentEventArgs>? onAttached = null;
-        onAttached = (_, _) =>
-        {
-            editor.AttachedToVisualTree -= onAttached;
-            editor.SetLanguage(themeService.CurrentTheme.Editor.RawTheme, ".cs");
-            if (_pendingInitialResult is { } initial)
-            {
-                // decompiled as default C#; the row and target may already be known
-                Show(initial, _initialPageRow, _initialPageTarget, DecompilerView.Default);
-                if (_initialPageRow is not null) SelectSilently(_initialPageRow);
-                Track(RefreshCurrentAsync()); // with a target, in the current view if that's another one
-            }
-        };
-        editor.AttachedToVisualTree += onAttached;
-        RefreshTabStrip();
+        return editor;
     }
 
     // XAML previewer only — mirrors the old DecompiledViewWindow's own empty ctor.
@@ -569,14 +610,14 @@ public partial class AssemblyExplorerWindow : Window
         CancellationToken cancellationToken)
     {
         var text = description.Version is { } version ? $"{description.Name} ({version})" : description.Name;
-        var item = new TreeViewItem { Header = Node(AssemblyNodeKind.Assembly, text, assemblyPath: assemblyPath) };
+        var item = new TreeViewItem { Header = AssemblyTreeNodes.Create(AssemblyNodeKind.Assembly, text, assemblyPath: assemblyPath) };
 
-        var references = new TreeViewItem { Header = Node(AssemblyNodeKind.References, "References") };
+        var references = new TreeViewItem { Header = AssemblyTreeNodes.Create(AssemblyNodeKind.References, "References") };
         foreach (var reference in description.References)
         {
             references.Items.Add(new TreeViewItem
             {
-                Header = Node(AssemblyNodeKind.Reference, reference.Name, reference: reference,
+                Header = AssemblyTreeNodes.Create(AssemblyNodeKind.Reference, reference.Name, reference: reference,
                     isUnavailable: reference.ResolvedPath is null),
             });
         }
@@ -584,12 +625,12 @@ public partial class AssemblyExplorerWindow : Window
 
         if (description.Resources.Count > 0)
         {
-            var resources = new TreeViewItem { Header = Node(AssemblyNodeKind.Resources, "Resources") };
+            var resources = new TreeViewItem { Header = AssemblyTreeNodes.Create(AssemblyNodeKind.Resources, "Resources") };
             foreach (var resource in description.Resources)
             {
                 resources.Items.Add(new TreeViewItem
                 {
-                    Header = Node(AssemblyNodeKind.Resource, resource.Name,
+                    Header = AssemblyTreeNodes.Create(AssemblyNodeKind.Resource, resource.Name,
                         resource.IsPublic ? AssemblyAccess.Public : AssemblyAccess.Private,
                         assemblyPath: assemblyPath, isUnavailable: !resource.IsEmbedded, resource: resource),
                 });
@@ -603,7 +644,7 @@ public partial class AssemblyExplorerWindow : Window
         {
             var nsItem = new TreeViewItem
             {
-                Header = Node(AssemblyNodeKind.Namespace, string.IsNullOrEmpty(group.Namespace) ? "-" : group.Namespace),
+                Header = AssemblyTreeNodes.Create(AssemblyNodeKind.Namespace, string.IsNullOrEmpty(group.Namespace) ? "-" : group.Namespace),
             };
             foreach (var entry in group.Types)
             {
@@ -701,7 +742,7 @@ public partial class AssemblyExplorerWindow : Window
     // shows) and loads its contents on first expansion; an unresolved base type stays a leaf.
     private TreeViewItem CreateTypeItem(AssemblyTypeEntry entry, string browsedAssemblyPath)
     {
-        var node = Node(entry.Kind, entry.Text, entry.Access, entry.IsStatic, entry.IsAbstract,
+        var node = AssemblyTreeNodes.Create(entry.Kind, entry.Text, entry.Access, entry.IsStatic, entry.IsAbstract,
             entry.AssemblyPath ?? browsedAssemblyPath, type: entry);
         var item = new TreeViewItem { Header = node };
         if (!entry.IsResolved) return item;
@@ -751,7 +792,7 @@ public partial class AssemblyExplorerWindow : Window
         {
             item.Items.Add(new TreeViewItem
             {
-                Header = Node(member.Kind, member.Text, member.Access, member.IsStatic, member.IsAbstract,
+                Header = AssemblyTreeNodes.Create(member.Kind, member.Text, member.Access, member.IsStatic, member.IsAbstract,
                     assemblyPath, member: member),
             });
         }
@@ -759,7 +800,7 @@ public partial class AssemblyExplorerWindow : Window
         void AddGroup(AssemblyNodeKind kind, string text, IReadOnlyList<AssemblyTypeEntry> entries)
         {
             if (entries.Count == 0) return;
-            var group = new TreeViewItem { Header = Node(kind, text) };
+            var group = new TreeViewItem { Header = AssemblyTreeNodes.Create(kind, text) };
             foreach (var entry in entries)
                 group.Items.Add(CreateTypeItem(entry, assemblyPath));
             item.Items.Add(group);
@@ -850,19 +891,6 @@ public partial class AssemblyExplorerWindow : Window
 
     // ── Analyze (ILSpy's analyzer: context menu / Ctrl+R) ──
 
-    internal static string AnalysisLabel(AnalysisKind kind) => kind switch
-    {
-        AnalysisKind.UsedBy => "Used By",
-        AnalysisKind.Uses => "Uses",
-        AnalysisKind.ReadBy => "Read By",
-        AnalysisKind.AssignedBy => "Assigned By",
-        AnalysisKind.InstantiatedBy => "Instantiated By",
-        AnalysisKind.OverriddenBy => "Overridden By",
-        AnalysisKind.ImplementedBy => "Implemented By",
-        AnalysisKind.ExposedBy => "Exposed By",
-        _ => kind.ToString(),
-    };
-
     // The tree's context menu for the selected row: its analyses, and "Remove assembly" on an assembly row.
     private void BuildTreeContextMenu()
     {
@@ -889,7 +917,7 @@ public partial class AssemblyExplorerWindow : Window
         for (var i = 0; i < analyses.Count; i++)
         {
             var kind = analyses[i];
-            var item = new MenuItem { Header = "Analyze: " + AnalysisLabel(kind), Tag = "analysis" };
+            var item = new MenuItem { Header = "Analyze: " + AssemblyTreeNodes.AnalysisLabel(kind), Tag = "analysis" };
             if (i == 0) item.InputGesture = Keyboard.GestureFor(KeyCommands.ExplorerAnalyze);
             item.Click += (_, _) => Track(AnalyzeAsync(node, kind));
             TreeContextMenu.Items.Insert(position++, item);
@@ -911,7 +939,7 @@ public partial class AssemblyExplorerWindow : Window
         _analysisCts?.Cancel();
         var cts = _analysisCts = new CancellationTokenSource();
         _lastAnalysis = (node, kind);
-        AnalysisTitle.Text = $"{AnalysisLabel(kind)}: {node.Text}";
+        AnalysisTitle.Text = $"{AssemblyTreeNodes.AnalysisLabel(kind)}: {node.Text}";
         AnalysisStatus.Text = "Analyzing...";
         AnalysisResults.ItemsSource = null;
         AnalysisPanel.IsVisible = true;
@@ -946,9 +974,7 @@ public partial class AssemblyExplorerWindow : Window
         var several = hits.Select(h => h.AssemblyPath).Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).Any()
                       || hits.Any(h => !names.ContainsKey(h.AssemblyPath));
         AnalysisResults.ItemsSource = hits
-            .Select(hit => Node(hit.Kind, hit.Text, hit.Member?.Access ?? hit.Type.Access,
-                hit.Member?.IsStatic ?? hit.Type.IsStatic, hit.Member?.IsAbstract ?? hit.Type.IsAbstract,
-                hit.AssemblyPath, hit.Type, hit.Member,
+            .Select(hit => AssemblyTreeNodes.ForHit(hit,
                 several
                     ? $"{hit.Location} ({(names.TryGetValue(hit.AssemblyPath, out var name) ? name : Path.GetFileNameWithoutExtension(hit.AssemblyPath))})"
                     : hit.Location))
@@ -1014,10 +1040,7 @@ public partial class AssemblyExplorerWindow : Window
             ? assemblies.ToDictionary(a => a.Path, a => a.Description.Name)
             : null;
         SearchResults.ItemsSource = hits.Take(SearchLimit)
-            .Select(hit => Node(hit.Kind, hit.Text, hit.Member?.Access ?? hit.Type.Access,
-                hit.Member?.IsStatic ?? hit.Type.IsStatic, hit.Member?.IsAbstract ?? hit.Type.IsAbstract,
-                hit.AssemblyPath, hit.Type, hit.Member,
-                names is null ? hit.Location : $"{hit.Location} ({names[hit.AssemblyPath]})"))
+            .Select(hit => AssemblyTreeNodes.ForHit(hit, names is null ? hit.Location : $"{hit.Location} ({names[hit.AssemblyPath]})"))
             .ToList();
         SearchStatus.Text = AssemblySearchIndex.DescribeCount(hits.Count, SearchLimit);
         SearchPanel.IsVisible = true;
@@ -1152,56 +1175,6 @@ public partial class AssemblyExplorerWindow : Window
         {
             return new DecompiledMemberResult($"// Failed to decompile: {ex.Message}", 1, target.Title);
         }
-    }
-
-    // One palette for every theme: icons sit straight on the panel background, and each colour keeps a
-    // WCAG non-text contrast of at least 3:1 against all eight themes' panel backgrounds (#20242B ...
-    // #F6F3EE) — checked by AssemblyExplorerWindowTests, so a new theme or colour can't silently fail it.
-    internal static readonly IReadOnlyDictionary<AssemblyNodeKind, (string IconKey, Color Color)> KindIcons =
-        new Dictionary<AssemblyNodeKind, (string, Color)>
-        {
-            [AssemblyNodeKind.Namespace] = ("Namespace", Color.FromRgb(0x86, 0x86, 0x86)),
-            [AssemblyNodeKind.Class] = ("Type", Color.FromRgb(0xC2, 0x7C, 0x0E)),
-            [AssemblyNodeKind.Struct] = ("Type", Color.FromRgb(0x2F, 0x86, 0xD6)),
-            [AssemblyNodeKind.Interface] = ("Interface", Color.FromRgb(0x2E, 0x8B, 0xC0)),
-            [AssemblyNodeKind.Enum] = ("Enum", Color.FromRgb(0xC2, 0x7C, 0x0E)),
-            [AssemblyNodeKind.Delegate] = ("Delegate", Color.FromRgb(0x90, 0x61, 0xD6)),
-            [AssemblyNodeKind.Field] = ("Field", Color.FromRgb(0x3D, 0x8A, 0xC7)),
-            [AssemblyNodeKind.Property] = ("Property", Color.FromRgb(0x86, 0x86, 0x86)),
-            [AssemblyNodeKind.Event] = ("Event", Color.FromRgb(0xD0, 0x76, 0x0B)),
-            [AssemblyNodeKind.Constructor] = ("Member", Color.FromRgb(0x7F, 0x6B, 0xD8)),
-            [AssemblyNodeKind.Method] = ("Member", Color.FromRgb(0x90, 0x61, 0xD6)),
-            [AssemblyNodeKind.BaseTypes] = ("BaseTypes", Color.FromRgb(0x86, 0x86, 0x86)),
-            [AssemblyNodeKind.DerivedTypes] = ("DerivedTypes", Color.FromRgb(0x86, 0x86, 0x86)),
-            [AssemblyNodeKind.Assembly] = ("Assembly", Color.FromRgb(0x7F, 0x6B, 0xD8)),
-            [AssemblyNodeKind.References] = ("References", Color.FromRgb(0x86, 0x86, 0x86)),
-            [AssemblyNodeKind.Reference] = ("Assembly", Color.FromRgb(0x86, 0x86, 0x86)),
-            [AssemblyNodeKind.Resources] = ("References", Color.FromRgb(0x86, 0x86, 0x86)),
-            [AssemblyNodeKind.Resource] = ("Resource", Color.FromRgb(0x86, 0x86, 0x86)),
-        };
-
-    private AssemblyTreeNode Node(
-        AssemblyNodeKind kind, string text, AssemblyAccess access = AssemblyAccess.Public,
-        bool isStatic = false, bool isAbstract = false, string? assemblyPath = null,
-        AssemblyTypeEntry? type = null, AssemblyMemberEntry? member = null, string? location = null,
-        AssemblyReferenceEntry? reference = null, bool isUnavailable = false, AssemblyResourceEntry? resource = null)
-    {
-        var (iconKey, color) = KindIcons[kind];
-        var accessKey = access switch
-        {
-            AssemblyAccess.Private or AssemblyAccess.PrivateProtected => "Private",
-            AssemblyAccess.Protected or AssemblyAccess.ProtectedInternal => "Protected",
-            AssemblyAccess.Internal => "Internal",
-            _ => null,
-        };
-        var icons = new AssemblyTreeNodeIcons(
-            "AsmIcon." + iconKey,
-            new SolidColorBrush(color),
-            accessKey is null ? null : "AsmOverlay." + accessKey,
-            isStatic ? "AsmOverlay.Static" : null);
-        return new AssemblyTreeNode(
-            kind, text, access, icons, isStatic, isAbstract, assemblyPath, type, member, location, reference,
-            isUnavailable, resource);
     }
 
     // internal (not private): lets tests drive a navigation directly without simulating a real F12

@@ -251,6 +251,28 @@ public class RunSaveConflictTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task StopDuringSaveQuestion_Should_NotRun_AndLeaveTheTabIdle()
+    {
+        var (ctrl, vm, window) = Open();
+        try
+        {
+            ChangeExternally();
+            var answer = new TaskCompletionSource<SaveConflictChoice>();
+            _windows.Setup(w => w.ShowSaveConflictDialogAsync(It.IsAny<string>())).Returns(answer.Task);
+            var run = ctrl.RunAsync(false, Sdk);
+
+            ctrl.Cancel();
+            answer.SetResult(SaveConflictChoice.Overwrite);
+            await run;
+
+            Assert.Empty(_runs);
+            Assert.Equal(RunState.Idle, vm.RunState);
+            Assert.Null(ctrl.State.RunCts);
+        }
+        finally { await CleanupAsync(window, ctrl); }
+    }
+
+    [AvaloniaFact]
     public async Task RectangleSelection_Should_NotExecuteUnselectedLineFragments()
     {
         var (ctrl, _, window) = Open();

@@ -212,14 +212,7 @@ public sealed class FileSystemService : IFileSystemService
     // selected file's containing folder, or the tree's root).
     public string CreateNewFolder(string parentDir)
     {
-        int i = 1;
-        string path;
-        do
-        {
-            path = Path.Combine(parentDir, i == 1 ? "New Folder" : $"New Folder {i}");
-            i++;
-        } while (Directory.Exists(path) || File.Exists(path));
-
+        var path = TabFilePaths.NextFreePath(parentDir, "New Folder", "", p => Directory.Exists(p) || File.Exists(p));
         Directory.CreateDirectory(path);
         return path;
     }

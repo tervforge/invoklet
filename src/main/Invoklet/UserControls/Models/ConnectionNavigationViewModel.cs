@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using Invoklet.Contracts.Connections;
 using Invoklet.Format.MdRun;
 using Invoklet.Secrets;
+using Invoklet.Services;
 using Invoklet.Services.Connections;
 using Invoklet.Windows.Models;
 using ReactiveUI;
@@ -220,8 +221,9 @@ public sealed class ConnectionNavigationViewModel : ReactiveObject, IDisposable
     private ConnectionGroupingModel _grouping = new();
     private IReadOnlyList<MdRunConnection> _connections = [];
     private IReadOnlyDictionary<string, ConnectionStatus> _statuses = new Dictionary<string, ConnectionStatus>();
-    private readonly SynchronizationContext? _context;
+    private readonly IViewModelThreads _threads;
     private int _statusGeneration;
+    private readonly object _statusGate = new();
     private int _statusRefreshQueued;
     private HashSet<string> _attached = new(StringComparer.Ordinal);
     private bool _groupingUnreadable;
@@ -233,7 +235,8 @@ public sealed class ConnectionNavigationViewModel : ReactiveObject, IDisposable
     private readonly Action<string>? _schemaFetchingChangedHandler;
 
     public ConnectionNavigationViewModel(IConnectionStore store, ConnectionDriverRegistry? drivers = null,
-        IConnectionGroupingStore? groupStore = null, ISecretStore? secrets = null, ConnectionSchemas? schemas = null)
+        IConnectionGroupingStore? groupStore = null, ISecretStore? secrets = null, ConnectionSchemas? schemas = null,
+        IViewModelThreads? threads = null)
     {
         _store = store;
         _drivers = drivers;
@@ -242,7 +245,7 @@ public sealed class ConnectionNavigationViewModel : ReactiveObject, IDisposable
         _groupStore = groupStore ?? new FileConnectionGroupingStore(store.FilePath);
         Nodes.CollectionChanged += (_, _) => this.RaisePropertyChanged(nameof(IsEmpty));
         // Contracts are read by the editor, runs and the Connections window too: the rows follow.
-        _context = SynchronizationContext.Current;
+        _threads = threads ?? ViewModelThreads.ForCurrentThread();
         if (schemas is not null)
         {
             _schemaChangedHandler = _ => QueueStatusRefresh();
@@ -299,8 +302,8 @@ public sealed class ConnectionNavigationViewModel : ReactiveObject, IDisposable
         IsLoading = true;
         try
         {
-            var (connections, grouping, error, groupingUnreadable) = await Task.Run(Load).ConfigureAwait(true);
-            var statuses = await Task.Run(() => FindStatuses(connections)).ConfigureAwait(true);
+            var (connections, grouping, error, groupingUnreadable) = await _threads.RunAsync(Load).ConfigureAwait(true);
+            var statuses = await _threads.RunAsync(() => FindStatuses(connections)).ConfigureAwait(true);
             if (generation != _refreshGeneration) return;
             _connections = connections;
             _statuses = statuses;
@@ -395,29 +398,32 @@ public sealed class ConnectionNavigationViewModel : ReactiveObject, IDisposable
     {
         if (_disposed) return;
         if (Interlocked.Exchange(ref _statusRefreshQueued, 1) == 1) return;
-        void Run(object? _)
+        _threads.Post(() =>
         {
             Interlocked.Exchange(ref _statusRefreshQueued, 0);
             if (_disposed) return;
             _ = RefreshStatusesAsync();
-        }
-        if (_context is { } context) context.Post(Run, null);
-        else Run(null);
+        });
     }
 
     /// <summary>Checks every connection's status again without reading the list, and updates the rows.</summary>
     public async Task RefreshStatusesAsync()
     {
         if (_disposed) return;
-        var generation = ++_statusGeneration;
+        var generation = Interlocked.Increment(ref _statusGeneration);
         var connections = _connections;
-        var statuses = await Task.Run(() => FindStatuses(connections)).ConfigureAwait(true);
-        if (generation != _statusGeneration || !ReferenceEquals(connections, _connections)) return;
-        if (_disposed) return;
-        _statuses = statuses;
-        foreach (var node in AllNodes().Where(n => n.IsConnection))
-            node.Status = statuses.GetValueOrDefault(node.Id, ConnectionStatus.Ready);
-        foreach (var root in Nodes) root.RefreshCounts();
+        var statuses = await _threads.RunAsync(() => FindStatuses(connections)).ConfigureAwait(true);
+        // Without a synchronization context (no UI thread) two checks can end on two threads at once: the check that
+        // they are still the latest and the update of the rows are one step, or an older check could overwrite a newer.
+        lock (_statusGate)
+        {
+            if (generation != Volatile.Read(ref _statusGeneration) || !ReferenceEquals(connections, _connections)) return;
+            if (_disposed) return;
+            _statuses = statuses;
+            foreach (var node in AllNodes().Where(n => n.IsConnection))
+                node.Status = statuses.GetValueOrDefault(node.Id, ConnectionStatus.Ready);
+            foreach (var root in Nodes) root.RefreshCounts();
+        }
     }
 
     public void Dispose()

@@ -1,3 +1,4 @@
+using Invoklet.Contracts.Models;
 using Invoklet.NonUI.Tests.App.Services.Fixtures;
 using Xunit;
 
@@ -348,5 +349,54 @@ public sealed class RunLifecycleTests
 
         // Assert
         Assert.Equal(1, starts);
+    }
+
+    [Fact]
+    public void StageReached_CurrentRunReportedAStage_IsThatStage()
+    {
+        // Arrange
+        var fixture = new RunLifecycleFixture();
+        var sut = fixture.CreateSut();
+        var generation = sut.Begin();
+
+        // Act
+        sut.ReachStage(generation, RunStage.ReadingConnectionSchemas);
+
+        // Assert
+        Assert.Equal(RunStage.ReadingConnectionSchemas, sut.StageReached);
+    }
+
+    [Fact]
+    public void StageReached_StoppedRunReportsLate_IsNotTheNextRunsStage()
+    {
+        // Arrange
+        var fixture = new RunLifecycleFixture();
+        var sut = fixture.CreateSut();
+        var stopped = sut.Begin();
+        sut.Stop();
+
+        // Act
+        sut.ReachStage(stopped, RunStage.ReadingConnectionSchemas);
+
+        // Assert
+        Assert.Null(sut.StageReached);
+    }
+
+    [Fact]
+    public void StageReached_StoppedRunReportsAfterTheNextRunsStage_KeepsTheNextRunsStage()
+    {
+        // Arrange
+        var fixture = new RunLifecycleFixture();
+        var sut = fixture.CreateSut();
+        var stopped = sut.Begin();
+        sut.Stop();
+        var next = sut.Begin();
+        sut.ReachStage(next, RunStage.RestoringPackages);
+
+        // Act
+        sut.ReachStage(stopped, RunStage.Compiling);
+
+        // Assert
+        Assert.Equal(RunStage.RestoringPackages, sut.StageReached);
     }
 }

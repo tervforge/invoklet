@@ -180,4 +180,37 @@ public sealed class AtomicFileTests : IDisposable
         Assert.Single(created, result => result);
         Assert.Equal(created[0] ? first : second, await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
     }
+
+    [Fact]
+    public void ClaimAndMove_TheNameIsFree_TheFileHoldsTheBytes()
+    {
+        // Arrange
+        var temp = PathOf("temp");
+        File.WriteAllBytes(temp, [1, 2]);
+        var target = PathOf("new.inv");
+
+        // Act
+        AtomicFile.ClaimAndMove(temp, target);
+
+        // Assert
+        Assert.Equal([1, 2], File.ReadAllBytes(target));
+        Assert.Equal([target], Directory.EnumerateFileSystemEntries(_folder));
+    }
+
+    [Fact]
+    public void ClaimAndMove_TheNameIsTaken_IsRefusedAndLeavesTheFile()
+    {
+        // Arrange
+        var temp = PathOf("temp");
+        File.WriteAllBytes(temp, [1, 2]);
+        var target = PathOf("new.inv");
+        File.WriteAllBytes(target, [9]);
+
+        // Act
+        var refused = Record.Exception(() => AtomicFile.ClaimAndMove(temp, target));
+
+        // Assert
+        Assert.IsType<IOException>(refused);
+        Assert.Equal([9], File.ReadAllBytes(target));
+    }
 }

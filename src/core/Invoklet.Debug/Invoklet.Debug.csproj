@@ -9,6 +9,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Invoklet.NonUI.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Invoklet.Build.Core\Invoklet.Build.Core.csproj" />
     <ProjectReference Include="..\Invoklet.Contracts\Invoklet.Contracts.csproj" />
   </ItemGroup>

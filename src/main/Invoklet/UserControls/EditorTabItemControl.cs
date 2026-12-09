@@ -1,6 +1,4 @@
 using System.Reactive.Linq;
-using System.Runtime.ExceptionServices;
-using System.Text;
 using System.Web;
 using Avalonia;
 using Avalonia.Controls;
@@ -45,7 +43,7 @@ using IBreakpoint = Invoklet.Contracts.Debugging.IBreakpoint;
 
 namespace Invoklet.UserControls;
 
-public partial class EditorsTabItemControl : UserControl, IDisposable
+public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEventView, IScriptRunSessionView, IEditorDebugStopView, IScriptSettingsView, IEditorCodeFixView, ISymbolRenameView, IScriptInputView
 {
     private readonly ILanguageHostRegistry _registry;
     private readonly ScriptHostRunner _hostRunner;
@@ -82,9 +80,10 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
     // Raw (unfiltered) lightbulb candidate lists — see UpdateLightbulb's own doc comment for why
     // filtering happens at render time instead of once when each list is produced.
     private readonly LightbulbEntries _lightbulb = new();
-    private long _inputPromptRevision;
-    private int _inputPromptGeneration;
+    private readonly ScriptInputPrompt _input;
     private readonly WatchEvaluator _watchEvaluator;
+    private readonly EditorDebugStops _debugStops;
+    private readonly ScriptSettingsEditor _settings;
     // Schema warm-up is owned by this tab; closing or superseding it must stop the read.
     private CancellationTokenSource? _connectionSchemaWarmupCts;
     private readonly object _connectionSchemaRefreshLock = new();
@@ -103,17 +102,6 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
     private bool _syncingArgumentSet;
     private bool _disposed;
 
-    // The stage the current run reached, which names the stage that failed: written as the host reports it, on whichever thread
-    // that is, so it is already current when the run ends even if the status update posted for it has not been processed yet.
-    // The stage goes with the generation of the run that reported it, in one value written at once, and counts only while that
-    // run is the current one: a late report of a stopped run (between a check of its generation and a separate write, the user
-    // could stop it and start the next) can't name its stage for the next run. -1 before any.
-    private long _runStage = -1;
-
-    private RunStage? RunStageReached =>
-        Volatile.Read(ref _runStage) is var value && value >= 0 && (int)(value >> 32) == _run.RunGeneration ? (RunStage)(int)value : null;
-
-    private void ReachStage(int generation, RunStage stage) => Volatile.Write(ref _runStage, ((long)generation << 32) | (uint)stage);
     // Which run may start, the restart protocol and the generations that make late callbacks of an earlier run
     // harmless; the host, its cancellation and the clean-up of a run stay here.
     private readonly RunLifecycle _run = new();
@@ -174,29 +162,11 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         _outputTabsControl = this.FindControl<TabControl>("OutputTabsControl");
         var editor = new CodeTextEditor { Background = _themeService.GetBrush("Invoklet.Editor.BackgroundBrush") };
         State = new EditorTabState(editor);
+        _debugStops = new EditorDebugStops(this);
+        _settings = new ScriptSettingsEditor(this, _connectionDrivers);
+        _input = new ScriptInputPrompt(this, _run, _runLogger);
         _watchEvaluator = new WatchEvaluator(() => State.CurrentDebugCtx, w => _vm.DebugPanel.WatchExpressions.Contains(w));
-        ResultsOutput.DataContext = State.Output;
-        ResultsOutput.SetEditorTheme(themeService.CurrentTheme.Editor.RawTheme);
-        // A change of the output makes a snapshot of it that is being written to disk out of date (see ContentRelease).
-        State.Output.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(OutputHtmlViewModel.Content)) Interlocked.Increment(ref _outputVersion);
-        };
-        ResultsOutput.SaveHtmlRequested += () => _ = ExportResultsAsync();
-        ResultsOutput.ShowGeneratedLabels = prefs.Editor.ResultsShowGeneratedLabels;
-        ResultsOutput.ExportBoxRequested += box => _ = _resultsExporter?.ExportBoxCsvAsync(box);
-        ResultsOutput.ExportTableRequested += table => _ = _resultsExporter?.ExportTableCsvAsync(table);
-        _resultsWordWrap = prefs.Editor.ResultsWordWrap;
-        State.Output.Css = HtmlThemeStylesheet.Generate(themeService.CurrentTheme.Interface.Variant,
-            themeService.CurrentTheme.Interface.IsDark, _resultsWordWrap);
-        // Results wrapping is set in the output's own settings menu, not in Preferences.
-        ResultsWrapCheckBox.IsChecked = _resultsWordWrap;
-        ResultsWrapCheckBox.IsCheckedChanged += OnResultsWrapCheckBoxChanged;
-        ResultsLabelsCheckBox.IsChecked = prefs.Editor.ResultsShowGeneratedLabels;
-        ResultsLabelsCheckBox.IsCheckedChanged += OnResultsLabelsCheckBoxChanged;
-        ResultsKeepCheckBox.IsChecked = prefs.Editor.ResultsKeepOutput;
-        ResultsKeepCheckBox.IsCheckedChanged += OnResultsKeepCheckBoxChanged;
-        OutputSettingsButton.Flyout!.Opened += OnOutputSettingsFlyoutOpened;
+        SetupResultsOutput(themeService, prefs);
 
         _viewScale = ViewScale.For(prefs);
         EditorSettingsApplier.ApplyEditorSettings(editor, prefs.Editor, _viewScale.CodeZoom);
@@ -230,7 +200,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         };
         editor.TextArea.TextEntered += _textEnteredHandler;
 
-        _selectedKindSub = _vm.WhenAnyValue(x => x.SelectedKind).Subscribe(OnSelectedKindChanged);
+        _selectedKindSub = _vm.WhenAnyValue(x => x.SelectedKind).Subscribe(_settings.ChangeKind);
         _filePath = _vm.FilePath;
         _filePathSub = _vm.WhenAnyValue(x => x.FilePath).Skip(1).Subscribe(OnFilePathChanged);
         // Another target framework can mean other compile assets of the same packages.
@@ -262,6 +232,51 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
             OnBreakpointRightClicked);
         _editorInteractionSubscriptions.Attach();
 
+        SetupLanguage(editor);
+
+        EditorHost.Content = editor;
+        // The IL tab's content only joins the visual tree when the tab is first shown.
+        IlOutput.AttachedToVisualTree += OnIlOutputAttachedToVisualTree;
+        SetupPreview();
+        _vm.CaptureRecovery = CaptureRecovery;
+        _vm.RecoveryReady.TrySetResult();
+
+        // Watch panel: re-evaluate an expression whenever its text changes (row added via
+        // AddWatchCommand, or an existing row edited), and every row when a new breakpoint hit
+        // gives us a fresh IBreakpointHitContext (see OnBreakpointHit).
+        _vm.DebugPanel.WatchExpressions.CollectionChanged += OnWatchExpressionsCollectionChanged;
+    }
+
+    // The results pane: its HTML, theme and settings menu, and exporting what it shows.
+    private void SetupResultsOutput(IThemeService themeService, IPreferencesService prefs)
+    {
+        ResultsOutput.DataContext = State.Output;
+        ResultsOutput.SetEditorTheme(themeService.CurrentTheme.Editor.RawTheme);
+        // A change of the output makes a snapshot of it that is being written to disk out of date (see ContentRelease).
+        State.Output.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(OutputHtmlViewModel.Content)) Interlocked.Increment(ref _outputVersion);
+        };
+        ResultsOutput.SaveHtmlRequested += () => _ = ExportResultsAsync();
+        ResultsOutput.ShowGeneratedLabels = prefs.Editor.ResultsShowGeneratedLabels;
+        ResultsOutput.ExportBoxRequested += box => _ = _resultsExporter?.ExportBoxCsvAsync(box);
+        ResultsOutput.ExportTableRequested += table => _ = _resultsExporter?.ExportTableCsvAsync(table);
+        _resultsWordWrap = prefs.Editor.ResultsWordWrap;
+        State.Output.Css = HtmlThemeStylesheet.Generate(themeService.CurrentTheme.Interface.Variant,
+            themeService.CurrentTheme.Interface.IsDark, _resultsWordWrap);
+        // Results wrapping is set in the output's own settings menu, not in Preferences.
+        ResultsWrapCheckBox.IsChecked = _resultsWordWrap;
+        ResultsWrapCheckBox.IsCheckedChanged += OnResultsWrapCheckBoxChanged;
+        ResultsLabelsCheckBox.IsChecked = prefs.Editor.ResultsShowGeneratedLabels;
+        ResultsLabelsCheckBox.IsCheckedChanged += OnResultsLabelsCheckBoxChanged;
+        ResultsKeepCheckBox.IsChecked = prefs.Editor.ResultsKeepOutput;
+        ResultsKeepCheckBox.IsCheckedChanged += OnResultsKeepCheckBoxChanged;
+        OutputSettingsButton.Flyout!.Opened += OnOutputSettingsFlyoutOpened;
+    }
+
+    // The tab language's snippets, editor profile and, once the editor is shown, its grammar.
+    private void SetupLanguage(CodeTextEditor editor)
+    {
         // Snippets and the editor's lexical/syntactic profile are both per-language (see
         // ILanguageHostFactory.Snippets/EditorProfile) — populated here rather than in SetupEditor
         // because SetupEditor runs before SetDocumentContent, when ResolveLanguageId can't yet see
@@ -285,53 +300,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
             EditorSettingsApplier.ApplySelectionColor(editor);
         };
         editor.AttachedToVisualTree += _editorAttachedHandler;
-
-        EditorHost.Content = editor;
-        // The IL tab's content only joins the visual tree when the tab is first shown.
-        IlOutput.AttachedToVisualTree += OnIlOutputAttachedToVisualTree;
-        SetupPreview();
-        _vm.CaptureRecovery = CaptureRecovery;
-        _vm.RecoveryReady.TrySetResult();
-
-        // Watch panel: re-evaluate an expression whenever its text changes (row added via
-        // AddWatchCommand, or an existing row edited), and every row when a new breakpoint hit
-        // gives us a fresh IBreakpointHitContext (see OnBreakpointHit).
-        _vm.DebugPanel.WatchExpressions.CollectionChanged += OnWatchExpressionsCollectionChanged;
     }
-
-    // Named (not an anonymous lambda) so Dispose can unsubscribe it — this control and
-    // its ViewModel are always created/destroyed as a pair today (EditorTabsControl.cs), so it isn't
-    // an active leak yet, but leaving it unpaired with the rest of Dispose's own subscriptions
-    // (_prefs.Changed/_selectedKindSub) would turn into a real one the moment that assumption changes.
-    private void OnWatchExpressionsCollectionChanged(object? sender,
-        System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
-    {
-        if (e.NewItems is not null)
-            foreach (WatchExpression w in e.NewItems)
-            {
-                w.PropertyChanged += OnWatchExpressionPropertyChanged;
-                _ = EvaluateWatchAsync(w);
-            }
-
-        if (e.OldItems is not null)
-            foreach (WatchExpression w in e.OldItems)
-            {
-                w.PropertyChanged -= OnWatchExpressionPropertyChanged;
-                CancelWatchEvaluation(w);
-            }
-    }
-
-    private void OnWatchExpressionPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName != nameof(WatchExpression.Expression)) return;
-        if (sender is WatchExpression w) _ = EvaluateWatchAsync(w);
-    }
-
-    private Task EvaluateWatchAsync(WatchExpression w) => _watchEvaluator.EvaluateAsync(w);
-
-    private void CancelWatchEvaluation(WatchExpression w) => _watchEvaluator.Cancel(w);
-
-    private void CancelAllWatchEvaluations() => _watchEvaluator.CancelAll();
 
     // A tab that isn't shown (another tab is selected, so it is out of the visual tree) only keeps
     // the latest theme, and applies it when it is shown again, before it is drawn: hidden editors
@@ -565,15 +534,55 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
 
     private async Task RunCoreAsync(bool debug, DotnetSdk platform, string? selection)
     {
-        var s = State;
         if (_disposed || !_run.CanBegin) return;
         // A script that is still being read back from disk must not run as an empty one.
         if (_contentReleased && !await TryRestoreContentAsync()) return;
-        var stopGeneration = _run.StopGeneration;
+        var s = State;
+        await new ScriptRunSession(_run, this).RunAsync(new ScriptRunStart(debug, platform, selection is not null), attempt =>
+        {
+            var events = new RunEventRouter(_run, attempt.Generation, _ui, () => s.RunningHost, this);
+            var input = new ScriptRunInput(ResolveLanguageId(), selection ?? s.Editor.Text, selection is not null, debug,
+                s.MdRunDocument?.CaptureSnapshot().FrontMatter, _vm.FilePath, ScriptDirectory,
+                ScriptRunInput.FingerprintOf(selection is not null, _vm.IsDirty, _vm.RequiresBaselineConfirmation, _vm.DiskState?.Hash));
+            var execution = new ScriptRunExecution(_hostRunner, _connectionSchemas,
+                fm => BuildRunRequest(platform, EnsureWorkDirectory(), fm), GeneratedConnectionsFor);
+            return execution.ExecuteAsync(input,
+                connections =>
+                {
+                    _run.ReachStage(attempt.Generation, RunStage.ReadingConnectionSchemas);
+                    ShowRunStage(RunStage.ReadingConnectionSchemas, string.Join(", ", connections.Select(c => c.Name)));
+                },
+                _breakpoints.StartRun,
+                new ScriptHostCallbacks(
+                    Started: host =>
+                    {
+                        attempt.Started(host);
+                        s.SourceFilePath = host.SourceFilePath ?? "";
+                    },
+                    Event: events.Handle,
+                    BreakpointHit: (host, ctx) => events.Post(() => OnBreakpointHit(ctx), host),
+                    BreakpointVerified: (host, bp, verified, message) => events.Post(() => _breakpoints.Verified(bp, verified, message), host)),
+                attempt.Token);
+        });
+    }
 
-        // The checks before the run; see RunPreflight.
-        var preflight = await new RunPreflight().CheckAsync(
-            new RunPreflightInput(s.DocumentParseError, _vm.FilePath, selection is not null),
+    bool IScriptRunSessionView.IsClosed => _disposed;
+
+    CancellationTokenSource? IScriptRunSessionView.RunCts
+    {
+        get => State.RunCts;
+        set => State.RunCts = value;
+    }
+
+    ILanguageHost? IScriptRunSessionView.RunningHost
+    {
+        get => State.RunningHost;
+        set => State.RunningHost = value;
+    }
+
+    Task<RunPreflightOutcome> IScriptRunSessionView.CheckAsync(ScriptRunStart start, Func<bool> stopped) =>
+        new RunPreflight().CheckAsync(
+            new RunPreflightInput(State.DocumentParseError, _vm.FilePath, start.IsSelection),
             async () =>
             {
                 _run.BeginSaving();
@@ -586,37 +595,25 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
                     _run.EndSaving();
                 }
             },
-            () => _disposed || _run.RestartRequested || _run.IsStoppedSince(stopGeneration),
-            () => MdRunArguments.Resolve(s.MdRunDocument?.FrontMatter).Error);
-        switch (preflight)
-        {
-            case RunBlockedByInvalidDocument invalid:
-                ClearOutput();
-                s.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(InvalidDocumentMessage(invalid.ParseError))}</div>");
-                SetStatus("Invalid document", "Invoklet.Status.ErrorBrush");
-                UpdateOutputUi();
-                return;
-            case RunBlockedBySaveFailure failure:
-                ClearOutput();
-                // The save's own words already say which file and why.
-                AppendError(new IOException(failure.Error));
-                UpdateOutputUi();
-                return;
-            case RunBlockedByArguments arguments:
-                ClearOutput();
-                _vm.HadRunError = true;
-                s.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(arguments.Message)}</div>");
-                SetStatus("Error", "Invoklet.Status.ErrorBrush");
-                UpdateOutputUi();
-                return;
-            case not RunMayProceed:
-                return;
-        }
+            stopped,
+            () => MdRunArguments.Resolve(State.MdRunDocument?.FrontMatter).Error);
 
-        // Stop can be requested while the pre-run checks are completing. Do not create or expose
-        // a fresh CTS after that stop generation has already been invalidated.
-        if (_disposed || _run.IsStoppedSince(stopGeneration)) return;
+    void IScriptRunSessionView.ShowBlocked(RunPreflightOutcome outcome) => ShowPreflightBlock(outcome);
+    void IScriptRunSessionView.ShowStarting(ScriptRunStart start) => ShowRunStarting(start.Debug, start.Platform);
+    void IScriptRunSessionView.ShowCancelledBeforeStart() => ShowCancelledBeforeStart();
+    void IScriptRunSessionView.ShowFailure(Exception error, RunStage? stage) => ReportRunFailure(error, stage);
+    Task IScriptRunSessionView.FlushAsync() => Dispatcher.InvokeAsync(() => { }).GetTask();
+    void IScriptRunSessionView.InvalidateHoverTooltip() => InvalidateHoverTooltip();
 
+    Task IScriptRunSessionView.ShowFinished(bool cancelled, RunResult? result, bool isSelection, int generation) =>
+        ShowRunFinished(cancelled, result, isSelection, generation);
+
+    Task IScriptRunSessionView.SaveOutputAsync() => SaveRunOutput();
+
+    // A run that passed its checks: a fresh output, the running status and the clock.
+    private void ShowRunStarting(bool debug, DotnetSdk platform)
+    {
+        var s = State;
         _vm.RunState = debug ? RunState.RunDebug : RunState.Run;
         ClearOutput();
         _vm.HadRunError = false;
@@ -631,198 +628,102 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         if (s.MdRunDocument is { } doc && TargetSdkResolver.Warning(doc.FrontMatter.TargetSdk, platform) is { } sdkWarning)
             s.Output.Append($"\n<div>warning: {HttpUtility.HtmlEncode(sdkWarning)}</div>");
         UpdateOutputUi();
+    }
 
-        s.RunCts?.Dispose();
-        var runCts = new CancellationTokenSource();
-        if (_disposed || _run.IsStoppedSince(stopGeneration))
+    // Stopped after the run was shown as starting but before its host was created.
+    private void ShowCancelledBeforeStart()
+    {
+        _vm.RunState = RunState.Idle;
+        SetStatus("Cancelled", "Invoklet.Status.CancelledBrush");
+        UpdateOutputUi();
+    }
+
+    private void ReportRunFailure(Exception ex, RunStage? stage)
+    {
+        _runLogger.LogError(ex, "Script host failed");
+        if (_disposed) return;
+        // The stage is named in the message and the status; the exception text is kept as is.
+        if (stage == RunStage.ReadingConnectionSchemas)
+            State.Output.Append(RunOutputHtml.Error("Reading the connection schemas failed."));
+        AppendError(ex, stage == RunStage.ReadingConnectionSchemas ? "Connection schemas failed" : "Error");
+    }
+
+    // The end of a run this tab still owns: idle state, elapsed time, end status; for a failed run, the task that shows why.
+    private Task ShowRunFinished(bool cancelled, RunResult? runResult, bool isSelection, int generation)
+    {
+        var s = State;
+        HideInputPrompt();
+
+        _vm.RunState = RunState.Idle;
+        s.Editor.DebugCurrentLine = null;
+        s.RunStopwatch.Stop();
+        _runClock?.Stop();
+        s.ElapsedText = RunElapsed.Finished(s.RunStopwatch.Elapsed);
+
+        _vm.DebugPanel.ClearStop();
+        var failureShown = ShowRunEnd(cancelled, runResult, isSelection, generation);
+        UpdateOutputUi();
+        // Also when the script itself failed to compile: the restore before it may have succeeded.
+        RefreshIntelliSensePackages();
+        return failureShown;
+    }
+
+    // Why the run did not start, in the output and the status; a stop or restart during the checks shows nothing.
+    private void ShowPreflightBlock(RunPreflightOutcome preflight)
+    {
+        var s = State;
+        switch (preflight)
         {
-            runCts.Dispose();
-            if (!_disposed && !_run.Restarting)
-            {
-                _vm.RunState = RunState.Idle;
-                SetStatus("Cancelled", "Invoklet.Status.CancelledBrush");
+            case RunBlockedByInvalidDocument invalid:
+                ClearOutput();
+                s.Output.Append(RunOutputHtml.Error(InvalidDocumentMessage(invalid.ParseError)));
+                SetStatus("Invalid document", "Invoklet.Status.ErrorBrush");
                 UpdateOutputUi();
-            }
-            return;
-        }
-        s.RunCts = runCts;
-        var generation = _run.Begin();
-        void PostRun(Action action, ILanguageHost? expectedHost = null)
-        {
-            // Capture events while their host is still the active host. The dispatcher callback may
-            // run after normal completion has cleared RunningHost; generation still protects the
-            // queued action from Stop/Restart and a replacement host.
-            if (expectedHost is not null && !ReferenceEquals(expectedHost, s.RunningHost)) return;
-            _ui.Post(() =>
-            {
-                if (!_disposed && _run.IsCurrent(generation)) action();
-            });
-        }
-
-        // The events a host reports, on its own thread: the stage is kept synchronously, with this run's generation (a late
-        // callback must not name its stage for the next run, see ReachStage), the rest is posted.
-        void HandleHostEvent(ILanguageHost host, HostExecutionEvent @event)
-        {
-            if (@event is HostExecutionEvent.Stage stage)
-            {
-                ReachStage(generation, stage.Value);
-                PostRun(() => ShowRunStage(stage.Value, stage.Detail), host);
-                return;
-            }
-
-            if (@event is HostExecutionEvent.Compiled compiled)
-            {
-                if (!ReferenceEquals(host, s.RunningHost) || !_run.IsCurrent(generation)) return;
-                UpdateIlOutput(compiled.BinaryPath, generation);
-                PostRun(RefreshIntelliSensePackages, host);
-                return;
-            }
-
-            PostRun(() =>
-            {
-                switch (@event)
-                {
-                    case HostExecutionEvent.Output output:
-                        AppendOutput(output.Data, output.Kind);
-                        break;
-                    case HostExecutionEvent.InputRequested input:
-                        ShowInputPrompt(input.Prompt, input.IsPassword);
-                        break;
-                }
-            }, host);
-        }
-
-        var cancelled = false;
-        var failureShown = Task.CompletedTask;
-        RunResult? runResult = null; // stays null for a debug run — DAP doesn't report an exit code here yet
-        ILanguageHost? runHost = null;
-        try
-        {
-            var workDir = EnsureWorkDirectory();
-            var filePath = _vm.FilePath;
-            var scriptDirectory = ScriptDirectory;
-            var language = ResolveLanguageId();
-            var script = selection ?? s.Editor.Text;
-            var frontMatter = s.MdRunDocument?.CaptureSnapshot().FrontMatter;
-            // Selection execution skips the save, so its approval applies only to this execution.
-            var fingerprint = selection is null && !_vm.IsDirty && !_vm.RequiresBaselineConfirmation && _vm.DiskState?.Hash is { } hash
-                ? Convert.ToHexString(hash) : null;
-            var secrets = new ScriptSecretContext(filePath, fingerprint);
-            var request = BuildRunRequest(platform, workDir, frontMatter) with { SecretContext = secrets };
-            // A gRPC server's classes are part of the build: read the ones not read yet, and try
-            // again those that failed (the server may be up now).
-            if (_connectionSchemas is { } schemas && frontMatter?.Connections is { Count: > 0 } connections)
-            {
-                var token = runCts.Token;
-                ReachStage(generation, RunStage.ReadingConnectionSchemas);
-                ShowRunStage(RunStage.ReadingConnectionSchemas, string.Join(", ", connections.Select(c => c.Name)));
-                await Task.Run(() => schemas.EnsureForScriptAsync(connections, scriptDirectory, ConnectionSchemaRefresh.Failed, secrets, token), token);
-            }
-            runCts.Token.ThrowIfCancellationRequested();
-            // A selection runs as Statements whatever the script's own kind (see RunSelectionAsync).
-            if (selection is not null) request = request with { Kind = MdRunKind.Statements };
-            // Read on the UI thread; they name the host's source file once it exists (see below).
-            var enabledBreakpoints = _breakpoints.StartRun();
-
-            await Task.Run(async () =>
-            {
-                var generatedConnections = GeneratedConnectionsFor(frontMatter, scriptDirectory);
-                runCts.Token.ThrowIfCancellationRequested();
-                var hostResult = await _hostRunner.ExecuteAsync(
-                    new ScriptHostRun(language, request with { Connections = generatedConnections }, script, debug, enabledBreakpoints),
-                    new ScriptHostCallbacks(
-                        Started: host =>
-                        {
-                            runHost = host;
-                            s.RunningHost = host;
-                            s.SourceFilePath = host.SourceFilePath ?? "";
-                        },
-                        Event: HandleHostEvent,
-                        BreakpointHit: (host, ctx) => PostRun(() => OnBreakpointHit(ctx), host),
-                        BreakpointVerified: (host, bp, verified, message) => PostRun(() => _breakpoints.Verified(bp, verified, message), host)),
-                    runCts.Token);
-                if (hostResult.Error is not null) ExceptionDispatchInfo.Capture(hostResult.Error).Throw();
-                cancelled = hostResult.Cancelled;
-                runResult = hostResult.RunResult;
-            }, runCts.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            cancelled = true;
-        }
-        catch (Exception ex)
-        {
-            _runLogger.LogError(ex, "Script host failed");
-            if (!_disposed)
-            {
-                // The stage is named in the message and the status; the exception text is kept as is.
-                if (RunStageReached == RunStage.ReadingConnectionSchemas)
-                    s.Output.Append("\n<div class=\"error\">Reading the connection schemas failed.</div>");
-                AppendError(ex, RunStageReached == RunStage.ReadingConnectionSchemas ? "Connection schemas failed" : "Error");
-            }
-        }
-        finally
-        {
-            // What the host posted before it returned comes first: its output, its IL, the stage it reached. A host that finishes at once
-            // leaves the run's continuation on this thread without a turn of the queue, and its end would be shown before them.
-            await Dispatcher.InvokeAsync(() => { }).GetTask();
-
-            // A debuggee can terminate without going through ResumeDebug/Stop. Invalidate the
-            // snapshot and remove any tooltip before the session is torn down.
-            InvalidateHoverTooltip();
-            try
-            {
-                if (ReferenceEquals(s.RunningHost, runHost)) s.RunningHost = null;
-                try { await runCts.CancelAsync(); }
-                finally
-                {
-                    // Stop invalidates queued callbacks, but this run still owns its final UI cleanup.
-                    if (!_disposed && ReferenceEquals(s.RunCts, runCts))
-                    {
-                        HideInputPrompt();
-
-                        _vm.RunState = RunState.Idle;
-                        State.Editor.DebugCurrentLine = null;
-                        s.RunStopwatch.Stop();
-                        _runClock?.Stop();
-                        s.ElapsedText = FormatElapsed(s.RunStopwatch.Elapsed);
-
-                        _vm.DebugPanel.ClearStop();
-                        switch (RunEndDecision.Of(cancelled, s.UnhandledDebugException is not null,
-                                    runResult is { Succeeded: false }, _vm.HadRunError))
-                        {
-                            case RunEnd.Cancelled:
-                                SetStatus("Cancelled", "Invoklet.Status.CancelledBrush");
-                                break;
-                            case RunEnd.UnhandledException:
-                                _vm.HadRunError = true;
-                                SetStatus($"Unhandled {DebugPanelViewModel.ShortTypeName(s.UnhandledDebugException!)}", "Invoklet.Status.ErrorBrush");
-                                break;
-                            case RunEnd.Failed:
-                                failureShown = ReportRunFailure(runResult!, selection is not null, generation);
-                                break;
-                            case RunEnd.Succeeded:
-                                SetStatus("Success", "Invoklet.Status.SuccessBrush");
-                                break;
-                        }
-
-                        UpdateOutputUi();
-                        // Also when the script itself failed to compile: the restore before it may have succeeded.
-                        RefreshIntelliSensePackages();
-                    }
-                }
-            }
-            finally
-            {
-                if (ReferenceEquals(s.RunCts, runCts)) s.RunCts = null;
-                runCts.Dispose();
-                _run.End();
-            }
-            // The run is over when what it says about its end is shown and its output is kept (off the UI thread, in the queue of the writes).
-            await failureShown;
-            if (!_disposed) await SaveRunOutput();
+                break;
+            case RunBlockedBySaveFailure failure:
+                ClearOutput();
+                // The save's own words already say which file and why.
+                AppendError(new IOException(failure.Error));
+                UpdateOutputUi();
+                break;
+            case RunBlockedByArguments arguments:
+                ClearOutput();
+                _vm.HadRunError = true;
+                s.Output.Append(RunOutputHtml.Error(arguments.Message));
+                SetStatus("Error", "Invoklet.Status.ErrorBrush");
+                UpdateOutputUi();
+                break;
         }
     }
+
+    // The status a finished run ends with; for a failed run, the task that shows why.
+    private Task ShowRunEnd(bool cancelled, RunResult? runResult, bool isSelection, int generation)
+    {
+        var s = State;
+        switch (RunEndDecision.Of(cancelled, s.UnhandledDebugException is not null, runResult is { Succeeded: false }, _vm.HadRunError))
+        {
+            case RunEnd.Cancelled:
+                SetStatus("Cancelled", "Invoklet.Status.CancelledBrush");
+                break;
+            case RunEnd.UnhandledException:
+                _vm.HadRunError = true;
+                SetStatus($"Unhandled {DebugPanelViewModel.ShortTypeName(s.UnhandledDebugException!)}", "Invoklet.Status.ErrorBrush");
+                break;
+            case RunEnd.Failed:
+                return ReportRunFailure(runResult!, isSelection, generation);
+            case RunEnd.Succeeded:
+                SetStatus("Success", "Invoklet.Status.SuccessBrush");
+                break;
+        }
+        return Task.CompletedTask;
+    }
+
+    bool IRunEventView.IsClosed => _disposed;
+    void IRunEventView.ShowStage(RunStage stage, string? detail) => ShowRunStage(stage, detail);
+    void IRunEventView.ShowIl(string binaryPath, int generation) => UpdateIlOutput(binaryPath, generation);
+    void IRunEventView.RefreshPackages() => RefreshIntelliSensePackages();
+    void IRunEventView.AppendOutput(string data, OutputKind kind) => AppendOutput(data, kind);
+    void IRunEventView.ShowInputPrompt(string? prompt, bool isPassword) => ShowInputPrompt(prompt, isPassword);
 
     public void Dispose()
     {
@@ -906,7 +807,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
 
     private void CancelButton_Click(object? sender, RoutedEventArgs e) => Cancel();
 
-    // ── Debug panel handlers ──────────────────────────────────────────────────
+    // ── Debugger ───────────────────────────────────────────────────────────────
 
     private void DbgStepOver_Click(object? sender, RoutedEventArgs e) => ResumeDebug(DebugAction.StepOver);
     private void DbgStepIn_Click(object? sender, RoutedEventArgs e) => ResumeDebug(DebugAction.StepIn);
@@ -917,54 +818,61 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
     private void DbgRunToCursor_Click(object? sender, RoutedEventArgs e) => RunToCursor();
 
     // Also reached from Run → Pause in the main menu, which is enabled whatever the run state.
-    public async void Pause()
+    public async void Pause() => await _debugStops.PauseAsync();
+
+    public async void RunToCursor() => await _debugStops.RunToCursorAsync();
+
+    internal void ResumeDebug(DebugAction action) => _debugStops.Resume(action);
+
+    internal void OnBreakpointHit(IBreakpointHitContext context) => _debugStops.Enter(context);
+
+    IBreakpointHitContext? IEditorDebugStopView.CurrentStop
     {
-        if (_vm.RunState != RunState.RunDebug) return;
-        try
-        {
-            if (State.RunningHost is not null)
-                await State.RunningHost.PauseAsync(State.RunCts!.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            // The run stopped on its own (e.g. debuggee exited) while Pause was in flight — not a
-            // real failure, nothing to report.
-        }
-        catch (Exception ex)
-        {
-            // async void — an uncaught exception here would crash the whole process.
-            // Surface it the same way a failed Run does, instead of losing it entirely.
-            AppendError(ex);
-        }
+        get => State.CurrentDebugCtx;
+        set => State.CurrentDebugCtx = value;
     }
 
-    public async void RunToCursor()
+    RunState IEditorDebugStopView.RunState
     {
-        try
-        {
-            var ctx = State.CurrentDebugCtx;
-            if (ctx is null) return;
-            var line = State.Editor.TextArea.Caret.Line;
-            InvalidateHoverTooltip();
-            State.CurrentDebugCtx = null;
-            _vm.RunState = RunState.RunDebug;
-            State.Editor.DebugCurrentLine = null;
-            _vm.DebugPanel.ClearStop();
-            SetStatus("Process", "Invoklet.Status.RunningBrush");
-            UpdateOutputUi();
-            await ctx.RunToCursorAsync(line);
-        }
-        catch (OperationCanceledException)
-        {
-            // The run stopped on its own while Run to Cursor was in flight — not a real failure.
-        }
-        catch (Exception ex)
-        {
-            // async void — an uncaught exception here would crash the whole process.
-            // Surface it the same way a failed Run does, instead of losing it entirely.
-            AppendError(ex);
-        }
+        get => _vm.RunState;
+        set => _vm.RunState = value;
     }
+
+    int IEditorDebugStopView.CaretLine => State.Editor.TextArea.Caret.Line;
+    ILanguageHost? IEditorDebugStopView.RunningHost => State.RunningHost;
+    CancellationToken IEditorDebugStopView.RunToken => State.RunCts!.Token;
+
+    void IEditorDebugStopView.ShowStop(IBreakpointHitContext stop, int line)
+    {
+        State.Editor.DebugCurrentLine = line;
+        // The Debugger tab, so the user sees the variables at once.
+        if (_outputTabsControl is { } tabs) tabs.SelectedIndex = 1;
+        _vm.DebugPanel.ShowHit(stop);
+    }
+
+    void IEditorDebugStopView.ClearStop()
+    {
+        State.Editor.DebugCurrentLine = null;
+        _vm.DebugPanel.ClearStop();
+    }
+
+    void IEditorDebugStopView.KeepUnhandled(DebugExceptionInfo exception) => State.UnhandledDebugException = exception;
+
+    void IEditorDebugStopView.ShowStatus(string text, string colorKey)
+    {
+        SetStatus(text, colorKey);
+        UpdateOutputUi();
+    }
+
+    void IEditorDebugStopView.InvalidateHoverTooltip() => InvalidateHoverTooltip();
+    void IEditorDebugStopView.CancelWatchEvaluations() => CancelAllWatchEvaluations();
+
+    void IEditorDebugStopView.EvaluateWatches()
+    {
+        foreach (var w in _vm.DebugPanel.WatchExpressions) _ = EvaluateWatchAsync(w);
+    }
+
+    void IEditorDebugStopView.ShowError(Exception error) => AppendError(error);
 
     private Windows.BreakpointConditionDialog? _breakpointDialog;
     internal Windows.BreakpointConditionDialog? BreakpointDialog => _breakpointDialog;
@@ -1007,6 +915,40 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
     internal void ApplyBreakpointOptions(int line, string? condition, string? hitCondition, bool enabled)
         => _breakpoints.Apply(line, condition, hitCondition, enabled);
 
+    // Named (not an anonymous lambda) so Dispose can unsubscribe it — this control and
+    // its ViewModel are always created/destroyed as a pair today (EditorTabsControl.cs), so it isn't
+    // an active leak yet, but leaving it unpaired with the rest of Dispose's own subscriptions
+    // (_prefs.Changed/_selectedKindSub) would turn into a real one the moment that assumption changes.
+    private void OnWatchExpressionsCollectionChanged(object? sender,
+        System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (e.NewItems is not null)
+            foreach (WatchExpression w in e.NewItems)
+            {
+                w.PropertyChanged += OnWatchExpressionPropertyChanged;
+                _ = EvaluateWatchAsync(w);
+            }
+
+        if (e.OldItems is not null)
+            foreach (WatchExpression w in e.OldItems)
+            {
+                w.PropertyChanged -= OnWatchExpressionPropertyChanged;
+                CancelWatchEvaluation(w);
+            }
+    }
+
+    private void OnWatchExpressionPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(WatchExpression.Expression)) return;
+        if (sender is WatchExpression w) _ = EvaluateWatchAsync(w);
+    }
+
+    private Task EvaluateWatchAsync(WatchExpression w) => _watchEvaluator.EvaluateAsync(w);
+
+    private void CancelWatchEvaluation(WatchExpression w) => _watchEvaluator.Cancel(w);
+
+    private void CancelAllWatchEvaluations() => _watchEvaluator.CancelAll();
+
     // ── Format / navigation ────────────────────────────────────────────────────
 
     internal Task ExportResultsAsync() => _resultsExporter?.ExportAsync() ?? Task.CompletedTask;
@@ -1033,33 +975,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         editor.TextArea.Caret.Column = column;
     }
 
-    // ReSharper-style "resolve all missing usings" — ApplyCodeFixAsync's
-    // batch-of-one counterpart: resolves every unambiguous unresolved-type diagnostic in the document
-    // at once instead of requiring the lightbulb's "using X;" fix to be accepted one at a time. Same
-    // application path a single fix's UsingsToAdd already goes through (front matter `namespaces:`
-    // for a real .inv, a prepended `using` line for a plain script with none).
-    internal async Task ResolveAllUsingsAsync()
-    {
-        if (_intelliSense is null) return;
-        var code = State.Editor.Text;
-        var resolved = await _intelliSense.ResolveAllMissingUsingsAsync(code);
-        if (resolved.UsingsToAdd.Count == 0) return;
-
-        // ResolveAllMissingUsingsAsync wraps its work in Task.Run the same way MaterializeFixAsync
-        // does — same not-implicit-by-default rationale as ApplyCodeFixAsync's own comment on why it
-        // explicitly marshals back too.
-        await Dispatcher.InvokeAsync(() =>
-        {
-            if (_disposed) return;
-            var editor = State.Editor;
-            if (!ReferenceEquals(editor.Text, code) && editor.Text != code) return;
-
-            if (State.MdRunDocument is not null)
-                AddGlobalUsings(resolved.UsingsToAdd);
-            else
-                editor.Document.Text = PrependUsings(resolved.UsingsToAdd, code);
-        });
-    }
+    internal Task ResolveAllUsingsAsync() => CodeFixes?.ResolveAllUsingsAsync() ?? Task.CompletedTask;
 
     internal async void ShowGoToLine()
     {
@@ -1081,109 +997,21 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         }, "Go to line");
     }
 
-    // F2 (CodeTextEditor.RenameSymbolRequested).
-    private async Task ShowRenameSymbolAsync(CodeTextEditor editor, IIntelliSenseService intelliSense)
+    TextDocument ISymbolRenameView.Document => State.Editor.Document;
+    MdRunDocument? ISymbolRenameView.Script => State.MdRunDocument;
+    int ISymbolRenameView.CaretOffset => State.Editor.TextArea.Caret.Offset;
+    bool ISymbolRenameView.IsClosed => _disposed;
+    void ISymbolRenameView.FocusEditor() => State.Editor.Focus();
+
+    async Task<string?> ISymbolRenameView.AskNewNameAsync(string currentName) =>
+        TopLevel.GetTopLevel(this) is Window owner ? await new Windows.RenameSymbolDialog(currentName).ShowDialog<string?>(owner) : null;
+
+    void ISymbolRenameView.ShowStatus(string text, string colorKey)
     {
-        var owner = TopLevel.GetTopLevel(this) as Window;
-        if (owner is null) return;
-
-        var document = editor.Document;
-        var version = document.Version;
-        var script = State.MdRunDocument;
-        var code = document.Text;
-        var caretOffset = editor.TextArea.Caret.Offset;
-        var info = await intelliSense.GetRenameInfoAsync(code, caretOffset, CancellationToken.None);
-        if (!IsRenameCurrent()) return;
-        if (info is null || info.Spans.Count == 0) return; // nothing renameable at the caret
-
-        var dialog = new Windows.RenameSymbolDialog(info.CurrentName);
-        var newName = await dialog.ShowDialog<string?>(owner);
-        if (string.IsNullOrEmpty(newName) || newName == info.CurrentName) return;
-        if (!IsRenameCurrent()) return;
-
-        var conflict = await intelliSense.CheckRenameAsync(code, caretOffset, newName, CancellationToken.None);
-        if (!IsRenameCurrent()) return;
-        if (conflict is not null)
-        {
-            SetStatus(conflict, "Invoklet.Status.ErrorBrush");
-            UpdateOutputUi();
-            editor.Focus();
-            return;
-        }
-
-        ApplyRenameEdits(document, info.Spans, newName);
-        editor.Focus();
-
-        bool IsRenameCurrent()
-        {
-            if (_disposed) return false;
-            // Reload can edit the document in place or replace only the script header.
-            if (ReferenceEquals(editor.Document, document) && ReferenceEquals(document.Version, version)
-                && ReferenceEquals(State.MdRunDocument, script)) return true;
-
-            SetStatus("Rename cancelled because the script changed. Try again.", "Invoklet.Status.CancelledBrush");
-            UpdateOutputUi();
-            return false;
-        }
+        SetStatus(text, colorKey);
+        UpdateOutputUi();
     }
 
-    // Split out from ShowRenameSymbolAsync so the actual edit-application logic (order-of-operations
-    // and undo-grouping, both easy to get subtly wrong) can be tested directly against a plain
-    // TextDocument, without needing a real modal dialog in the loop.
-    internal static void ApplyRenameEdits(TextDocument document, IReadOnlyList<IDocumentHighlightSpan> spans,
-        string newName)
-    {
-        // Descending order so replacing one span never shifts the offsets of spans still to come —
-        // Document.Replace is purely offset-based and doesn't adjust sibling calls for you.
-        // RunUpdate groups the whole sequence into a single undo step (Ctrl+Z undoes the entire
-        // rename, not one occurrence at a time).
-        using (document.RunUpdate())
-        {
-            foreach (var span in spans.OrderByDescending(s => s.Start))
-                document.Replace(span.Start, span.Length, newName);
-        }
-    }
-
-    // Shift+F12 (CodeTextEditor.FindReferencesRequested): see SymbolNavigator.FindReferencesAsync.
-    // internal (not private): same rationale as EditorTabsControl.BuildAllTabsMenu — lets tests
-    // inspect the built menu's items/click-wiring directly, since headless Avalonia has no reliable
-    // way to drive an actual popup open/click interaction.
-    internal static ContextMenu? BuildFindReferencesMenu(
-        IReadOnlyList<IDocumentHighlightSpan> highlights, CodeTextEditor editor)
-    {
-        if (highlights.Count == 0) return null;
-
-        var menu = new ContextMenu();
-        foreach (var span in highlights.OrderBy(h => h.Start))
-        {
-            var line = editor.Document.GetLineByOffset(span.Start);
-            var lineText = editor.Document.GetText(line).Trim();
-            var header = new TextBlock { Text = $"Line {line.LineNumber}: {lineText}" };
-
-            var item = new MenuItem { Header = header };
-            item.Click += (_, _) =>
-            {
-                editor.TextArea.Caret.Offset = span.Start;
-                editor.ScrollToLine(editor.TextArea.Caret.Line);
-                editor.Focus();
-            };
-            menu.Items.Add(item);
-        }
-
-        return menu;
-    }
-
-    // "Go to Definition"/"Go to Implementation" (F12) —
-    // CodeTextEditor.GoToDefinitionRequested. A single F12 binding covers both: implementations take
-    // priority when the symbol has any (same as pressing "Go to Implementation" in VS/Rider, minus a
-    // separate Ctrl+F12 — dropped after user feedback 2026-07-19 that modifier+F-key combos collide
-    // with desktop-environment global shortcuts often enough on Linux, e.g. KDE Plasma, that adding
-    // another one isn't a safe default); falling back to the symbol's own definition otherwise. A
-    // symbol declared in the script itself is a same-document caret jump (single-file scratchpad, no
-    // cross-file navigation to speak of); a definition outside the script has no source to jump to,
-    // so it's decompiled instead and shown in a separate, non-modal window (explicit user request:
-    // NOT another tab — the script keeps running/editable behind it, mirroring how dnSpy/ILSpy show a
-    // decompiled member without disturbing whatever else is open).
     internal int RedrawsRun => _analysis?.RedrawsRun ?? 0; // test observability
     internal SemanticHighlighter? SemanticHighlighterForTests => _analysis?.SemanticHighlighter;
 
@@ -1227,58 +1055,6 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         }
     }
 
-    // The editor as SymbolNavigator sees it; the menus stay here because they are controls.
-    private sealed class EditorNavigationTarget(CodeTextEditor editor) : INavigationTarget
-    {
-        public string Text => editor.Text;
-
-        public int CaretOffset => editor.TextArea.Caret.Offset;
-
-        public void JumpTo(int offset)
-        {
-            editor.TextArea.Caret.Offset = offset;
-            editor.ScrollToLine(editor.TextArea.Caret.Line);
-            editor.Focus();
-        }
-
-        public void ShowImplementations(IReadOnlyList<IImplementationLocation> implementations)
-            => Show(BuildGoToImplementationMenu(implementations, editor));
-
-        public void ShowReferences(IReadOnlyList<IDocumentHighlightSpan> references)
-            => Show(BuildFindReferencesMenu(references, editor));
-
-        private void Show(ContextMenu? menu)
-        {
-            if (menu is null) return;
-            editor.ContextMenu = menu;
-            menu.Open(editor);
-        }
-    }
-
-    // internal (not private): same rationale as BuildFindReferencesMenu — lets tests inspect the
-    // built menu's items/click-wiring directly, since headless Avalonia has no reliable way to drive
-    // an actual popup open/click interaction.
-    internal static ContextMenu? BuildGoToImplementationMenu(
-        IReadOnlyList<IImplementationLocation> implementations, CodeTextEditor editor)
-    {
-        if (implementations.Count == 0) return null;
-
-        var menu = new ContextMenu();
-        foreach (var impl in implementations.OrderBy(i => i.Offset))
-        {
-            var item = new MenuItem { Header = impl.DisplayName };
-            item.Click += (_, _) =>
-            {
-                editor.TextArea.Caret.Offset = impl.Offset;
-                editor.ScrollToLine(editor.TextArea.Caret.Line);
-                editor.Focus();
-            };
-            menu.Items.Add(item);
-        }
-
-        return menu;
-    }
-
     // ── Private ───────────────────────────────────────────────────────────────
 
     // A new navigation request replaces the one still running, as does closing the tab. Not disposed: the replaced
@@ -1296,19 +1072,30 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
     private async void OnRenameSymbolRequested(object? sender, EventArgs e)
     {
         if (_disposed || _intelliSense is null) return;
-        await RunUiActionAsync(() => ShowRenameSymbolAsync(State.Editor, _intelliSense), "Rename symbol");
+        await RunUiActionAsync(new SymbolRename(this, _intelliSense).RenameAsync, "Rename symbol");
     }
 
     private async void OnFindReferencesRequested(object? sender, EventArgs e)
     {
         if (_disposed || _intelliSense is null) return;
-        await RunUiActionAsync(() => Navigator(_intelliSense).FindReferencesAsync(new EditorNavigationTarget(State.Editor), BeginNavigation()), "Find references");
+        await RunUiActionAsync(() => Navigator(_intelliSense).FindReferencesAsync(new EditorNavigationMenus.Target(State.Editor), BeginNavigation()), "Find references");
     }
 
+    // "Go to Definition"/"Go to Implementation" (F12) —
+    // CodeTextEditor.GoToDefinitionRequested. A single F12 binding covers both: implementations take
+    // priority when the symbol has any (same as pressing "Go to Implementation" in VS/Rider, minus a
+    // separate Ctrl+F12 — dropped after user feedback 2026-07-19 that modifier+F-key combos collide
+    // with desktop-environment global shortcuts often enough on Linux, e.g. KDE Plasma, that adding
+    // another one isn't a safe default); falling back to the symbol's own definition otherwise. A
+    // symbol declared in the script itself is a same-document caret jump (single-file scratchpad, no
+    // cross-file navigation to speak of); a definition outside the script has no source to jump to,
+    // so it's decompiled instead and shown in a separate, non-modal window (explicit user request:
+    // NOT another tab — the script keeps running/editable behind it, mirroring how dnSpy/ILSpy show a
+    // decompiled member without disturbing whatever else is open).
     private async void OnGoToDefinitionRequested(object? sender, EventArgs e)
     {
         if (_disposed || _intelliSense is null) return;
-        await RunUiActionAsync(() => Navigator(_intelliSense).GoToDefinitionAsync(new EditorNavigationTarget(State.Editor), BeginNavigation()), "Go to definition");
+        await RunUiActionAsync(() => Navigator(_intelliSense).GoToDefinitionAsync(new EditorNavigationMenus.Target(State.Editor), BeginNavigation()), "Go to definition");
     }
 
     private async Task RunUiActionAsync(Func<Task> action, string operation)
@@ -1330,14 +1117,14 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
 
     private void OnFixApplyRequested(CodeFixEntry fix)
     {
-        if (_disposed || _intelliSense is null) return;
-        _ = ApplyCodeFixAsync(State.Editor, _intelliSense, fix);
+        if (_disposed || CodeFixes is not { } fixes) return;
+        _ = fixes.ApplyAsync(fix);
     }
 
     private void OnFixAllRequested(CodeFixEntry fix, CodeFixAllScope scope)
     {
-        if (_disposed || _intelliSense is null) return;
-        _ = ApplyFixAllAsync(State.Editor, _intelliSense, fix, scope);
+        if (_disposed || CodeFixes is not { } fixes) return;
+        _ = fixes.ApplyAllAsync(fix, scope);
     }
 
     private void OnSuppressInScriptRequested(string diagnosticId, int _)
@@ -1355,20 +1142,6 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         _prefs.CSharp.ExcludedDiagnosticIds = ids;
         _prefs.Save();
         UpdateLightbulb();
-    }
-
-    internal void ResumeDebug(DebugAction action)
-    {
-        CancelAllWatchEvaluations();
-        _vm.RunState = RunState.RunDebug;
-        State.Editor.DebugCurrentLine = null;
-        _vm.DebugPanel.ClearStop();
-        SetStatus("Process", "Invoklet.Status.RunningBrush");
-        var ctx = State.CurrentDebugCtx;
-        InvalidateHoverTooltip();
-        State.CurrentDebugCtx = null;
-        ctx?.Resume(action);
-        UpdateOutputUi();
     }
 
     private void UpdateOutputUi()
@@ -1400,52 +1173,8 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
 
     private void AppendOutput(string data, OutputKind kind)
     {
-        if (kind == OutputKind.DumpHtml)
-        {
-            RenderDump(data);
-            return;
-        }
-
-        if (kind is OutputKind.StandardError or OutputKind.StandardErrorPartial)
-            State.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(data)}</div>");
-        // The compiler's warnings are the editor's to show (they are underlined in the code): in the results they only pushed the
-        // script's own output down. The command line still writes them, to its standard error.
-        else if (kind == OutputKind.Diagnostic)
-            return;
-        else
-            State.Output.Append($"\n<div class=\"out\">{HttpUtility.HtmlEncode(data)}</div>");
-    }
-
-    private static readonly System.Text.RegularExpressions.Regex DumpContainerIdRegex =
-        new("data-dp-id=\"([a-f0-9]+)\"", System.Text.RegularExpressions.RegexOptions.Compiled);
-
-    private void RenderDump(string base64)
-    {
-        try
-        {
-            var html = Encoding.UTF8.GetString(Convert.FromBase64String(base64.Trim()));
-            var wrapped = $"\n<div class=\"dp-dump\">{html}</div>";
-
-            // DumpContainer re-emits the same data-dp-id on every
-            // update — replace its existing block in place instead of appending a new one.
-            var idMatch = DumpContainerIdRegex.Match(html);
-            if (idMatch.Success)
-            {
-                var id = idMatch.Groups[1].Value;
-                var retained = State.DumpContainerBlocks.TryGetValue(id, out var previous)
-                    ? State.Output.Replace(previous, wrapped)
-                    : State.Output.Append(wrapped);
-                if (retained) State.DumpContainerBlocks[id] = wrapped;
-            }
-            else
-            {
-                State.Output.Append(wrapped);
-            }
-        }
-        catch
-        {
-            State.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(base64)}</div>");
-        }
+        if (kind == OutputKind.DumpHtml) RunOutputHtml.AppendDump(State.Output, State.DumpContainerBlocks, data);
+        else if (RunOutputHtml.Line(data, kind) is { } line) State.Output.Append(line);
     }
 
     private static string InvalidDocumentMessage(string parseError)
@@ -1460,48 +1189,23 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
     {
         if (_disposed || !_run.IsCurrent(generation)) return Task.CompletedTask;
         _vm.HadRunError = true;
-        var (message, status) = result.Outcome switch
-        {
-            // The compiler's own errors are already in the output; for a selection, say why a name
-            // declared elsewhere in the script can be missing.
-            RunOutcome.CompilationFailed when selection => (
-                "Execute Selection compiles only the selected statements: methods, types and variables declared outside the selection are not available.",
-                "Compilation failed"),
-            RunOutcome.CompilationFailed => (null, RunStageReached switch
-            {
-                RunStage.RestoringPackages => "Package restore failed",
-                RunStage.GeneratingConnections => "Connection contract failed",
-                _ => "Compilation failed",
-            }),
-            RunOutcome.StartFailed => ("Failed to start the compiled script.", "Error"),
-            _ => ($"Process exited with code {result.ExitCode}.", $"Exit code {result.ExitCode}"),
-        };
+        var (message, status) = RunStatusText.Failure(result, selection, _run.StageReached);
         SetStatus(status, "Invoklet.Status.ErrorBrush");
         return Dispatcher.InvokeAsync(() =>
         {
             if (_disposed || !_run.IsCurrent(generation)) return;
             if (message is not null)
-                State.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(message)}</div>");
+                State.Output.Append(RunOutputHtml.Error(message));
             UpdateOutputUi();
         }).GetTask();
     }
 
     // Shows the stage a run has reached; the status keeps its running color until the run ends.
-    // Only the stage's own progress is shown, never a percentage.
     private void ShowRunStage(RunStage stage, string? detail)
     {
         // A stage reported just before the run ended must not replace its outcome.
         if (_vm.RunState == RunState.Idle) return;
-        var text = stage switch
-        {
-            RunStage.ReadingConnectionSchemas => "Reading connection schemas…",
-            RunStage.RestoringPackages => "Restoring packages…",
-            RunStage.GeneratingConnections => "Generating connections…",
-            RunStage.Compiling => "Compiling…",
-            _ => "Process",
-        };
-        if (detail is not null && stage != RunStage.Running) text = text[..^1] + $" ({detail})…";
-        SetStatus(text, "Invoklet.Status.RunningBrush");
+        SetStatus(RunStatusText.Stage(stage, detail), "Invoklet.Status.RunningBrush");
         UpdateOutputUi();
     }
 
@@ -1509,9 +1213,9 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
     {
         _vm.HadRunError = true;
         // A message of several lines (what failed, why, where) keeps its lines.
-        State.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(ex.Message).Replace("\n", "<br>")}</div>");
+        State.Output.Append(RunOutputHtml.MultilineError(ex.Message));
         if (ex.StackTrace is { } st)
-            State.Output.Append($"\n<pre class=\"stacktrace\">{HttpUtility.HtmlEncode(st)}</pre>");
+            State.Output.Append(RunOutputHtml.StackTrace(st));
         SetStatus(status, "Invoklet.Status.ErrorBrush");
         UpdateOutputUi();
     }
@@ -1589,29 +1293,13 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
     internal IlHighlighting? IlHighlightingForTests => _ilHighlighting;
     internal int RunGenerationForTests => _run.RunGeneration;
 
-    // ILanguageHost.InputRequested (Util.ReadLine/
-    // GetSecret). Always called on the UI thread (see the Dispatcher.Post at the
-    // subscription site in RunAsync). internal (not private): lets tests drive the prompt directly,
-    // the same rationale as BuildFindReferencesMenu (headless Avalonia has no reliable way to fake a
-    // real running script asking for input).
-    internal void ShowInputPrompt(string? prompt, bool isPassword)
-    {
-        if (_disposed) return;
-        ++_inputPromptRevision;
-        _inputPromptGeneration = _run.RunGeneration;
-        InputPromptLabel.Text = string.IsNullOrEmpty(prompt) ? "Input:" : prompt;
-        InputPromptBox.PasswordChar = isPassword ? '●' : default;
-        InputPromptBox.Text = "";
-        InputPromptBar.IsVisible = true;
-        InputPromptBox.Focus();
-    }
+    // ILanguageHost.InputRequested (Util.ReadLine/GetSecret), on the UI thread. internal: tests drive the prompt
+    // directly, as headless Avalonia cannot fake a running script asking for input.
+    internal void ShowInputPrompt(string? prompt, bool isPassword) => _input.Show(prompt, isPassword);
 
-    internal void HideInputPrompt()
-    {
-        ++_inputPromptRevision;
-        InputPromptBox.Text = "";
-        InputPromptBar.IsVisible = false;
-    }
+    internal void HideInputPrompt() => _input.Hide();
+
+    internal Task SubmitInputPromptAsync() => _input.SubmitAsync();
 
     internal bool IsInputPromptVisible => InputPromptBar.IsVisible;
     internal string? InputPromptLabelText => InputPromptLabel.Text;
@@ -1627,73 +1315,36 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
     {
         if (e.Key != Key.Enter) return;
         e.Handled = true;
-        _ = SubmitInputPromptAsync();
+        _ = _input.SubmitAsync();
     }
 
-    internal async Task SubmitInputPromptAsync()
+    bool IScriptInputView.IsClosed => _disposed;
+    ILanguageHost? IScriptInputView.RunningHost => State.RunningHost;
+    CancellationToken IScriptInputView.RunToken => State.RunCts?.Token ?? CancellationToken.None;
+    bool IScriptInputView.IsPromptVisible => IsInputPromptVisible;
+    string IScriptInputView.PromptText => InputPromptBox.Text ?? "";
+    bool IScriptInputView.IsPromptMasked => IsInputPromptMasked;
+
+    void IScriptInputView.ShowPrompt(string label, bool masked)
     {
-        if (_disposed || !IsInputPromptVisible || State.RunningHost is not { } host) return;
-
-        var text = InputPromptBox.Text ?? "";
-        var isPassword = InputPromptBox.PasswordChar != default;
-        var generation = _inputPromptGeneration;
-        var cancellation = State.RunCts?.Token ?? CancellationToken.None;
-        HideInputPrompt(); // Consumes this prompt before the first await and clears its text.
-        var revision = _inputPromptRevision;
-        try
-        {
-            // Cancel/Dispose can win the race between consuming the prompt and starting the host
-            // write. Do not send a stale value even if the host happens to ignore cancellation.
-            if (!IsCurrentSubmission()) return;
-            await host.SendInputAsync(text, cancellation);
-            if (IsCurrentSubmission() && !isPassword)
-                AppendOutput(text, OutputKind.StandardOutput);
-        }
-        catch (Exception ex)
-        {
-            if (!IsCurrentSubmission()) return;
-            // A stream exception can contain the submitted value. Report only its type, never its
-            // message or exception object, so passwords cannot reach logs or the results panel.
-            _runLogger.LogError("Sending script input failed ({ErrorType})", ex.GetType().Name);
-            AppendError(new IOException("Could not send input to the script. Stop and run it again."));
-            UpdateOutputUi();
-        }
-
-        bool IsCurrentSubmission() => !_disposed && !cancellation.IsCancellationRequested
-            && _run.IsCurrent(generation) && revision == _inputPromptRevision
-            && ReferenceEquals(host, State.RunningHost);
+        InputPromptLabel.Text = label;
+        InputPromptBox.PasswordChar = masked ? '●' : default;
+        InputPromptBox.Text = "";
+        InputPromptBar.IsVisible = true;
+        InputPromptBox.Focus();
     }
 
-    internal void OnBreakpointHit(IBreakpointHitContext context)
+    void IScriptInputView.HidePrompt()
     {
-        var s = State;
-        CancelAllWatchEvaluations();
-        InvalidateHoverTooltip();
-        s.CurrentDebugCtx = context;
-        _vm.RunState = RunState.Paused;
-        State.Editor.DebugCurrentLine = context.CallStack.Count > 0
-            ? context.CallStack[0].Line
-            : context.Breakpoint.Line;
+        InputPromptBox.Text = "";
+        InputPromptBar.IsVisible = false;
+    }
 
-        // Switch to Debugger tab so the user sees variables immediately
-        if (_outputTabsControl is { } tc) tc.SelectedIndex = 1;
-        _vm.DebugPanel.ShowHit(context);
+    void IScriptInputView.EchoInput(string text) => AppendOutput(text, OutputKind.StandardOutput);
 
-        // Watch expressions are evaluated against whichever frame/scope is current, so refresh them
-        // for the new stop — stale values from the previous breakpoint hit would be misleading.
-        foreach (var w in _vm.DebugPanel.WatchExpressions) _ = EvaluateWatchAsync(w);
-
-        if (context.StopReason == DebugStopReason.Exception)
-        {
-            if (context.Exception is { IsUnhandled: true } unhandled)
-                s.UnhandledDebugException = unhandled;
-            SetStatus($"Paused on {DebugPanelViewModel.ShortTypeName(context.Exception)}", "Invoklet.Status.ErrorBrush");
-        }
-        else
-        {
-            SetStatus("Paused", "Invoklet.Status.PausedBrush");
-        }
-
+    void IScriptInputView.ShowError(Exception error)
+    {
+        AppendError(error);
         UpdateOutputUi();
     }
 
@@ -1839,6 +1490,28 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
 
         if (intelliSense is null) return;
 
+        WireEditorProviders(editor, intelliSense);
+        var analysis = WireLightbulb(editor, intelliSense);
+
+        // An immutable snapshot (cheap: the rope is shared) instead of editor.Text — the string is built
+        // off the UI thread, and only for the keystroke that's still the latest once analysis starts.
+        _intelliSenseTextChangedHandler = (_, _) =>
+        {
+            if (_contentReleased) return; // the editor is empty only because its text is on disk
+            var snapshot = editor.Document.CreateSnapshot();
+            intelliSense.NotifyTextChanged(() => snapshot.Text);
+        };
+        editor.TextChanged += _intelliSenseTextChangedHandler;
+
+        // ── Quick Info and debugger values on hover ───────────────────────────
+        _hover = new EditorHover(editor, intelliSense, _timings, () => State.CurrentDebugCtx, () => analysis.Diagnostics,
+            () => _themeService.CurrentTheme.Editor.IsDark);
+    }
+
+    // What the editor asks the language service for as the user types: member templates, completion, parameter info
+    // and the occurrences of the symbol at the caret.
+    private void WireEditorProviders(CodeTextEditor editor, IIntelliSenseService intelliSense)
+    {
         editor.MemberTemplatePositionProvider = async (code, offset, ct) =>
         {
             try
@@ -1866,8 +1539,10 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
             foreach (var h in highlights)
                 e.Spans.Add((h.Start, h.Length));
         };
+    }
 
-
+    private EditorAnalysisView WireLightbulb(CodeTextEditor editor, IIntelliSenseService intelliSense)
+    {
         // ── Background analysis: underlines, semantic colours, inlay hints, and the code fixes of the lightbulb ──
         // Two sources feed the lightbulb: these diagnostic-driven fixes, pushed by every analysis of the text, and the
         // refactorings at the caret below, pulled on caret moves. Each keeps its last list in _lightbulb, so a change of
@@ -1930,19 +1605,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         };
         editor.TextArea.Caret.PositionChanged += _refactoringCaretHandler;
 
-        // An immutable snapshot (cheap: the rope is shared) instead of editor.Text — the string is built
-        // off the UI thread, and only for the keystroke that's still the latest once analysis starts.
-        _intelliSenseTextChangedHandler = (_, _) =>
-        {
-            if (_contentReleased) return; // the editor is empty only because its text is on disk
-            var snapshot = editor.Document.CreateSnapshot();
-            intelliSense.NotifyTextChanged(() => snapshot.Text);
-        };
-        editor.TextChanged += _intelliSenseTextChangedHandler;
-
-        // ── Quick Info and debugger values on hover ───────────────────────────
-        _hover = new EditorHover(editor, intelliSense, _timings, () => State.CurrentDebugCtx, () => analysis.Diagnostics,
-            () => _themeService.CurrentTheme.Editor.IsDark);
+        return analysis;
     }
 
     private void InvalidateHoverTooltip() => _hover?.Invalidate();
@@ -2073,7 +1736,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         _vm.RequiresBaselineConfirmation = script.RequiresBaselineConfirmation;
         if (script.Source == ScriptSource.File && script.ParseError is { } error)
         {
-            State.Output.Append($"\n<div class=\"error\">{HttpUtility.HtmlEncode(InvalidDocumentMessage(error))}</div>");
+            State.Output.Append(RunOutputHtml.Error(InvalidDocumentMessage(error)));
             SetStatus("Invalid document", "Invoklet.Status.ErrorBrush");
             UpdateOutputUi();
         }
@@ -2334,26 +1997,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         CommitMetadataChange();
     }
 
-    private string FrontMatterSnapshot()
-    {
-        if (State.MdRunDocument?.FrontMatter is not { } fm) return "";
-        return System.Text.Json.JsonSerializer.Serialize(new
-        {
-            fm.Version,
-            fm.Language,
-            fm.TargetSdk,
-            fm.Kind,
-            Packages = fm.Packages.OrderBy(p => p.Key, StringComparer.Ordinal).ToArray(),
-            fm.References,
-            fm.Namespaces,
-            fm.Arguments,
-            fm.ArgumentSets,
-            fm.SelectedArgumentSet,
-            fm.AllowUnsafe,
-            fm.Connections,
-            fm.UnknownEntries,
-        });
-    }
+    private string FrontMatterSnapshot() => FrontMatterEdits.Fingerprint(State.MdRunDocument?.FrontMatter);
 
     /// <summary>Pushes this tab's front-matter `namespaces:` list into its own IntelliSense instance.</summary>
     private void RefreshIntelliSenseUsings()
@@ -2377,48 +2021,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
     private void RefreshIntelliSenseKind()
         => _intelliSense?.UpdateKind(State.MdRunDocument?.FrontMatter.Kind ?? MdRunKind.Statements);
 
-    // Adds namespaces to the .inv front matter's `namespaces:` list (compiled in as `global using` —
-    // see docs/ImplementationPlanRPad.md) instead of inserting `using X;` text into the script, and
-    // persists + re-syncs IntelliSense immediately so the fix's effect (squiggle gone) is visible
-    // right away rather than waiting for the next save/run.
-    private void AddGlobalUsings(IReadOnlyList<string> usings)
-    {
-        var rpad = State.MdRunDocument;
-        if (rpad is null) return;
-
-        var fmUsings = rpad.FrontMatter.Namespaces ??= [];
-        var added = false;
-        foreach (var ns in usings)
-            if (!fmUsings.Contains(ns))
-            {
-                fmUsings.Add(ns);
-                added = true;
-            }
-
-        if (!added) return;
-
-        RefreshIntelliSenseUsings();
-        _intelliSense?.NotifyTextChanged(State.Editor.Text);
-        CommitMetadataChange();
-    }
-
-    // FrontMatter.Kind is the source of truth (like usings/packages/references above) — SelectedKind
-    // is just the combobox's mirror of it. Guards against writing on the initial sync in
-    // SetDocumentContent (which sets SelectedKind from the same value already on FrontMatter.Kind)
-    // and only reacts to genuine user-driven changes.
-    private void OnSelectedKindChanged(string? kind)
-    {
-        var rpad = State.MdRunDocument;
-        if (rpad is null || kind is null) return;
-        if (!Enum.TryParse(kind, out MdRunKind parsedKind) || rpad.FrontMatter.Kind == parsedKind) return;
-
-        rpad.FrontMatter.Kind = parsedKind;
-        ApplyKindTemplate(parsedKind);
-        RefreshIntelliSenseKind();
-        UpdateProjectInfoBlock();
-        _intelliSense?.NotifyTextChanged(State.Editor.Text);
-        CommitMetadataChange();
-    }
+    private void AddGlobalUsings(IReadOnlyList<string> usings) => _settings.AddUsings(usings);
 
     // Switching to Program gives an empty script its Main skeleton and wraps existing statements in
     // Main (the language decides how; see ILanguageHostFactory.CodeForKind) — one replacement, so a
@@ -2444,29 +2047,24 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         // The new target's references, C# version and symbols apply to the text already in the
         // editor: analyse it again once they are in, as the squiggles would otherwise wait for the next edit.
         RefreshIntelliSenseContext(reanalyze: true);
-        if (_syncingSdk || sdk is null || State.MdRunDocument is not { } rpad) return;
-
-        var target = ReferenceEquals(sdk, _vm.LatestSdk) ? TargetSdk.Default : TargetSdkResolver.ToTarget(sdk);
-        if (target == rpad.FrontMatter.TargetSdk) return;
-        // A connection's packages follow the framework (EF Core 8 on net8.0): left as they were, the script wouldn't restore.
-        var retargeted = ConnectionPackages.Retarget(rpad.FrontMatter.Connections, _connectionDrivers, rpad.FrontMatter.Packages,
-            rpad.FrontMatter.TargetSdk.ToString(), target.ToString());
-        foreach (var (id, version) in retargeted) rpad.FrontMatter.Packages[id] = new Package(version);
-        rpad.FrontMatter.TargetSdk = target;
-        if (retargeted.Count > 0) RefreshIntelliSenseContext(reanalyze: true);
-        UpdateProjectInfoBlock();
-        CommitMetadataChange();
+        if (!_syncingSdk) _settings.ChangeSdk(sdk);
     }
 
     private void OnSelectedArgumentSetChanged(string? choice)
     {
-        if (_syncingArgumentSet || choice is null || State.MdRunDocument is not { } rpad) return;
-        var selected = choice == "Defaults" ? null : choice;
-        if (rpad.FrontMatter.SelectedArgumentSet == selected) return;
-        rpad.FrontMatter.SelectedArgumentSet = selected;
-        RefreshIntelliSenseArguments();
-        CommitMetadataChange();
+        if (!_syncingArgumentSet) _settings.ChangeArgumentSet(choice);
     }
+
+    MdRunFrontMatter? IScriptSettingsView.FrontMatter => State.MdRunDocument?.FrontMatter;
+    DotnetSdk? IScriptSettingsView.LatestSdk => _vm.LatestSdk;
+    void IScriptSettingsView.ApplyKindTemplate(MdRunKind kind) => ApplyKindTemplate(kind);
+    void IScriptSettingsView.RefreshUsings() => RefreshIntelliSenseUsings();
+    void IScriptSettingsView.RefreshArguments() => RefreshIntelliSenseArguments();
+    void IScriptSettingsView.RefreshKind() => RefreshIntelliSenseKind();
+    void IScriptSettingsView.RefreshContext() => RefreshIntelliSenseContext(reanalyze: true);
+    void IScriptSettingsView.Reanalyze() => _intelliSense?.NotifyTextChanged(State.Editor.Text);
+    void IScriptSettingsView.ShowProjectInfo() => UpdateProjectInfoBlock();
+    void IScriptSettingsView.Commit() => CommitMetadataChange();
 
     // "{Kind} · {TargetSdk}" status-bar readout for the currently open .inv —
     // called on open (SetDocumentContent) and again whenever the kind combobox changes it.
@@ -2479,98 +2077,20 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
     private string NotInstalledSuffix(TargetSdk target)
         => _vm.SelectedSdk is { } sdk && TargetSdkResolver.Warning(target, sdk) is not null ? " (not available)" : "";
 
-    // The click-time half of
-    // the lightbulb (both diagnostic fixes and refactorings feed the same CodeFixEntry.Key/
-    // FixApplyRequested path — see EditorsTabItemControl's own SetupEditor comment on the merged
-    // list). MaterializeFixAsync only now does the expensive work (GetOperationsAsync + diffing) that
-    // used to run eagerly for every candidate on every keystroke/caret-move; null means the key no
-    // longer resolves (the code or its context changed, or a newer analysis replaced its key).
-    private async Task ApplyCodeFixAsync(CodeTextEditor editor, IIntelliSenseService intelliSense, CodeFixEntry fix)
+    // The lightbulb's fixes; none until the editor has a language service.
+    private EditorCodeFixes? CodeFixes => _intelliSense is { } intelliSense ? new EditorCodeFixes(this, intelliSense) : null;
+
+    bool IEditorCodeFixView.IsClosed => _disposed;
+    TextDocument IEditorCodeFixView.Document => State.Editor.Document;
+    MdRunDocument? IEditorCodeFixView.Script => State.MdRunDocument;
+    Task IEditorCodeFixView.OnUiThreadAsync(Action action) => Dispatcher.InvokeAsync(action).GetTask();
+    void IEditorCodeFixView.AddUsings(IReadOnlyList<string> usings) => AddGlobalUsings(usings);
+
+    void IEditorCodeFixView.ShowStatus(string text, string colorKey)
     {
-        var code = editor.Text;
-        var contextVersion = intelliSense.ContextVersion;
-        var materialized = await intelliSense.MaterializeFixAsync(code, fix.Key, CancellationToken.None);
-
-        // MaterializeFixAsync's own Task.Run (CSharpIntelliSenseService) means this continuation
-        // isn't guaranteed to resume on the UI thread — same not-implicit-by-default rationale as
-        // every other post-Task.Run UI touch in this method (QuickInfo hover, refactoring caret-move
-        // handler both explicitly marshal back too, right below this one).
-        await Dispatcher.InvokeAsync(() =>
-        {
-            if (_disposed) return;
-            if (intelliSense.ContextVersion != contextVersion || editor.Text != code)
-            {
-                SetStatus("Code fix cancelled because the script or its context changed. Try again.", "Invoklet.Status.CancelledBrush");
-                UpdateOutputUi();
-                return;
-            }
-            if (materialized is null)
-            {
-                SetStatus("Code fix could not be applied. Reopen the lightbulb menu to try again.", "Invoklet.Status.ErrorBrush");
-                UpdateOutputUi();
-                return;
-            }
-
-            // Usings go to the .inv front matter's `namespaces:` list (a project file, per
-            // docs/ImplementationPlanRPad.md), not the visible script — except for a plain script
-            // with no front matter to route them to, where they're folded into the text.
-            var hasProjectFile = State.MdRunDocument is not null;
-            var newCode = hasProjectFile
-                ? materialized.NewCode
-                : PrependUsings(materialized.UsingsToAdd, materialized.NewCode);
-
-            if (editor.Document.Text != newCode)
-                editor.Document.Text = newCode;
-            if (hasProjectFile && materialized.UsingsToAdd.Count > 0)
-                AddGlobalUsings(materialized.UsingsToAdd);
-        });
+        SetStatus(text, colorKey);
+        UpdateOutputUi();
     }
-
-    private async Task ApplyFixAllAsync(CodeTextEditor editor, IIntelliSenseService intelliSense, CodeFixEntry fix, CodeFixAllScope scope)
-    {
-        var contractScope = scope switch
-        {
-            CodeFixAllScope.ContainingMember => FixAllScope.ContainingMember,
-            CodeFixAllScope.ContainingType => FixAllScope.ContainingType,
-            CodeFixAllScope.Document => FixAllScope.Document,
-            _ => FixAllScope.Document,
-        };
-        var document = editor.Document;
-        var version = document.Version;
-        var script = State.MdRunDocument;
-        var contextVersion = intelliSense.ContextVersion;
-        var materialized = await intelliSense.MaterializeFixAllAsync(document.Text, fix.Key, contractScope, CancellationToken.None);
-
-        await Dispatcher.InvokeAsync(() =>
-        {
-            if (_disposed) return;
-            if (!ReferenceEquals(editor.Document, document) || !ReferenceEquals(document.Version, version)
-                || !ReferenceEquals(State.MdRunDocument, script) || intelliSense.ContextVersion != contextVersion)
-            {
-                SetStatus("Fix All cancelled because the script or its context changed. Try again.", "Invoklet.Status.CancelledBrush");
-                UpdateOutputUi();
-                return;
-            }
-            if (materialized is null)
-            {
-                SetStatus("Fix All could not be applied. Reopen the lightbulb menu to try again.", "Invoklet.Status.ErrorBrush");
-                UpdateOutputUi();
-                return;
-            }
-
-            var newCode = script is not null
-                ? materialized.NewCode
-                : PrependUsings(materialized.UsingsToAdd, materialized.NewCode);
-
-            if (document.Text != newCode)
-                document.Text = newCode;
-            if (script is not null && materialized.UsingsToAdd.Count > 0)
-                AddGlobalUsings(materialized.UsingsToAdd);
-        });
-    }
-
-    private static string PrependUsings(IReadOnlyList<string> usings, string code) =>
-        usings.Count == 0 ? code : string.Concat(usings.Select(u => $"using {u};\n")) + code;
 
     // Defaults to C# for untitled tabs (no MdRunDocument yet — see SetDocumentContent).
     private string ResolveLanguageId()
@@ -2582,18 +2102,11 @@ public partial class EditorsTabItemControl : UserControl, IDisposable
         {
             // Paused at a breakpoint, the time isn't the run's.
             if (_disposed || !State.RunStopwatch.IsRunning || _vm.IsPaused) return;
-            State.ElapsedText = $"{(int)State.RunStopwatch.Elapsed.TotalSeconds} s";
+            State.ElapsedText = RunElapsed.Running(State.RunStopwatch.Elapsed);
             ElapsedBlock.Text = State.ElapsedText;
         });
         _runClock.Start();
     }
-
-    private static string FormatElapsed(TimeSpan t) => t switch
-    {
-        { TotalSeconds: < 1 } => $"{t.TotalMilliseconds:F0} ms",
-        { TotalMinutes: < 1 } => $"{t.TotalSeconds:F2} s",
-        _ => $"{(int)t.TotalMinutes}m {t.Seconds}s",
-    };
 
     private static string EnsureWorkDirectory()
     {

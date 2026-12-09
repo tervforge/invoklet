@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Invoklet.Runtime.UI.Tests.App.UserControls.Models;
 
-// EditorsTabItemControl.BuildGoToImplementationMenu,
+// EditorNavigationMenus.BuildGoToImplementationMenu,
 // the picker shown when a symbol has more than one implementation/override in the script (see
 // CSharpIntelliSenseGoToImplementationTests.cs for symbol resolution) — internal specifically so
 // these can inspect/click the built menu directly, same rationale as BuildFindReferencesMenu.
@@ -31,7 +31,7 @@ public class EditorTabItemControlGoToImplementationTests
     {
         var (_, editor) = CreateEditor("interface IShape { }");
 
-        var menu = EditorsTabItemControl.BuildGoToImplementationMenu([], editor);
+        var menu = EditorNavigationMenus.BuildGoToImplementationMenu([], editor);
 
         Assert.Null(menu);
     }
@@ -44,7 +44,7 @@ public class EditorTabItemControlGoToImplementationTests
         IReadOnlyList<IImplementationLocation> implementations =
             [new TestImplementation(0, "Circle"), new TestImplementation(squareOffset, "Square")];
 
-        var menu = EditorsTabItemControl.BuildGoToImplementationMenu(implementations, editor);
+        var menu = EditorNavigationMenus.BuildGoToImplementationMenu(implementations, editor);
 
         Assert.NotNull(menu);
         var items = menu!.Items.OfType<MenuItem>().ToList();
@@ -60,7 +60,7 @@ public class EditorTabItemControlGoToImplementationTests
         var squareOffset = editor.Document.Text.IndexOf("Square", StringComparison.Ordinal);
         IReadOnlyList<IImplementationLocation> implementations =
             [new TestImplementation(0, "Circle"), new TestImplementation(squareOffset, "Square")];
-        var menu = EditorsTabItemControl.BuildGoToImplementationMenu(implementations, editor);
+        var menu = EditorNavigationMenus.BuildGoToImplementationMenu(implementations, editor);
         var secondItem = (MenuItem)menu!.Items[1]!;
 
         secondItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));

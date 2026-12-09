@@ -3,6 +3,15 @@
 Notable changes in each Invoklet release. Downloads are on the
 [releases page](https://github.com/tervforge/invoklet/releases).
 
+## [0.14.3] — 2026-12-09
+
+### Fixed
+
+- On macOS and Linux, New File in two windows at the same moment can no longer replace the file the other
+  window just created.
+- A run started right after stopping another one reports the step that failed, such as package restore,
+  instead of a general "Compilation failed" when the stopped run reports late.
+
 ## [0.14.2] — 2026-12-07
 
 ### Changed
@@ -1428,4 +1437,5 @@ better choice. RunPad began as DotPad two days after the last commit to the fork
 [0.14.0]: https://github.com/tervforge/invoklet/releases/tag/v0.14.0
 [0.13.0]: https://github.com/tervforge/invoklet/releases/tag/v0.13.0
 [0.14.1]: https://github.com/tervforge/invoklet/releases/tag/v0.14.1
+[0.14.3]: https://github.com/tervforge/invoklet/releases/tag/v0.14.3
 [0.14.2]: https://github.com/tervforge/invoklet/releases/tag/v0.14.2

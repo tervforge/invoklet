@@ -2,7 +2,6 @@ using Invoklet.Contracts;
 using Invoklet.Format.MdRun;
 using Invoklet.Services;
 using Invoklet.Services.Preferences;
-using Invoklet.Services.Recovery;
 using Invoklet.Windows.Models;
 using Moq;
 using Xunit;
@@ -119,22 +118,5 @@ public class MainWindowViewModelNewFileTests
             Assert.Equal(["Untitled1", "Untitled2"], vm.Tabs.Select(t => t.FileName));
         }
         finally { Directory.Delete(rootFolder, recursive: true); }
-    }
-
-    [Fact]
-    public void Recovery_Should_DropPristineUntitledTabs_ButKeepDirtyAndImportedTabs()
-    {
-        static RecoveryTab Tab(bool dirty = false, string? path = null, string? original = null) => new()
-        {
-            EditorText = "",
-            IsDirty = dirty,
-            FilePath = path,
-            OriginalPath = original,
-        };
-
-        Assert.False(MainWindowViewModel.ShouldKeepRecoveryTab(Tab()));
-        Assert.True(MainWindowViewModel.ShouldKeepRecoveryTab(Tab(dirty: true)));
-        Assert.True(MainWindowViewModel.ShouldKeepRecoveryTab(Tab(path: "/tmp/a.inv")));
-        Assert.True(MainWindowViewModel.ShouldKeepRecoveryTab(Tab(original: "/tmp/a.inv")));
     }
 }

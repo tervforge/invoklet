@@ -14,19 +14,13 @@ namespace Invoklet.Debug;
 /// language host (C#, VB, ...) — DAP/netcoredbg debugging works against compiled IL + PDB and
 /// doesn't care what source language produced them; only <paramref name="sourceFileExtension"/>
 /// (the ctor parameter) needs to vary per language, so the compiled source file's fallback path can
-/// be reconstructed correctly.
-///
-/// Message framing (from reference implementation VSCodeLocalDebuggerClient):
-///   Send:    Content-Length: {UTF-8-byte-count}\r\n\r\n{JSON-body-no-trailing-newline}
-///   Receive: read header byte-by-byte until "\r\n\r\n", parse Content-Length, read exactly N bytes.
+/// be reconstructed correctly. Messages are framed by <see cref="DapFraming"/>.
 ///
 /// Interactive model: on each "stopped" event the session pauses and calls _onBreakpointHit.
 /// The caller must invoke context.Resume(action) to unblock execution.
 /// </summary>
 public sealed class DapSession : IDapSession
 {
-    private const string ContentLengthPrefix = "Content-Length: ";
-
     // How long to wait for netcoredbg to acknowledge "disconnect" (and then actually exit) after the
     // debuggee finished, before giving up and force-killing it (named, not a bare
     // literal, since both used to be unexplained "2" seconds).
@@ -54,6 +48,7 @@ public sealed class DapSession : IDapSession
     private readonly IReadOnlyList<IBreakpoint> _breakpoints;
     private readonly string _sourceFileExtension;
     private readonly OutputReceivedHandler? _outputHandler;
+    private readonly DapOutputLines _outputLines;
     private readonly Action<IBreakpointHitContext> _onBreakpointHit;
     private readonly Action<IBreakpoint, bool, string?>? _onBreakpointVerified;
     private readonly ILogger<DapSession> _logger;
@@ -103,9 +98,6 @@ public sealed class DapSession : IDapSession
     // Requests whose failure means the debuggee will never start — reported as an exception instead
     // of leaving the session waiting forever for events that can't come.
     private static readonly HashSet<string> FatalCommands = ["initialize", "launch", "attach", "configurationDone"];
-
-    // Preference order for "break on uncaught exceptions": the standard DAP/vsdbg id, then netcoredbg's.
-    private static readonly string[] UncaughtExceptionFilterIds = ["unhandled", "user-unhandled"];
 
     // Mirrors ChildProcess.CurrentQueryPathEnvVar (Invoklet.Build.Core) and
     // Invoklet.Runtime.Util.CurrentQueryPathEnvVar; duplicated, not shared (this assembly has no
@@ -164,6 +156,7 @@ public sealed class DapSession : IDapSession
         _breakpoints = options.Breakpoints;
         _sourceFileExtension = options.SourceFileExtension;
         _outputHandler = outputHandler;
+        _outputLines = new DapOutputLines(outputHandler);
         _onBreakpointHit = onBreakpointHit;
         _lineOffset = options.LineOffset;
         _logger = logger;
@@ -326,57 +319,71 @@ public sealed class DapSession : IDapSession
             if (doc is null) break;
 
             var root = doc.RootElement;
-            var msgType = GetStr(root, "type");
-
-            if (msgType == "response")
-                ThrowIfFatalResponseFailed(root);
-
-            if (msgType == "response" && !launchSent && GetStr(root, "command") == "initialize")
+            switch (GetStr(root, "type"))
             {
-                if (root.TryGetProperty("body", out var capabilities))
-                {
-                    _declaredExceptionFilters = ReadExceptionFilterIds(capabilities);
-                    _supportsExceptionInfo = capabilities.ValueKind == JsonValueKind.Object
-                        && capabilities.TryGetProperty("supportsExceptionInfoRequest", out var exceptionInfo)
-                        && exceptionInfo.ValueKind == JsonValueKind.True;
-                }
-
-                if (_attachProcessId is { } processId)
-                    await SendAsync(new AttachRequest { seq = NextSeq(), arguments = new AttachRequestArguments { processId = processId } }, ct);
-                else
-                    await SendAsync(new LaunchRequest { seq = NextSeq(), arguments = BuildLaunchArguments() }, ct);
-                launchSent = true;
+                case "response":
+                    launchSent = await HandleResponseAsync(doc, launchSent, ct);
+                    break;
+                case "event" when await HandleEventAsync(root, ct):
+                    return;
             }
-            else if (msgType == "response" && GetStr(root, "command") == "configurationDone")
-            {
+        }
+    }
+
+    // Returns whether the launch (or attach) request has been sent by now.
+    private async Task<bool> HandleResponseAsync(JsonDocument doc, bool launchSent, CancellationToken ct)
+    {
+        var root = doc.RootElement;
+        ThrowIfFatalResponseFailed(root);
+        switch (GetStr(root, "command"))
+        {
+            case "initialize" when !launchSent:
+                await StartDebuggeeAsync(root, ct);
+                return true;
+
+            case "configurationDone":
                 if (_onConfigured is { } configured) await configured(ct);
-            }
+                break;
+
             // The only "setBreakpoints" response that can organically reach this top-level dispatch
             // is SendBreakpointsWhileRunningAsync's — every OTHER send of that request (the initial
             // one in SendBreakpointsAsync, resyncs in ResendBreakpointsAsync) reads its own response
             // inline via ReadResponseForCommandAsync before control ever returns here. Reporting it
             // gives the margin its verified/message verdict for a breakpoint added/removed while
             // running without waiting for a later "stopped" event to relay it instead.
-            else if (msgType == "response" && GetStr(root, "command") == "setBreakpoints")
-            {
+            case "setBreakpoints":
                 ReportVerification(doc, _breakpoints);
-            }
-            else if (msgType == "response" && !IsSuccess(root) && _lastStop is { } stop
-                     && GetStr(root, "command") is { } command && ResumeCommandNames.TryGetValue(command, out var commandName))
-            {
+                break;
+
+            case { } command when !IsSuccess(root) && _lastStop is { } stop
+                                  && ResumeCommandNames.TryGetValue(command, out var commandName):
                 var message = GetStr(root, "message") ?? "unknown error";
                 _logger.LogWarning("Debugger request '{Command}' failed: {Message}", command, message);
                 _isPaused = true;
                 await HandleStoppedAsync(stop.ThreadId, stop.Reason, stop.Text,
                     $"The debugger couldn't {commandName}: {message}", ct);
                 _isPaused = false;
-            }
-            else if (msgType == "event")
-            {
-                if (await HandleEventAsync(root, ct))
-                    return;
-            }
+                break;
         }
+
+        return launchSent;
+    }
+
+    // Answers the "initialize" response: keeps the adapter's capabilities, then launches or attaches.
+    private async Task StartDebuggeeAsync(JsonElement initializeResponse, CancellationToken ct)
+    {
+        if (initializeResponse.TryGetProperty("body", out var capabilities))
+        {
+            _declaredExceptionFilters = DapExceptionFilters.Declared(capabilities);
+            _supportsExceptionInfo = capabilities.ValueKind == JsonValueKind.Object
+                && capabilities.TryGetProperty("supportsExceptionInfoRequest", out var exceptionInfo)
+                && exceptionInfo.ValueKind == JsonValueKind.True;
+        }
+
+        if (_attachProcessId is { } processId)
+            await SendAsync(new AttachRequest { seq = NextSeq(), arguments = new AttachRequestArguments { processId = processId } }, ct);
+        else
+            await SendAsync(new LaunchRequest { seq = NextSeq(), arguments = BuildLaunchArguments() }, ct);
     }
 
     private async Task<bool> HandleEventAsync(JsonElement root, CancellationToken ct)
@@ -390,23 +397,7 @@ public sealed class DapSession : IDapSession
                 break;
 
             case "stopped":
-                var body = root.GetProperty("body");
-                var threadId = body.TryGetProperty("threadId", out var tid) ? tid.GetInt32() : 1;
-                _activeThreadId = threadId;
-                _isPaused = true;
-                if (ToStopReason(GetStr(body, "reason")) is { } reason)
-                {
-                    // "text" is netcoredbg's (and vsdbg's) one-line description of an exception
-                    // stop: "An unhandled exception of type '...' occurred in ...".
-                    var text = GetStr(body, "text") ?? GetStr(body, "description");
-                    _lastStop = (threadId, reason, text);
-                    await HandleStoppedAsync(threadId, reason, text, resumeError: null, ct);
-                }
-                else
-                {
-                    await SendContinueAsync(threadId, ct);
-                }
-                _isPaused = false;
+                await HandleStoppedEventAsync(root.GetProperty("body"), ct);
                 break;
 
             case "output":
@@ -430,17 +421,27 @@ public sealed class DapSession : IDapSession
         return false;
     }
 
-    // ─── Stopped: gather context → notify caller → wait for Resume ───────────
-
-    private static DebugStopReason? ToStopReason(string? reason) => reason switch
+    private async Task HandleStoppedEventAsync(JsonElement body, CancellationToken ct)
     {
-        "breakpoint" => DebugStopReason.Breakpoint,
-        "step" => DebugStopReason.Step,
-        "pause" => DebugStopReason.Pause,
-        "exception" => DebugStopReason.Exception,
-        "entry" => DebugStopReason.Entry,
-        _ => null,
-    };
+        var threadId = body.TryGetProperty("threadId", out var tid) ? tid.GetInt32() : 1;
+        _activeThreadId = threadId;
+        _isPaused = true;
+        if (DapStopDetails.ToStopReason(GetStr(body, "reason")) is { } reason)
+        {
+            // "text" is netcoredbg's (and vsdbg's) one-line description of an exception
+            // stop: "An unhandled exception of type '...' occurred in ...".
+            var text = GetStr(body, "text") ?? GetStr(body, "description");
+            _lastStop = (threadId, reason, text);
+            await HandleStoppedAsync(threadId, reason, text, resumeError: null, ct);
+        }
+        else
+        {
+            await SendContinueAsync(threadId, ct);
+        }
+        _isPaused = false;
+    }
+
+    // ─── Stopped: gather context → notify caller → wait for Resume ───────────
 
     private async Task HandleStoppedAsync(
         int threadId, DebugStopReason reason, string? stopText, string? resumeError, CancellationToken ct)
@@ -589,7 +590,7 @@ public sealed class DapSession : IDapSession
                 try
                 {
                     if (body.Deserialize<ExceptionInfoResponseBody>(_jsonOpts) is { } info)
-                        return ToExceptionInfo(info, stopText, fallbackType);
+                        return DapStopDetails.ToExceptionInfo(info, stopText, fallbackType);
                 }
                 catch (JsonException ex)
                 {
@@ -605,43 +606,11 @@ public sealed class DapSession : IDapSession
         return new DebugExceptionInfo(fallbackType, null, stopText, null, IsUnhandled: false);
     }
 
-    private static DebugExceptionInfo ToExceptionInfo(ExceptionInfoResponseBody info, string? stopText, string? fallbackType)
-    {
-        var details = info.details;
-        return new DebugExceptionInfo(
-            TypeName: NullIfEmpty(details?.fullTypeName) ?? NullIfEmpty(details?.typeName) ?? NullIfEmpty(info.exceptionId) ?? fallbackType,
-            Message: NullIfEmpty(details?.message) ?? NullIfEmpty(info.description),
-            Description: stopText,
-            StackTrace: NullIfEmpty(details?.stackTrace),
-            IsUnhandled: info.breakMode is "unhandled" or "userUnhandled",
-            InnerException: ToInnerException(details?.innerException, depth: 0));
-    }
-
-    // Only the first inner exception per level, and only a few levels: enough to explain the stop.
-    private static DebugExceptionInfo? ToInnerException(List<ExceptionDetails>? inner, int depth)
-    {
-        if (depth >= 8 || inner is not [var d, ..]) return null;
-        return new DebugExceptionInfo(
-            NullIfEmpty(d.fullTypeName) ?? NullIfEmpty(d.typeName),
-            NullIfEmpty(d.message),
-            Description: null,
-            NullIfEmpty(d.stackTrace),
-            IsUnhandled: false,
-            ToInnerException(d.innerException, depth + 1));
-    }
-
-    private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
-
     private async Task<List<DapThread>> QueryThreadsAsync(CancellationToken ct)
     {
         await SendAsync(new ThreadsRequest { seq = NextSeq() }, ct);
         using var doc = await ReadResponseForCommandAsync("threads", ct);
-        if (doc is null) return [];
-
-        var root = doc.RootElement;
-        if (!root.TryGetProperty("body", out var body)) return [];
-        if (!body.TryGetProperty("threads", out var el)) return [];
-        return JsonSerializer.Deserialize<List<DapThread>>(el.GetRawText(), _jsonOpts) ?? [];
+        return BodyList<DapThread>(doc, "threads");
     }
 
     private async Task<List<StackFrame>> QueryStackTraceAsync(int threadId, CancellationToken ct)
@@ -652,12 +621,7 @@ public sealed class DapSession : IDapSession
             arguments = new StackTraceArguments { threadId = threadId },
         }, ct);
         using var doc = await ReadResponseForCommandAsync("stackTrace", ct);
-        if (doc is null) return [];
-
-        var root = doc.RootElement;
-        if (!root.TryGetProperty("body", out var body)) return [];
-        if (!body.TryGetProperty("stackFrames", out var el)) return [];
-        return JsonSerializer.Deserialize<List<StackFrame>>(el.GetRawText(), _jsonOpts) ?? [];
+        return BodyList<StackFrame>(doc, "stackFrames");
     }
 
     private async Task<IReadOnlyList<IVariableInfo>> QueryAllScopesAsync(long frameId, CancellationToken ct)
@@ -667,57 +631,17 @@ public sealed class DapSession : IDapSession
             seq = NextSeq(),
             arguments = new ScopesArguments { frameId = frameId },
         }, ct);
-        using var scopesDoc = await ReadResponseForCommandAsync("scopes", ct);
-        if (scopesDoc is null) return [];
-
-        var scopesRoot = scopesDoc.RootElement;
-        if (!scopesRoot.TryGetProperty("body", out var scopesBody)) return [];
-        if (!scopesBody.TryGetProperty("scopes", out var scopesEl)) return [];
-
-        var scopes = JsonSerializer.Deserialize<List<Scope>>(scopesEl.GetRawText(), _jsonOpts) ?? [];
+        List<Scope> scopes;
+        using (var scopesDoc = await ReadResponseForCommandAsync("scopes", ct))
+            scopes = BodyList<Scope>(scopesDoc, "scopes");
         var usableScopes = scopes.Where(s => s.expensive != true && s.variablesReference is > 0).ToList();
-        if (usableScopes.Count == 0) return [];
 
         var result = new List<IVariableInfo>();
-        bool multipleScopes = usableScopes.Count > 1;
-
         foreach (var scope in usableScopes)
         {
-            if (multipleScopes)
-            {
-                result.Add(new DapVariableInfo
-                {
-                    Name = $"── {scope.name} ──",
-                    Value = "",
-                    TypeName = "",
-                    HasChildren = false,
-                    VariablesReference = 0,
-                });
-            }
-
-            await SendAsync(new VariablesRequest
-            {
-                seq = NextSeq(),
-                arguments = new VariablesArguments { variablesReference = scope.variablesReference!.Value },
-            }, ct);
-            using var varsDoc = await ReadResponseForCommandAsync("variables", ct);
-            if (varsDoc is null) continue;
-
-            var varsRoot = varsDoc.RootElement;
-            if (!varsRoot.TryGetProperty("body", out var varsBody)) continue;
-            if (!varsBody.TryGetProperty("variables", out var varsEl)) continue;
-
-            var vars = JsonSerializer.Deserialize<List<Variable>>(varsEl.GetRawText(), _jsonOpts) ?? [];
-            result.AddRange(vars.Select(v => (IVariableInfo)new DapVariableInfo
-            {
-                Name = v.name ?? "",
-                Value = v.value ?? "",
-                TypeName = v.type ?? "",
-                HasChildren = v.variablesReference > 0,
-                VariablesReference = v.variablesReference,
-            }));
+            if (usableScopes.Count > 1) result.Add(DapVariableInfo.ScopeHeader(scope.name));
+            result.AddRange((await QueryVariablesAsync(scope.variablesReference!.Value, ct)).Select(DapVariableInfo.From));
         }
-
         return result;
     }
 
@@ -726,30 +650,27 @@ public sealed class DapSession : IDapSession
         await _requestResponseLock.WaitAsync(ct);
         try
         {
-            await SendAsync(new VariablesRequest
-            {
-                seq = NextSeq(),
-                arguments = new VariablesArguments { variablesReference = variablesReference },
-            }, ct);
-            using var doc = await ReadResponseForCommandAsync("variables", ct);
-            if (doc is null) return [];
-
-            var root = doc.RootElement;
-            if (!root.TryGetProperty("body", out var body)) return [];
-            if (!body.TryGetProperty("variables", out var el)) return [];
-
-            var vars = JsonSerializer.Deserialize<List<Variable>>(el.GetRawText(), _jsonOpts) ?? [];
-            return vars.Select(v => (IVariableInfo)new DapVariableInfo
-            {
-                Name = v.name ?? "",
-                Value = v.value ?? "",
-                TypeName = v.type ?? "",
-                HasChildren = v.variablesReference > 0,
-                VariablesReference = v.variablesReference,
-            }).ToList();
+            return (await QueryVariablesAsync(variablesReference, ct)).Select(DapVariableInfo.From).ToList();
         }
         finally { _requestResponseLock.Release(); }
     }
+
+    private async Task<List<Variable>> QueryVariablesAsync(int variablesReference, CancellationToken ct)
+    {
+        await SendAsync(new VariablesRequest
+        {
+            seq = NextSeq(),
+            arguments = new VariablesArguments { variablesReference = variablesReference },
+        }, ct);
+        using var doc = await ReadResponseForCommandAsync("variables", ct);
+        return BodyList<Variable>(doc, "variables");
+    }
+
+    // The list a response carries in its body; empty when there is no response, body or list.
+    private List<T> BodyList<T>(JsonDocument? doc, string property) =>
+        doc is not null && doc.RootElement.TryGetProperty("body", out var body) && body.TryGetProperty(property, out var list)
+            ? list.Deserialize<List<T>>(_jsonOpts) ?? []
+            : [];
 
     // Backs IBreakpointHitContext.EvaluateAsync (Watch panel) — DAP "evaluate" in the current
     // top-frame's scope. Guarded by _requestResponseLock like FetchChildrenAsync since both can be
@@ -887,7 +808,7 @@ public sealed class DapSession : IDapSession
 
     private async Task SendExceptionBreakpointsAsync(CancellationToken ct)
     {
-        var filters = SelectExceptionFilters(
+        var filters = DapExceptionFilters.Select(
             _declaredExceptionFilters, _breakOnAllExceptions, _breakOnUncaughtExceptions, out var warning);
         if (warning is not null)
             ReportDebuggerWarning(warning);
@@ -903,53 +824,6 @@ public sealed class DapSession : IDapSession
         // breaking is lost, so tell the user instead of aborting the session.
         if (doc is not null && !IsSuccess(doc.RootElement))
             ReportDebuggerWarning($"Exception breakpoints could not be set: {GetStr(doc.RootElement, "message") ?? "unknown error"}");
-    }
-
-    /// <summary>
-    /// Maps Invoklet's two exception-breaking settings onto filter ids the adapter actually declared.
-    /// "Uncaught" prefers the standard <c>unhandled</c> id and falls back to netcoredbg's
-    /// <c>user-unhandled</c>; a setting with no declared counterpart is dropped with a warning
-    /// rather than sent and rejected.
-    /// </summary>
-    private static List<string> SelectExceptionFilters(
-        IReadOnlyCollection<string> declared, bool breakOnAll, bool breakOnUncaught, out string? warning)
-    {
-        warning = null;
-        if (breakOnAll)
-        {
-            if (declared.Contains("all")) return ["all"];
-            warning = "The debugger doesn't support breaking on all exceptions";
-        }
-
-        if (breakOnAll || breakOnUncaught)
-        {
-            foreach (var id in UncaughtExceptionFilterIds)
-            {
-                if (declared.Contains(id))
-                {
-                    if (warning is not null) warning += $"; breaking on '{id}' exceptions instead.";
-                    return [id];
-                }
-            }
-
-            warning = (warning ?? "The debugger doesn't support breaking on uncaught exceptions")
-                + $"; exception breakpoints are disabled (declared filters: {(declared.Count > 0 ? string.Join(", ", declared) : "none")}).";
-        }
-
-        return [];
-    }
-
-    private static IReadOnlyList<string> ReadExceptionFilterIds(JsonElement capabilities)
-    {
-        if (capabilities.ValueKind != JsonValueKind.Object
-            || !capabilities.TryGetProperty("exceptionBreakpointFilters", out var filtersEl)
-            || filtersEl.ValueKind != JsonValueKind.Array)
-            return [];
-
-        return filtersEl.EnumerateArray()
-            .Select(f => f.ValueKind == JsonValueKind.Object ? GetStr(f, "filter") : null)
-            .OfType<string>()
-            .ToList();
     }
 
     private LaunchRequestArguments BuildLaunchArguments()
@@ -1009,51 +883,13 @@ public sealed class DapSession : IDapSession
             arguments = new ContinueArguments { threadId = threadId },
         }, ct);
 
-    // netcoredbg splits long stdout lines across multiple DAP output events.
-    // Buffer per-category and only invoke the handler on complete \n-terminated lines.
-    private readonly StringBuilder _stdoutBuf = new();
-    private readonly StringBuilder _stderrBuf = new();
-
     private void ForwardOutput(JsonElement root)
     {
         if (!root.TryGetProperty("body", out var body)) return;
-        var text = GetStr(body, "output") ?? "";
-        var category = GetStr(body, "category") ?? "stdout";
-        var kind = category == "stderr" ? OutputKind.StandardError : OutputKind.StandardOutput;
-        var buf = category == "stderr" ? _stderrBuf : _stdoutBuf;
-
-        buf.Append(text);
-
-        var content = buf.ToString();
-        var start = 0;
-        for (int i = 0; i < content.Length; i++)
-        {
-            if (content[i] != '\n') continue;
-            var line = content.Substring(start, i - start).TrimEnd('\r');
-            // A blank line (e.g. a bare Console.WriteLine()) is real output — dropping it here made
-            // debug runs lose blank lines that a non-debug run (DrainReaderAsync, which forwards
-            // every ReadLineAsync result unconditionally) keeps.
-            _outputHandler?.Invoke(line, kind);
-            start = i + 1;
-        }
-        buf.Clear();
-        if (start < content.Length)
-            buf.Append(content, start, content.Length - start);
+        _outputLines.Append(GetStr(body, "output") ?? "", GetStr(body, "category") ?? "stdout");
     }
 
-    public void FlushOutputBuffers()
-    {
-        if (_stdoutBuf.Length > 0)
-        {
-            _outputHandler?.Invoke(_stdoutBuf.ToString(), OutputKind.StandardOutputPartial);
-            _stdoutBuf.Clear();
-        }
-        if (_stderrBuf.Length > 0)
-        {
-            _outputHandler?.Invoke(_stderrBuf.ToString(), OutputKind.StandardErrorPartial);
-            _stderrBuf.Clear();
-        }
-    }
+    public void FlushOutputBuffers() => _outputLines.Flush();
 
     // ─── Send ────────────────────────────────────────────────────────────────
 
@@ -1061,11 +897,7 @@ public sealed class DapSession : IDapSession
     {
         var json = JsonSerializer.Serialize(request, request.GetType(), _jsonOpts);
         _logger.LogDebug("[dap →] {Snippet}", json[..Math.Min(LogSnippetLength, json.Length)]);
-        var body = Encoding.UTF8.GetBytes(json);
-        var header = Encoding.ASCII.GetBytes($"Content-Length: {body.Length}\r\n\r\n");
-        var message = new byte[header.Length + body.Length];
-        header.CopyTo(message, 0);
-        body.CopyTo(message, header.Length);
+        var message = DapFraming.Frame(json);
 
         await _writeLock.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -1151,77 +983,32 @@ public sealed class DapSession : IDapSession
         return await read.ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Reads one Content-Length-framed DAP message from the raw stdout stream.
-    /// Algorithm mirrors VSCodeLocalDebuggerClient.ReadData() from the netcoredbg test suite.
-    /// </summary>
+    /// <summary>Reads one DAP message (see <see cref="DapFraming"/>) from the debugger's stdout; null at its end or for one that isn't JSON.</summary>
     private async Task<JsonDocument?> ReadMessageAsync(CancellationToken ct)
     {
-        var stream = _process.OutputStream;
-        var singleByte = new byte[1];
-        var headerBuf = new List<byte>(64);
-
+        byte[]? bodyBytes;
         try
         {
-            // 1. Read byte-by-byte until we see the \r\n\r\n separator.
-            while (true)
-            {
-                int n = await stream.ReadAsync(singleByte.AsMemory(0, 1), ct).ConfigureAwait(false);
-                if (n == 0) return null; // EOF — debugger exited
-
-                headerBuf.Add(singleByte[0]);
-
-                int len = headerBuf.Count;
-                if (len >= 4
-                    && headerBuf[len - 4] == '\r'
-                    && headerBuf[len - 3] == '\n'
-                    && headerBuf[len - 2] == '\r'
-                    && headerBuf[len - 1] == '\n')
-                    break;
-            }
-
-            // 2. Parse "Content-Length: N" from the header.
-            var headerStr = Encoding.ASCII.GetString(headerBuf.ToArray());
-            int clIdx = headerStr.IndexOf(ContentLengthPrefix, StringComparison.OrdinalIgnoreCase);
-            if (clIdx < 0) return null;
-
-            int crIdx = headerStr.IndexOf('\r', clIdx + ContentLengthPrefix.Length);
-            if (crIdx < 0) return null;
-
-            if (!int.TryParse(
-                    headerStr.AsSpan(clIdx + ContentLengthPrefix.Length,
-                                     crIdx - clIdx - ContentLengthPrefix.Length),
-                    out int contentLength))
-                return null;
-
-            // 3. Read exactly contentLength bytes for the JSON body.
-            var bodyBytes = new byte[contentLength];
-            int read = 0;
-            while (read < contentLength)
-            {
-                int n = await stream.ReadAsync(bodyBytes.AsMemory(read, contentLength - read), ct).ConfigureAwait(false);
-                if (n == 0) return null;
-                read += n;
-            }
-
-            // 4. Parse JSON — decode only the exact N bytes (no null terminator).
-            try
-            {
-                var doc = JsonDocument.Parse(bodyBytes.AsMemory(0, contentLength));
-                var snippet = Encoding.UTF8.GetString(bodyBytes, 0, Math.Min(LogSnippetLength, contentLength));
-                _logger.LogDebug("[dap ←] {Snippet}", snippet);
-                return doc;
-            }
-            catch (JsonException ex)
-            {
-                var snippet = Encoding.UTF8.GetString(bodyBytes, 0, Math.Min(LogSnippetLength, contentLength));
-                _logger.LogWarning(ex, "DAP parse error | raw: {Raw}", snippet);
-                _outputHandler?.Invoke($"[dbg parse error] {ex.Message} | raw: {snippet}", OutputKind.StandardError);
-                return null;
-            }
+            bodyBytes = await DapFraming.ReadBodyAsync(_process.OutputStream, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
+            return null;
+        }
+        if (bodyBytes is null) return null;
+
+        // Decode only the exact N bytes (no null terminator).
+        var snippet = Encoding.UTF8.GetString(bodyBytes, 0, Math.Min(LogSnippetLength, bodyBytes.Length));
+        try
+        {
+            var doc = JsonDocument.Parse(bodyBytes);
+            _logger.LogDebug("[dap ←] {Snippet}", snippet);
+            return doc;
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogWarning(ex, "DAP parse error | raw: {Raw}", snippet);
+            _outputHandler?.Invoke($"[dbg parse error] {ex.Message} | raw: {snippet}", OutputKind.StandardError);
             return null;
         }
     }

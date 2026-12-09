@@ -25,93 +25,21 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
     private readonly IPreferencesService _prefs;
     private readonly ILanguageHostRegistry _languageRegistry;
     private readonly ILogger<MainWindowViewModel> _logger;
-    private readonly IRecoveryStore? _recovery;
     private readonly ISessionSnapshotLoader _snapshotLoader;
     private readonly IDiskOperations _disk;
-    private readonly ISessionRecoveryCoordinator? _recoveryCoordinator;
-    private readonly bool _recoveryMode;
-    private readonly SemaphoreSlim _recoveryGate = new(1);
-    private Task? _restoreTask;
-    private long _recoveryRevision;
-    private bool _recoveryFailed;
+    private readonly DraftRecovery _drafts;
     private readonly WorkspaceWork _work = new();
 
     private Task TrackWorkspaceOperation(Func<Task> operation) => _work.Track(operation);
 
-    public bool RestoresDrafts => _recovery is not null && _recoveryMode && !_recoveryFailed;
+    public bool RestoresDrafts => _drafts.IsOn;
 
-    public Task RestoreSessionAsync() => _restoreTask ??= RestoreDraftsAsync();
+    public Task RestoreSessionAsync() => _drafts.RestoreAsync();
 
     public bool IsRestoringWorkspace
     {
         get;
         private set => this.RaiseAndSetIfChanged(ref field, value);
-    }
-
-    private async Task RestoreDraftsAsync()
-    {
-        IsRestoringWorkspace = true;
-        try { await RestoreDraftsCoreAsync(); }
-        finally { IsRestoringWorkspace = false; }
-    }
-
-    private async Task RestoreDraftsCoreAsync()
-    {
-        if (!RestoresDrafts) { RestoreSession(); return; }
-        try
-        {
-            var loaded = await _recoveryCoordinator!.LoadAsync();
-            var snapshot = loaded.Snapshot;
-            if (_disposed) return;
-            var imports = loaded.Imports;
-            if (snapshot is null)
-            {
-                RestoreSession();
-                AddImportedDrafts(imports);
-                RecoveryNotice = JoinNotice(_importNotice, loaded.Warning);
-                return;
-            }
-            _recoveryRevision = snapshot.Revision;
-            var frames = snapshot.Tabs;
-            if (_disposed) return;
-            if (frames.Where(t => t.FilePath is not null).Select(t => t.FilePath!).Distinct(FilePathComparer).Count()
-                != frames.Count(t => t.FilePath is not null)) throw new InvalidDataException("Duplicate recovery paths.");
-            _restoringSession = true;
-            try
-            {
-                if (frames.Count == 0)
-                {
-                    // An explicit empty checkpoint means the user closed all tabs. Do not create
-                    // a fresh blank tab on the next start; only a missing snapshot uses the normal
-                    // file-backed session fallback above.
-                }
-                foreach (var frame in frames)
-                {
-                    var vm = new EditorTabItemViewModel(frame.FilePath, AvailableSdks, _prefs, this,
-                        frame.Document?.FrontMatter.Language ?? MdRunLanguage.CSharp,
-                        frame.Document?.FrontMatter.Kind ?? MdRunKind.Statements)
-                    {
-                        RecoveryId = frame.Id,
-                        RestoredRecovery = frame,
-                    };
-                    if (frame.FilePath is not null) _openTabs[frame.FilePath] = vm;
-                    AddTab(vm);
-                }
-                ActiveTab = Tabs.FirstOrDefault(t => t.RecoveryId == snapshot.ActiveTab) ?? Tabs.FirstOrDefault();
-            }
-            finally { _restoringSession = false; }
-            AddImportedDrafts(imports);
-            PersistSession();
-            RecoveryNotice = JoinNotice(_importNotice, loaded.Warning);
-        }
-        catch (Exception ex)
-        {
-            _recoveryFailed = true;
-            _logger.LogWarning("Could not restore drafts ({ErrorType})", ex.GetType().Name);
-            RecoveryNotice = "Saved drafts could not be read and have been kept unchanged. File-backed session restoration and normal save confirmations will be used."
-                + (_recovery?.Warning is { } details ? "\n" + details : "");
-            if (!_disposed && Tabs.Count == 0) RestoreSession();
-        }
     }
 
     /// <summary>A non-modal startup notice about drafts: what was imported, and what could not be
@@ -124,153 +52,80 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
 
     public void DismissRecoveryNotice() => RecoveryNotice = null;
 
-    // Unsaved drafts of Invoklet windows that closed while this one was not running. A draft of a file
-    // already open here (or in another imported draft) becomes an untitled copy that names the file,
-    // so neither version is overwritten; the others reopen their file, keeping the baseline they were
-    // edited against, so a later save still asks about changes on disk. Nothing is checkpointed here:
-    // the next checkpoint (closing a tab or the app) records the imports, and until then their
-    // sessions stay locked and unchanged, so a crash only offers the same drafts again.
-    private void AddImportedDrafts(IReadOnlyList<RecoveryImport> imports)
+    /// <inheritdoc cref="DraftRecovery.ConfirmExitAsync"/>
+    public Task<bool?> ConfirmExitWithDraftsAsync() => _drafts.ConfirmExitAsync();
+
+    public Task<bool> CheckpointRecoveryAsync() => _drafts.CheckpointAsync();
+
+    private void AddRecoveredTab(RecoveryTab frame)
     {
-        var drafts = imports.SelectMany(i => i.Tabs).ToList();
-        if (drafts.Count == 0) return;
-        var active = ActiveTab;
-        var copies = 0;
-        _restoringSession = true;
-        try
+        var vm = new EditorTabItemViewModel(frame.FilePath, AvailableSdks, _prefs, this,
+            frame.Document?.FrontMatter.Language ?? MdRunLanguage.CSharp,
+            frame.Document?.FrontMatter.Kind ?? MdRunKind.Statements)
         {
-            foreach (var draft in drafts)
-            {
-                var frame = draft;
-                if (draft.FilePath is { } path && _openTabs.ContainsKey(path))
-                {
-                    copies++;
-                    frame = draft with
-                    {
-                        FilePath = null,
-                        OriginalPath = path,
-                        Title = $"{Path.GetFileNameWithoutExtension(path)} (from another window)",
-                        BaselineKnown = false,
-                        DiskHash = null,
-                        IsDirty = true,
-                    };
-                }
-                else if (draft.FilePath is null) frame = draft with { IsDirty = true };
-                var vm = new EditorTabItemViewModel(frame.FilePath, AvailableSdks, _prefs, this,
-                    frame.Document?.FrontMatter.Language ?? MdRunLanguage.CSharp,
-                    frame.Document?.FrontMatter.Kind ?? MdRunKind.Statements)
-                {
-                    RecoveryId = frame.Id,
-                    RestoredRecovery = frame,
-                };
-                if (frame.FilePath is not null) _openTabs[frame.FilePath] = vm;
-                AddTab(vm);
-            }
-            if (active is not null) ActiveTab = active;
-        }
-        finally { _restoringSession = false; }
-        var notice = drafts.Count == 1
-            ? "Restored 1 unsaved draft from another Invoklet window."
-            : $"Restored {drafts.Count} unsaved drafts from other Invoklet windows.";
-        if (copies > 0)
-            notice += copies == 1
-                ? " Its file was already open here, so it is an untitled copy that names the file."
-                : $" {copies} of them are untitled copies because their files were already open here.";
-        _importNotice = notice;
+            RecoveryId = frame.Id,
+            RestoredRecovery = frame,
+        };
+        if (frame.FilePath is not null) _openTabs[frame.FilePath] = vm;
+        AddTab(vm);
     }
-
-    private string? _importNotice;
-
-    private static string? JoinNotice(string? first, string? second) =>
-        first is null ? second : second is null ? first : first + "\n" + second;
-
-    /// <summary>
-    /// Closing the app while draft recovery is on. Once the restore, the editors and any pending
-    /// save or file operation have finished: without unsaved tabs the workspace is checkpointed;
-    /// otherwise the user chooses Save All (the usual Save, Save As and changed-on-disk questions;
-    /// any cancel or failure keeps the app open, without undoing saves already made), Keep in Stash
-    /// (closes only once the drafts are durably checkpointed) or Cancel. True means the app may
-    /// close; null that draft recovery turned out unavailable, so the normal confirmations apply.
-    /// </summary>
-    public async Task<bool?> ConfirmExitWithDraftsAsync()
-    {
-        if (_restoreTask is { } restoring) await restoring;
-        if (!RestoresDrafts) return null;
-        await _recoveryGate.WaitAsync();
-        try
-        {
-            try { await WaitForPendingWorkAsync(null); }
-            catch (Exception ex)
-            {
-                // Not knowing which tabs are unsaved must not close anything.
-                _logger.LogWarning("Could not finish pending work before closing ({ErrorType})", ex.GetType().Name);
-                await _windowService.ShowErrorAsync("Not Closed",
-                    "A save or file operation did not finish. Nothing has been closed; try closing again.");
-                return false;
-            }
-            var unsaved = Tabs.Where(t => t.IsDirty).ToList();
-            if (unsaved.Count == 0) return await CheckpointRecoveryCoreAsync();
-            switch (await _windowService.ShowExitUnsavedDialogAsync(unsaved.Select(t => t.FileName).ToList()))
-            {
-                case ExitUnsavedChoice.KeepInStash:
-                    return await CheckpointRecoveryCoreAsync();
-                case ExitUnsavedChoice.SaveAll:
-                    if (!await Unsaved.SaveAllAsync(unsaved, Tabs.Contains)) return false;
-                    // The session (which files are open, the active tab) is still kept for the next start.
-                    return await CheckpointRecoveryCoreAsync();
-                default:
-                    return false;
-            }
-        }
-        finally { _recoveryGate.Release(); }
-    }
-
-    public async Task<bool> CheckpointRecoveryAsync()
-    {
-        if (_restoreTask is { } restoring) await restoring;
-        if (!RestoresDrafts) return false;
-        await _recoveryGate.WaitAsync();
-        try { return await CheckpointRecoveryCoreAsync(); }
-        finally { _recoveryGate.Release(); }
-    }
-
-    private async Task<bool> CheckpointRecoveryCoreAsync(EditorTabItemViewModel? exclude = null)
-    {
-        try
-        {
-            var tabs = await WaitForPendingWorkAsync(exclude);
-            var frames = tabs.Select(t => t.CaptureRecovery?.Invoke()
-                ?? throw new InvalidOperationException("Editor capture is unavailable.")).ToList();
-            // A pristine in-memory tab is disposable: keeping it in the stash makes the next
-            // startup restore a tab that can later look dirty even though the user never edited it.
-            frames = frames.Where(ShouldKeepRecoveryTab).ToList();
-            var active = frames.FirstOrDefault(t => t.Id == ActiveTab?.RecoveryId)?.Id ?? frames.LastOrDefault()?.Id;
-            await _recoveryCoordinator!.CommitAsync(new RecoverySnapshot { Revision = ++_recoveryRevision, Tabs = frames, ActiveTab = active });
-            return true;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning("Could not checkpoint drafts ({ErrorType})", ex.GetType().Name);
-            await _windowService.ShowErrorAsync("Drafts Not Saved",
-                "Draft recovery could not be saved. Nothing has been closed. Check free space and permissions, then close again to retry, or save your files manually.");
-            return false;
-        }
-    }
-
-    internal static bool ShouldKeepRecoveryTab(RecoveryTab tab) =>
-        tab.FilePath is not null || tab.IsDirty || tab.OriginalPath is not null;
-
 
     // The tabs once every editor exists and no save, Save As or workspace operation is running.
     private Task<List<EditorTabItemViewModel>> WaitForPendingWorkAsync(EditorTabItemViewModel? exclude)
         => _work.WaitUntilIdleAsync<EditorTabItemViewModel>(
             () => [.. Tabs], tab => tab != exclude, tab => tab.RecoveryReady.Task, tab => [tab.PendingSave, tab.PendingSaveAs]);
 
+    // The tabs and the session as draft recovery sees them.
+    private sealed class DraftWorkspace(MainWindowViewModel owner) : IDraftWorkspace
+    {
+        public bool IsClosed => owner._disposed;
+        public bool HasTabs => owner.Tabs.Count > 0;
+        public Guid? ActiveTabId => owner.ActiveTab?.RecoveryId;
+        public bool IsOpen(string path) => owner._openTabs.ContainsKey(path);
+        public void RestoreSession() => owner.RestoreSession();
+        public void PersistSession() => owner.PersistSession();
+
+        public void RestoreDrafts(IReadOnlyList<RecoveryTab> drafts, Guid? activeId)
+        {
+            Open(drafts);
+            owner.ActiveTab = owner.Tabs.FirstOrDefault(t => t.RecoveryId == activeId) ?? owner.Tabs.FirstOrDefault();
+        }
+
+        public void ImportDrafts(IReadOnlyList<RecoveryTab> drafts)
+        {
+            var active = owner.ActiveTab;
+            Open(drafts);
+            if (active is not null) owner.ActiveTab = active;
+        }
+
+        // Opening a restored tab is not a change of the session to record.
+        private void Open(IReadOnlyList<RecoveryTab> drafts)
+        {
+            owner._restoringSession = true;
+            try
+            {
+                foreach (var draft in drafts) owner.AddRecoveredTab(draft);
+            }
+            finally { owner._restoringSession = false; }
+        }
+
+        public async Task<IReadOnlyList<DraftTab>> WaitForPendingWorkAsync(object? exclude)
+            => [.. (await owner.WaitForPendingWorkAsync(exclude as EditorTabItemViewModel)).Select(t => new DraftTab(t, t.FileName, t.IsDirty))];
+
+        public RecoveryTab Capture(DraftTab tab) => ((EditorTabItemViewModel)tab.Handle).CaptureRecovery?.Invoke()
+            ?? throw new InvalidOperationException("Editor capture is unavailable.");
+
+        public Task<bool> SaveAllAsync(IReadOnlyList<DraftTab> tabs)
+            => owner.Unsaved.SaveAllAsync([.. tabs.Select(t => (EditorTabItemViewModel)t.Handle)], owner.Tabs.Contains);
+
+        public void ShowNotice(string? notice) => owner.RecoveryNotice = notice;
+        public void ShowRestoring(bool restoring) => owner.IsRestoringWorkspace = restoring;
+    }
+
     // Debounce for file-watcher-triggered tree refreshes — a single file save/rename can raise
     // several FileSystemWatcher events in quick succession; wait for them to settle before
     // rebuilding the tree once.
     internal static readonly TimeSpan DefaultWatcherRefreshDebounce = TimeSpan.FromMilliseconds(300);
-    private readonly TimeSpan _watcherRefreshDebounce;
 
     // The rule for comparing paths (FilePaths): on Linux two files that differ only in case are two files, and must not
     // collapse into one entry. The StringComparison is for "is this tab's path inside the folder being deleted or renamed".
@@ -283,23 +138,9 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
 
     private string NextUntitledTitle() => $"Untitled{++_untitledTabNumber}";
 
-    // Debounce state for watcher-triggered refreshes
-    private volatile int _debounceVersion;
-
-    // The UI dispatcher, taken at construction for the watcher debounce's continuation, which runs on another thread. Reading the
-    // static Dispatcher.UIThread there instead would, after Avalonia.Headless resets it between isolated tests, make that thread
-    // "the UI thread" and fail the next test's app setup (VerifyAccess). A test hands its own.
-    private readonly IDispatcher _dispatcher;
-
-    // File-tree refresh ordering/lifetime. Each walk gets a version; only the result of
-    // the LATEST requested walk is applied (or reported) — an older walk finishing late can't
-    // overwrite a newer tree, nor resurrect a stale one after a newer walk failed and deliberately
-    // kept the previous tree. _treeErrorReported keeps a persistently unreadable root from re-showing the same error
-    // on every watcher event — reset by the next successful refresh.
-    private int _refreshVersion;
-    private bool _treeErrorReported;
+    // The scripts folder's tree, walked again on disk changes and after every file command.
+    private readonly ScriptsFolderRefresh _folderRefresh;
     private bool _disposed;
-    private readonly CancellationTokenSource _disposeCts = new();
     private readonly RecentFilesService _recentFiles;
     private IDisposable? _activeTabFrontMatterSubscription;
     private IDisposable? _activeTabRunStateSubscription;
@@ -326,10 +167,10 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
         if (_disposed) return;
         var tree = await _fileSystemService.GetFilesTreeAsync();
         var root = _fileSystemService.Folder;
-        var scripts = QuickOpenCatalog.Scripts(tree, root, _recentFiles.Paths, File.Exists, FilePathComparer, LastWrite);
+        var scripts = QuickOpenCatalog.Scripts(tree, root, _recentFiles.Paths, File.Exists, FilePathComparer, QuickOpenFiles.LastWrite);
         var content = new QuickOpenContent(
             [.. scripts, .. QuickOpenCatalog.Samples(Examples)],
-            ct => Task.Run(() => QuickOpenCatalog.OtherFiles(EnumerateOtherFiles(root, ct), root, LastWrite), ct),
+            ct => Task.Run(() => QuickOpenCatalog.OtherFiles(QuickOpenFiles.EnumerateFolder(root, ct), root, QuickOpenFiles.LastWrite), ct),
             ReadQuickOpenTextAsync,
             _prefs.Keyboard.KeyFor(KeyCommands.QuickOpen));
         if (await _windowService.ShowQuickOpenAsync(content) is not { } chosen) return;
@@ -348,44 +189,11 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
         }
     }
 
-    private static DateTime? LastWrite(string path)
-    {
-        try
-        {
-            return File.Exists(path) ? File.GetLastWriteTime(path) : null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
-
-    // Files of the scripts folder that are not scripts, without the folders that build and source control keep.
-    private static IEnumerable<string> EnumerateOtherFiles(string root, CancellationToken ct)
-    {
-        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
-        foreach (var path in Directory.EnumerateFiles(root, "*", options))
-        {
-            ct.ThrowIfCancellationRequested();
-            var relative = Path.GetRelativePath(root, path).Split(Path.DirectorySeparatorChar);
-            if (relative.Any(part => part is "bin" or "obj" or ".git" or "node_modules")) continue;
-            yield return path;
-        }
-    }
-
-    // A script or a file is read up to a megabyte; a sample is already in memory.
+    // A sample is already in memory.
     private async Task<string?> ReadQuickOpenTextAsync(QuickOpenEntry entry, CancellationToken ct)
     {
         if (entry.Kind == QuickOpenKind.Sample) return Examples.FirstOrDefault(e => e.Id == entry.Target)?.Text;
-        try
-        {
-            if (new FileInfo(entry.Target).Length > 1_048_576) return null;
-            return await File.ReadAllTextAsync(entry.Target, ct);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
+        return await QuickOpenFiles.ReadTextAsync(entry.Target, ct);
     }
 
     private async Task OpenFileCoreAsync()
@@ -403,7 +211,7 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
 
     internal async Task OpenScriptAsync(string path)
     {
-        if (_restoreTask is { IsCompleted: false } restoring) await restoring;
+        await _drafts.Restored;
         if (_disposed) return;
         try
         {
@@ -879,14 +687,7 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
     // path the tab's own [x] button/Ctrl+W use, rather than a second, parallel way to trigger this.
     async Task IEditorTabActions.CloseAsync(EditorTabItemViewModel vm)
     {
-        await _recoveryGate.WaitAsync();
-        try
-        {
-            if (!await ResolveUnsavedChangesBeforeCloseAsync(vm)) return;
-            if (RestoresDrafts && !await CheckpointRecoveryCoreAsync(vm)) return;
-            CloseTab(vm);
-        }
-        finally { _recoveryGate.Release(); }
+        await _drafts.CloseTabAsync(vm, () => ResolveUnsavedChangesBeforeCloseAsync(vm), () => CloseTab(vm));
     }
 
     // The single "may this dirty tab's content be dropped now?" decision, shared by a
@@ -934,7 +735,7 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
 
     private async Task ImportLinqFileCoreAsync()
     {
-        if (_restoreTask is { IsCompleted: false } restoring) await restoring;
+        await _drafts.Restored;
         if (_disposed) return;
         var linqPath = await _windowService.ShowOpenLinqFileDialogAsync(_fileSystemService.Folder);
         if (linqPath is null) return;
@@ -952,17 +753,8 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
             return;
         }
 
-        var dir = Path.GetDirectoryName(linqPath)!;
-        var baseName = Path.GetFileNameWithoutExtension(linqPath);
-
-        string newPath;
-        var i = 1;
-        do
-        {
-            var suffix = i == 1 ? "" : $" {i}";
-            newPath = Path.Combine(dir, $"{baseName}{suffix}.inv");
-            i++;
-        } while (File.Exists(newPath));
+        var newPath = TabFilePaths.NextFreePath(Path.GetDirectoryName(linqPath)!, Path.GetFileNameWithoutExtension(linqPath),
+            ".inv", File.Exists);
 
         try
         {
@@ -1137,17 +929,15 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
         TimeSpan? watcherRefreshDebounce = null,
         IDispatcher? dispatcher = null)
     {
-        _dispatcher = dispatcher ?? Dispatcher.UIThread;
         _disk = disk ?? new DiskOperations();
-        _watcherRefreshDebounce = watcherRefreshDebounce ?? DefaultWatcherRefreshDebounce;
         _fileSystemService = fileSystemService;
         _windowService = windowService;
         _prefs = prefs;
         _logger = logger ?? NullLogger<MainWindowViewModel>.Instance;
-        _recovery = recovery;
         _snapshotLoader = snapshotLoader ?? new DiskSessionSnapshotLoader();
-        _recoveryCoordinator = recoveryCoordinator ?? (_recovery is null ? null : new SessionRecoveryCoordinator(_recovery, _snapshotLoader));
-        _recoveryMode = prefs.Appearance?.RestoreUnsavedTabs ?? true;
+        _drafts = new DraftRecovery(new DraftWorkspace(this), recovery,
+            recoveryCoordinator ?? (recovery is null ? null : new SessionRecoveryCoordinator(recovery, _snapshotLoader)),
+            prefs.Appearance?.RestoreUnsavedTabs ?? true, windowService, _logger);
         // FileTreeViewModel now needs IPreferencesService (RenameGesture/
         // DeleteGesture) and ILanguageHostRegistry (per-language file icon), so this moves from a
         // property initializer (which would run before _prefs is assigned above) into the
@@ -1164,39 +954,25 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
         _recentFiles = new RecentFilesService(recent, FilePathComparer);
         _prefs.Session.RecentFiles = _recentFiles.Paths.ToList();
         FileTree = new FileTreeViewModel(_prefs, languageRegistry);
-        OpenFileCommand = ReactiveCommand.CreateFromTask(OpenFileAsync);
-        OpenRecentFileCommand = ReactiveCommand.CreateFromTask<string>(OpenScriptAsync);
-        QuickOpenCommand = ReactiveCommand.CreateFromTask(QuickOpenAsync);
-        QuickOpenCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "Quick Open failed"));
+        OpenFileCommand = Logged(ReactiveCommand.CreateFromTask(OpenFileAsync), "Opening script failed");
+        OpenRecentFileCommand = Logged(ReactiveCommand.CreateFromTask<string>(OpenScriptAsync), "Opening recent script failed");
+        QuickOpenCommand = Logged(ReactiveCommand.CreateFromTask(QuickOpenAsync), "Quick Open failed");
         ClearRecentFilesCommand = ReactiveCommand.Create(() =>
         {
             _recentFiles.Clear();
             _prefs.Session.RecentFiles = [];
             RecentFilesUpdated();
         }, this.WhenAnyValue(x => x.HasRecentFiles));
-        OpenFileCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "Opening script failed"));
-        OpenRecentFileCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "Opening recent script failed"));
-        OpenDependenciesCommand = ReactiveCommand.CreateFromTask(OpenDependenciesWindowAsync);
-        OpenPreferencesCommand = ReactiveCommand.CreateFromTask(_windowService.ShowPreferencesAsync);
-        OpenAboutCommand = ReactiveCommand.CreateFromTask(_windowService.ShowAboutAsync);
-        OpenSecretStoreCommand = ReactiveCommand.CreateFromTask(_windowService.ShowSecretStoreAsync);
-        OpenPathStoreCommand = ReactiveCommand.CreateFromTask(_windowService.ShowPathStoreAsync);
-        OpenConnectionsCommand = ReactiveCommand.CreateFromTask(() => OpenConnectionsAsync());
-        ImportLinqFileCommand = ReactiveCommand.CreateFromTask(ImportLinqFileAsync);
-        OpenAssemblyExplorerCommand = ReactiveCommand.CreateFromTask(
-            () => _windowService.ShowAssemblyExplorerAsync(_fileSystemService.Folder));
-        OpenTextFileCommand = ReactiveCommand.CreateFromTask(OpenTextFileAsync);
-        OpenTextFileCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "OpenTextFileCommand failed"));
-        // Was silently swallowed — a failure opening one of these dialogs used to
-        // vanish with no trace at all.
-        OpenDependenciesCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "OpenDependenciesCommand failed"));
-        OpenPreferencesCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "OpenPreferencesCommand failed"));
-        OpenAboutCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "OpenAboutCommand failed"));
-        OpenSecretStoreCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "OpenSecretStoreCommand failed"));
-        OpenPathStoreCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "OpenPathStoreCommand failed"));
-        OpenConnectionsCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "OpenConnectionsCommand failed"));
-        ImportLinqFileCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "ImportLinqFileCommand failed"));
-        OpenAssemblyExplorerCommand.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "OpenAssemblyExplorerCommand failed"));
+        OpenDependenciesCommand = Logged(ReactiveCommand.CreateFromTask(OpenDependenciesWindowAsync), "OpenDependenciesCommand failed");
+        OpenPreferencesCommand = Logged(ReactiveCommand.CreateFromTask(_windowService.ShowPreferencesAsync), "OpenPreferencesCommand failed");
+        OpenAboutCommand = Logged(ReactiveCommand.CreateFromTask(_windowService.ShowAboutAsync), "OpenAboutCommand failed");
+        OpenSecretStoreCommand = Logged(ReactiveCommand.CreateFromTask(_windowService.ShowSecretStoreAsync), "OpenSecretStoreCommand failed");
+        OpenPathStoreCommand = Logged(ReactiveCommand.CreateFromTask(_windowService.ShowPathStoreAsync), "OpenPathStoreCommand failed");
+        OpenConnectionsCommand = Logged(ReactiveCommand.CreateFromTask(() => OpenConnectionsAsync()), "OpenConnectionsCommand failed");
+        ImportLinqFileCommand = Logged(ReactiveCommand.CreateFromTask(ImportLinqFileAsync), "ImportLinqFileCommand failed");
+        OpenAssemblyExplorerCommand = Logged(ReactiveCommand.CreateFromTask(
+            () => _windowService.ShowAssemblyExplorerAsync(_fileSystemService.Folder)), "OpenAssemblyExplorerCommand failed");
+        OpenTextFileCommand = Logged(ReactiveCommand.CreateFromTask(OpenTextFileAsync), "OpenTextFileCommand failed");
         AvailableSdks = sdkProviders.SelectMany(p => p.Get(prefs.Debugger.DotnetPath)).ToList();
 
         Sidebar = new CollapsiblePanelState(
@@ -1208,6 +984,15 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
                 _prefs.Save();
             });
 
+        // The UI dispatcher, taken here for the watcher debounce's continuation, which runs on another thread. Reading the
+        // static Dispatcher.UIThread there instead would, after Avalonia.Headless resets it between isolated tests, make that
+        // thread "the UI thread" and fail the next test's app setup (VerifyAccess). A test hands its own.
+        _folderRefresh = new ScriptsFolderRefresh(
+            ct => _fileSystemService.GetFilesTreeAsync(ct),
+            items => FileTree.Refresh(items),
+            ex => _ = _windowService.ShowErrorAsync(
+                "Folder Unavailable", FileErrorText.Describe("Could not read", _fileSystemService.Folder, ex)),
+            _logger, dispatcher ?? Dispatcher.UIThread, watcherRefreshDebounce ?? DefaultWatcherRefreshDebounce);
         ScriptsFolderLoaded = RefreshNodesAsync();
 
         ConnectionNavigation = connectionNavigation;
@@ -1239,67 +1024,23 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
         _fileSystemService.StartWatcher();
     }
 
+    // A command whose failure is logged instead of vanishing without a trace.
+    private ReactiveCommand<TParam, Unit> Logged<TParam>(ReactiveCommand<TParam, Unit> command, string failure)
+    {
+        command.ThrownExceptions.Subscribe(ex => _logger.LogError(ex, "{Failure}", failure));
+        return command;
+    }
+
     // ── Watcher ───────────────────────────────────────────────────────────────
 
     private void OnWatcherEvent(object? sender, FileSystemEventArgs e)
-    {
-        // Version-based debounce: capture current version, wait for the watcher refresh debounce,
-        // then refresh only if no newer event arrived.
-        var version = Interlocked.Increment(ref _debounceVersion);
-        // Synchronously: with no debounce the refresh is posted at once, otherwise from the timer's thread.
-        Task.Delay(_watcherRefreshDebounce).ContinueWith(_ =>
-        {
-            if (_debounceVersion == version)
-                _dispatcher.Post(() =>
-                {
-                    RefreshNodes();
-                    if (!_disposed) ScriptsFolderChanged?.Invoke();
-                });
-        }, TaskContinuationOptions.ExecuteSynchronously);
-    }
+        => _folderRefresh.Debounce(() => { if (!_disposed) ScriptsFolderChanged?.Invoke(); });
 
-    // Fire-and-forget wrapper for every call site that doesn't need to know when
-    // the refresh actually lands (the constructor, the watcher above, every disk-mutating command
-    // except CreateFolderAsync) — GetFilesTreeAsync's own Task.Run means the disk walk never blocks
-    // whichever thread called this, only FileTree.Refresh's (already cheap, diff-based) merge runs
-    // back on the UI thread once it resolves.
+    // Fire-and-forget, for every caller that doesn't need to know when the refresh lands.
     private void RefreshNodes() => _ = RefreshNodesAsync();
 
-    // CreateFolderAsync is the one caller that needs to actually await this — FileTree_CreateFolder
-    // (MainWindow.axaml.cs) calls FileTreeView.StartRenameForPath immediately after, which needs the
-    // new folder to already be in FileTree.Nodes to find it.
-    //
-    // Never throws — RefreshNodes discards the Task, and this used to be awaited from an
-    // async void, so any walk failure (unreadable/vanished root, network path gone) escaped onto the
-    // UI dispatcher as an unhandled exception. A failed walk keeps the previous tree as-is.
-    // internal (not private) so tests can await a specific refresh.
-    internal async Task RefreshNodesAsync()
-    {
-        if (_disposed) return;
-        var version = ++_refreshVersion;
-        IReadOnlyList<FileSystemItem> items;
-        try
-        {
-            items = await _fileSystemService.GetFilesTreeAsync(_disposeCts.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "File tree refresh failed");
-            if (_disposed || version != _refreshVersion || _treeErrorReported) return;
-            _treeErrorReported = true;
-            _ = _windowService.ShowErrorAsync(
-                "Folder Unavailable", FileErrorText.Describe("Could not read", _fileSystemService.Folder, ex));
-            return;
-        }
-
-        if (_disposed || version != _refreshVersion) return;
-        _treeErrorReported = false;
-        FileTree.Refresh(items);
-    }
+    // Awaited where the new entry must already be in the tree (CreateFolderAsync, CreateFileAsync) and by tests.
+    internal Task RefreshNodesAsync() => _disposed ? Task.CompletedTask : _folderRefresh.RefreshAsync();
 
     // ── Dispose ───────────────────────────────────────────────────────────────
 
@@ -1312,8 +1053,7 @@ public class MainWindowViewModel : ViewModelBase, IDisposable, IEditorTabActions
         if (ConnectionNavigation is { } navigation && _collapsedGroupsChangedHandler is { } handler)
             navigation.CollapsedGroupsChanged -= handler;
         if (ConnectionNavigation is IDisposable disposableNavigation) disposableNavigation.Dispose();
-        _disposeCts.Cancel();
-        _disposeCts.Dispose();
+        _folderRefresh.Dispose();
         _fileSystemService.WatcherEvent -= OnWatcherEvent;
         _fileSystemService.StopWatcher();
 
