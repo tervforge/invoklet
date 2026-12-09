@@ -43,7 +43,7 @@ using IBreakpoint = Invoklet.Contracts.Debugging.IBreakpoint;
 
 namespace Invoklet.UserControls;
 
-public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEventView, IScriptRunSessionView, IEditorDebugStopView, IScriptSettingsView, IEditorCodeFixView, ISymbolRenameView
+public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEventView, IScriptRunSessionView, IEditorDebugStopView, IScriptSettingsView, IEditorCodeFixView, ISymbolRenameView, IScriptInputView
 {
     private readonly ILanguageHostRegistry _registry;
     private readonly ScriptHostRunner _hostRunner;
@@ -80,8 +80,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
     // Raw (unfiltered) lightbulb candidate lists — see UpdateLightbulb's own doc comment for why
     // filtering happens at render time instead of once when each list is produced.
     private readonly LightbulbEntries _lightbulb = new();
-    private long _inputPromptRevision;
-    private int _inputPromptGeneration;
+    private readonly ScriptInputPrompt _input;
     private readonly WatchEvaluator _watchEvaluator;
     private readonly EditorDebugStops _debugStops;
     private readonly ScriptSettingsEditor _settings;
@@ -165,6 +164,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         State = new EditorTabState(editor);
         _debugStops = new EditorDebugStops(this);
         _settings = new ScriptSettingsEditor(this, _connectionDrivers);
+        _input = new ScriptInputPrompt(this, _run, _runLogger);
         _watchEvaluator = new WatchEvaluator(() => State.CurrentDebugCtx, w => _vm.DebugPanel.WatchExpressions.Contains(w));
         SetupResultsOutput(themeService, prefs);
 
@@ -1293,29 +1293,13 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
     internal IlHighlighting? IlHighlightingForTests => _ilHighlighting;
     internal int RunGenerationForTests => _run.RunGeneration;
 
-    // ILanguageHost.InputRequested (Util.ReadLine/
-    // GetSecret). Always called on the UI thread (see the Dispatcher.Post at the
-    // subscription site in RunAsync). internal (not private): lets tests drive the prompt directly,
-    // the same rationale as BuildFindReferencesMenu (headless Avalonia has no reliable way to fake a
-    // real running script asking for input).
-    internal void ShowInputPrompt(string? prompt, bool isPassword)
-    {
-        if (_disposed) return;
-        ++_inputPromptRevision;
-        _inputPromptGeneration = _run.RunGeneration;
-        InputPromptLabel.Text = string.IsNullOrEmpty(prompt) ? "Input:" : prompt;
-        InputPromptBox.PasswordChar = isPassword ? '●' : default;
-        InputPromptBox.Text = "";
-        InputPromptBar.IsVisible = true;
-        InputPromptBox.Focus();
-    }
+    // ILanguageHost.InputRequested (Util.ReadLine/GetSecret), on the UI thread. internal: tests drive the prompt
+    // directly, as headless Avalonia cannot fake a running script asking for input.
+    internal void ShowInputPrompt(string? prompt, bool isPassword) => _input.Show(prompt, isPassword);
 
-    internal void HideInputPrompt()
-    {
-        ++_inputPromptRevision;
-        InputPromptBox.Text = "";
-        InputPromptBar.IsVisible = false;
-    }
+    internal void HideInputPrompt() => _input.Hide();
+
+    internal Task SubmitInputPromptAsync() => _input.SubmitAsync();
 
     internal bool IsInputPromptVisible => InputPromptBar.IsVisible;
     internal string? InputPromptLabelText => InputPromptLabel.Text;
@@ -1331,41 +1315,37 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
     {
         if (e.Key != Key.Enter) return;
         e.Handled = true;
-        _ = SubmitInputPromptAsync();
+        _ = _input.SubmitAsync();
     }
 
-    internal async Task SubmitInputPromptAsync()
+    bool IScriptInputView.IsClosed => _disposed;
+    ILanguageHost? IScriptInputView.RunningHost => State.RunningHost;
+    CancellationToken IScriptInputView.RunToken => State.RunCts?.Token ?? CancellationToken.None;
+    bool IScriptInputView.IsPromptVisible => IsInputPromptVisible;
+    string IScriptInputView.PromptText => InputPromptBox.Text ?? "";
+    bool IScriptInputView.IsPromptMasked => IsInputPromptMasked;
+
+    void IScriptInputView.ShowPrompt(string label, bool masked)
     {
-        if (_disposed || !IsInputPromptVisible || State.RunningHost is not { } host) return;
+        InputPromptLabel.Text = label;
+        InputPromptBox.PasswordChar = masked ? '●' : default;
+        InputPromptBox.Text = "";
+        InputPromptBar.IsVisible = true;
+        InputPromptBox.Focus();
+    }
 
-        var text = InputPromptBox.Text ?? "";
-        var isPassword = InputPromptBox.PasswordChar != default;
-        var generation = _inputPromptGeneration;
-        var cancellation = State.RunCts?.Token ?? CancellationToken.None;
-        HideInputPrompt(); // Consumes this prompt before the first await and clears its text.
-        var revision = _inputPromptRevision;
-        try
-        {
-            // Cancel/Dispose can win the race between consuming the prompt and starting the host
-            // write. Do not send a stale value even if the host happens to ignore cancellation.
-            if (!IsCurrentSubmission()) return;
-            await host.SendInputAsync(text, cancellation);
-            if (IsCurrentSubmission() && !isPassword)
-                AppendOutput(text, OutputKind.StandardOutput);
-        }
-        catch (Exception ex)
-        {
-            if (!IsCurrentSubmission()) return;
-            // A stream exception can contain the submitted value. Report only its type, never its
-            // message or exception object, so passwords cannot reach logs or the results panel.
-            _runLogger.LogError("Sending script input failed ({ErrorType})", ex.GetType().Name);
-            AppendError(new IOException("Could not send input to the script. Stop and run it again."));
-            UpdateOutputUi();
-        }
+    void IScriptInputView.HidePrompt()
+    {
+        InputPromptBox.Text = "";
+        InputPromptBar.IsVisible = false;
+    }
 
-        bool IsCurrentSubmission() => !_disposed && !cancellation.IsCancellationRequested
-            && _run.IsCurrent(generation) && revision == _inputPromptRevision
-            && ReferenceEquals(host, State.RunningHost);
+    void IScriptInputView.EchoInput(string text) => AppendOutput(text, OutputKind.StandardOutput);
+
+    void IScriptInputView.ShowError(Exception error)
+    {
+        AppendError(error);
+        UpdateOutputUi();
     }
 
     // ── Editor preferences ────────────────────────────────────────────────────
