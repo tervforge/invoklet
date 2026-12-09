@@ -43,7 +43,7 @@ using IBreakpoint = Invoklet.Contracts.Debugging.IBreakpoint;
 
 namespace Invoklet.UserControls;
 
-public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEventView, IScriptRunSessionView, IEditorDebugStopView, IScriptSettingsView
+public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEventView, IScriptRunSessionView, IEditorDebugStopView, IScriptSettingsView, IEditorCodeFixView
 {
     private readonly ILanguageHostRegistry _registry;
     private readonly ScriptHostRunner _hostRunner;
@@ -975,33 +975,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         editor.TextArea.Caret.Column = column;
     }
 
-    // ReSharper-style "resolve all missing usings" — ApplyCodeFixAsync's
-    // batch-of-one counterpart: resolves every unambiguous unresolved-type diagnostic in the document
-    // at once instead of requiring the lightbulb's "using X;" fix to be accepted one at a time. Same
-    // application path a single fix's UsingsToAdd already goes through (front matter `namespaces:`
-    // for a real .inv, a prepended `using` line for a plain script with none).
-    internal async Task ResolveAllUsingsAsync()
-    {
-        if (_intelliSense is null) return;
-        var code = State.Editor.Text;
-        var resolved = await _intelliSense.ResolveAllMissingUsingsAsync(code);
-        if (resolved.UsingsToAdd.Count == 0) return;
-
-        // ResolveAllMissingUsingsAsync wraps its work in Task.Run the same way MaterializeFixAsync
-        // does — same not-implicit-by-default rationale as ApplyCodeFixAsync's own comment on why it
-        // explicitly marshals back too.
-        await Dispatcher.InvokeAsync(() =>
-        {
-            if (_disposed) return;
-            var editor = State.Editor;
-            if (!ReferenceEquals(editor.Text, code) && editor.Text != code) return;
-
-            if (State.MdRunDocument is not null)
-                AddGlobalUsings(resolved.UsingsToAdd);
-            else
-                editor.Document.Text = CodeFixApplication.PrependUsings(resolved.UsingsToAdd, code);
-        });
-    }
+    internal Task ResolveAllUsingsAsync() => CodeFixes?.ResolveAllUsingsAsync() ?? Task.CompletedTask;
 
     internal async void ShowGoToLine()
     {
@@ -1174,14 +1148,14 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
 
     private void OnFixApplyRequested(CodeFixEntry fix)
     {
-        if (_disposed || _intelliSense is null) return;
-        _ = ApplyCodeFixAsync(State.Editor, _intelliSense, fix);
+        if (_disposed || CodeFixes is not { } fixes) return;
+        _ = fixes.ApplyAsync(fix);
     }
 
     private void OnFixAllRequested(CodeFixEntry fix, CodeFixAllScope scope)
     {
-        if (_disposed || _intelliSense is null) return;
-        _ = ApplyFixAllAsync(State.Editor, _intelliSense, fix, scope);
+        if (_disposed || CodeFixes is not { } fixes) return;
+        _ = fixes.ApplyAllAsync(fix, scope);
     }
 
     private void OnSuppressInScriptRequested(string diagnosticId, int _)
@@ -2154,63 +2128,19 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
     private string NotInstalledSuffix(TargetSdk target)
         => _vm.SelectedSdk is { } sdk && TargetSdkResolver.Warning(target, sdk) is not null ? " (not available)" : "";
 
-    // The click-time half of
-    // the lightbulb (both diagnostic fixes and refactorings feed the same CodeFixEntry.Key/
-    // FixApplyRequested path — see EditorsTabItemControl's own SetupEditor comment on the merged
-    // list). MaterializeFixAsync only now does the expensive work (GetOperationsAsync + diffing) that
-    // used to run eagerly for every candidate on every keystroke/caret-move; null means the key no
-    // longer resolves (the code or its context changed, or a newer analysis replaced its key).
-    private async Task ApplyCodeFixAsync(CodeTextEditor editor, IIntelliSenseService intelliSense, CodeFixEntry fix)
+    // The lightbulb's fixes; none until the editor has a language service.
+    private EditorCodeFixes? CodeFixes => _intelliSense is { } intelliSense ? new EditorCodeFixes(this, intelliSense) : null;
+
+    bool IEditorCodeFixView.IsClosed => _disposed;
+    TextDocument IEditorCodeFixView.Document => State.Editor.Document;
+    MdRunDocument? IEditorCodeFixView.Script => State.MdRunDocument;
+    Task IEditorCodeFixView.OnUiThreadAsync(Action action) => Dispatcher.InvokeAsync(action).GetTask();
+    void IEditorCodeFixView.AddUsings(IReadOnlyList<string> usings) => AddGlobalUsings(usings);
+
+    void IEditorCodeFixView.ShowStatus(string text, string colorKey)
     {
-        var code = editor.Text;
-        var contextVersion = intelliSense.ContextVersion;
-        var materialized = await intelliSense.MaterializeFixAsync(code, fix.Key, CancellationToken.None);
-
-        // MaterializeFixAsync's own Task.Run (CSharpIntelliSenseService) means this continuation
-        // isn't guaranteed to resume on the UI thread — same not-implicit-by-default rationale as
-        // every other post-Task.Run UI touch in this method (QuickInfo hover, refactoring caret-move
-        // handler both explicitly marshal back too, right below this one).
-        await Dispatcher.InvokeAsync(() =>
-        {
-            if (_disposed) return;
-            var stale = intelliSense.ContextVersion != contextVersion || editor.Text != code;
-            ApplyMaterializedFix("Code fix", stale, materialized, editor.Document, State.MdRunDocument is not null);
-        });
-    }
-
-    private async Task ApplyFixAllAsync(CodeTextEditor editor, IIntelliSenseService intelliSense, CodeFixEntry fix, CodeFixAllScope scope)
-    {
-        var contractScope = CodeFixApplication.ToContract(scope);
-        var document = editor.Document;
-        var version = document.Version;
-        var script = State.MdRunDocument;
-        var contextVersion = intelliSense.ContextVersion;
-        var materialized = await intelliSense.MaterializeFixAllAsync(document.Text, fix.Key, contractScope, CancellationToken.None);
-
-        await Dispatcher.InvokeAsync(() =>
-        {
-            if (_disposed) return;
-            var stale = !ReferenceEquals(editor.Document, document) || !ReferenceEquals(document.Version, version)
-                        || !ReferenceEquals(State.MdRunDocument, script) || intelliSense.ContextVersion != contextVersion;
-            ApplyMaterializedFix("Fix All", stale, materialized, document, script is not null);
-        });
-    }
-
-    private void ApplyMaterializedFix(string action, bool stale, IMaterializedFix? materialized, TextDocument document,
-        bool hasProjectFile)
-    {
-        if (CodeFixApplication.Refusal(action, stale, materialized) is { } refusal)
-        {
-            SetStatus(refusal.Status, refusal.Cancelled ? "Invoklet.Status.CancelledBrush" : "Invoklet.Status.ErrorBrush");
-            UpdateOutputUi();
-            return;
-        }
-
-        var newCode = CodeFixApplication.NewCode(materialized!, hasProjectFile);
-        if (document.Text != newCode)
-            document.Text = newCode;
-        if (hasProjectFile && materialized!.UsingsToAdd.Count > 0)
-            AddGlobalUsings(materialized.UsingsToAdd);
+        SetStatus(text, colorKey);
+        UpdateOutputUi();
     }
 
     // Defaults to C# for untitled tabs (no MdRunDocument yet — see SetDocumentContent).
