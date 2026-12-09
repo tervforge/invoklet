@@ -17,7 +17,7 @@ public sealed class DotnetSdkProvider : ISdkProvider
     /// The newest .NET whose C# the compiler Invoklet is built with knows (CSharpScriptCompiler.LanguageVersionFor). A newer SDK's
     /// reference assemblies can need what this compiler can't read, and its C# isn't there: it is not offered until the compiler is updated.
     /// </summary>
-    public const int MaxSupportedSdkMajorVersion = 10;
+    public const int MaxSupportedSdkMajorVersion = 11;
 
     public IReadOnlyList<DotnetSdk> Get(string? dotnetExecutableOverride = null) =>
         Parse(ListSdks(DotnetExecutableResolver.Resolve(dotnetExecutableOverride)));

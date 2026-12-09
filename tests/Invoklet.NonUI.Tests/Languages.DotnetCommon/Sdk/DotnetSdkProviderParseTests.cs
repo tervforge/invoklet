@@ -18,7 +18,7 @@ public sealed class DotnetSdkProviderParseTests
         var sdks = DotnetSdkProvider.Parse(fixture.WithAPreviewNewerThanTheCompiler);
 
         // Assert
-        Assert.Equal(["net10.0", "net8.0"], sdks.Select(s => s.TargetFrameworkMoniker));
+        Assert.Equal(["net11.0", "net8.0"], sdks.Select(s => s.TargetFrameworkMoniker));
     }
 
     [Fact]

@@ -3,6 +3,13 @@
 Notable changes in each Invoklet release. Downloads are on the
 [releases page](https://github.com/tervforge/invoklet/releases).
 
+## [Unreleased]
+
+### Added
+
+- Scripts can target .NET 11 and use C# 15 when the .NET 11 SDK is installed; the built-in C# compiler
+  is updated to Roslyn 5.12.
+
 ## [0.14.3] — 2026-12-09
 
 ### Fixed

@@ -633,6 +633,31 @@ public sealed class ScriptCompilerTests : IAsyncDisposable
         }
     }
 
+    // A .NET 11 target gets C# 15 (a union and a switch over it) and NET11_0_OR_GREATER.
+    [Fact]
+    public async Task Net11Script_Should_CompileWithCSharp15AndRun()
+    {
+        var sdk = new DotnetSdkProvider().Get().FirstOrDefault(s => s.TargetFrameworkMoniker == "net11.0");
+        if (sdk is null) return;
+
+        var output = await RunAsync(Options(sdk, MdRunKind.Program), """
+            void Main()
+            {
+                Pet pet = new Dog();
+                Console.WriteLine(pet switch { Cat => "cat", Dog => "dog" });
+            #if NET11_0_OR_GREATER
+                Console.WriteLine("net11+");
+            #endif
+            }
+            public record Cat;
+            public record Dog;
+            public union Pet(Cat, Dog);
+            """);
+
+        Assert.Contains("StandardOutput: dog", output);
+        Assert.Contains("StandardOutput: net11+", output);
+    }
+
     [Fact]
     public async Task SourceGenerators_FromTheTargetingPack_Should_Run()
     {
