@@ -10,9 +10,15 @@ Notable changes in each Invoklet release. Downloads are on the
 - Scripts can target .NET 11 and use C# 15 when the .NET 11 SDK is installed; the built-in C# compiler
   is updated to Roslyn 5.12.
 - The setup wizard installs the latest release of .NET 11 instead of .NET 10, and never a preview.
+- `Dump()` of a C# 15 union shows the case it holds.
+- The editor highlights and completes the C# 15 `union` and `closed` keywords.
+- C# 15 samples in a new **C# 15** folder of **Samples**: unions, closed hierarchies, and labeled `break`,
+  collection expression arguments and extension indexers.
 
 ### Changed
 
+- `Dump()` of a list whose items are of different types shows each item with its own members, instead of
+  the first item's columns with an error for every other type.
 - Invoklet runs on .NET 11. Plugins built for .NET 10 keep working, and plugin contract packages 1.2.1 target both
   .NET 10 and .NET 11.
 
