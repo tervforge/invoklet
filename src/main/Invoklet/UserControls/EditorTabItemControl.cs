@@ -2086,6 +2086,13 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
     Task IEditorCodeFixView.OnUiThreadAsync(Action action) => Dispatcher.InvokeAsync(action).GetTask();
     void IEditorCodeFixView.AddUsings(IReadOnlyList<string> usings) => AddGlobalUsings(usings);
 
+    void IEditorCodeFixView.RenameAt(int offset)
+    {
+        if (_disposed || _intelliSense is null || offset < 0 || offset > State.Editor.Document.TextLength) return;
+        State.Editor.TextArea.Caret.Offset = offset;
+        _ = RunUiActionAsync(new SymbolRename(this, _intelliSense).RenameAsync, "Rename symbol");
+    }
+
     void IEditorCodeFixView.ShowStatus(string text, string colorKey)
     {
         SetStatus(text, colorKey);

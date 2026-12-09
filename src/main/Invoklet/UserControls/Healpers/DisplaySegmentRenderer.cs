@@ -117,22 +117,18 @@ internal static class DisplaySegmentRenderer
         return run;
     }
 
-    public static Control BuildWithSummary(IReadOnlyList<DisplayTextSegment> signature, string? summary, bool isDark)
+    public static Control BuildWithSummary(IReadOnlyList<DisplayTextSegment> signature, string? summary, bool isDark,
+        IReadOnlyList<string>? details = null)
     {
         var signatureBlock = BuildSignature(signature, isDark);
-        if (string.IsNullOrEmpty(summary)) return signatureBlock;
+        if (string.IsNullOrEmpty(summary) && details is not { Count: > 0 }) return signatureBlock;
 
-        return new StackPanel
-        {
-            Orientation = Orientation.Vertical,
-            Spacing = 4,
-            MaxWidth = 480,
-            Children =
-            {
-                signatureBlock,
-                new TextBlock { Text = summary, TextWrapping = TextWrapping.Wrap, Opacity = 0.85 },
-            },
-        };
+        var panel = new StackPanel { Orientation = Orientation.Vertical, Spacing = 4, MaxWidth = 480, Children = { signatureBlock } };
+        if (!string.IsNullOrEmpty(summary))
+            panel.Children.Add(new TextBlock { Text = summary, TextWrapping = TextWrapping.Wrap, Opacity = 0.85 });
+        foreach (var detail in details ?? [])
+            panel.Children.Add(new TextBlock { Text = detail, TextWrapping = TextWrapping.Wrap, Opacity = 0.7 });
+        return panel;
     }
 
     // The completion list row itself (not the Description tooltip) — plain displayText, or displayText

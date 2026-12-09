@@ -115,8 +115,8 @@ internal sealed class BackgroundAnalysis(
         if (CanPublish(version, ct)) SemanticTokensChanged?.Invoke(code, result);
     }
 
-    // Inferred `var x` / `foreach (var x in ...)` type annotations only
-    // (Roslyn's own CSharpInlineTypeHintsService also covers lambda parameters, implicit `new()`, and
+    // Inferred `var x` / `foreach (var x in ...)` type annotations, and the parameter names of literal arguments
+    // (ParameterNameHints). For the types (Roslyn's own CSharpInlineTypeHintsService also covers lambda parameters, implicit `new()`, and
     // collection expressions — internal API, decompiled to confirm exact placement/format below, not
     // ported wholesale; those three are lower-value, left for a follow-up if wanted). Single-variable
     // declarations only (`var a = 1, b = 2;` skipped entirely) — matches Roslyn's own behavior; a
@@ -153,6 +153,12 @@ internal sealed class BackgroundAnalysis(
 
             var type = model.GetForEachStatementInfo(forEach).ElementType;
             AddHint(result, type, forEach.Identifier.SpanStart, typeSyntax.SpanStart, headerLength, code, model);
+        }
+
+        foreach (var (documentOffset, text) in ParameterNameHints.Compute(model, root, ct))
+        {
+            var offset = _layout.ToUserOffset(code, documentOffset);
+            if (offset >= 0 && offset < code.Length) result.Add(new SimpleInlayHint(offset, text));
         }
 
         if (CanPublish(version, ct)) InlayHintsChanged?.Invoke(code, result);

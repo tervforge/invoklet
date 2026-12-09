@@ -123,6 +123,38 @@ public class CSharpIntelliSenseRefactoringsTests
         Assert.NotNull(materialized);
     }
 
+    [Fact]
+    public async Task MaterializeFixAsync_Should_PointAtTheNameAnIntroducedLocalGot()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string code =
+            "class Person { public string Name = \"\"; }\n" +
+            "var p = new Person();\n" +
+            "System.Console.WriteLine(p.Name.Length);\n";
+        var ct = TestContext.Current.CancellationToken;
+
+        var refactorings = await service.GetRefactoringsAsync(code, code.IndexOf(".Name", StringComparison.Ordinal), ct);
+        var introduce = Assert.Single(refactorings!, r => r.Title.StartsWith("Introduce local for 'p.Name'", StringComparison.OrdinalIgnoreCase));
+        var materialized = await service.MaterializeFixAsync(code, introduce.Key, ct);
+
+        var offset = Assert.IsType<int>(materialized!.RenameOffset);
+        Assert.StartsWith("name = p.Name;", materialized.NewCode[offset..], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task MaterializeFixAsync_Should_NotPointAnywhere_WhenTheRefactoringNamesNothing()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string code = "class C\n{\n    int M()\n    {\n        return 5;\n    }\n}\n";
+        var ct = TestContext.Current.CancellationToken;
+
+        var refactorings = await service.GetRefactoringsAsync(code, code.IndexOf("return 5;", StringComparison.Ordinal), ct);
+        var expressionBody = Assert.Single(refactorings!, r => r.Title.Contains("expression body", StringComparison.OrdinalIgnoreCase));
+        var materialized = await service.MaterializeFixAsync(code, expressionBody.Key, ct);
+
+        Assert.Null(materialized!.RenameOffset);
+    }
+
     // RoslynCodeFixEngine's
     // candidate cache is wholesale-replaced on every new ComputeFixesAsync/ComputeRefactoringsAsync
     // call (its own class doc comment), not merged/appended — a key from an OLDER listing pass simply

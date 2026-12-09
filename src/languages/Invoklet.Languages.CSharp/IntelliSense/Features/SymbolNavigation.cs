@@ -50,8 +50,10 @@ internal sealed class SymbolNavigation(
 
             if (symbol == null) return null;
 
-            return new SimpleQuickInfoResult(
-                symbol.ToDisplayParts(SymbolFormats.Brief).ToSegments(), XmlDocSummary.GetSummary(symbol));
+            var summary = XmlDocSummary.GetSummary(symbol);
+            return await RoslynQuickInfo.GetAsync(document, pos, ct) is { } roslyn
+                ? new SimpleQuickInfoResult(roslyn.Description, summary, roslyn.Details)
+                : new SimpleQuickInfoResult(symbol.ToDisplayParts(SymbolFormats.Brief).ToSegments(), summary, []);
         }
         catch (OperationCanceledException) { throw; } // see the Completions catch above
         catch (Exception ex) { _logger.LogWarning(ex, "Quick info failed"); return null; }
@@ -355,7 +357,7 @@ internal sealed class SymbolNavigation(
     }
 
     private sealed record SimpleQuickInfoResult(
-        IReadOnlyList<DisplayTextSegment> Signature, string? Summary) : IQuickInfoResult;
+        IReadOnlyList<DisplayTextSegment> Signature, string? Summary, IReadOnlyList<string> Details) : IQuickInfoResult;
 
     private sealed record SimpleDocumentHighlightSpan(int Start, int Length) : IDocumentHighlightSpan;
 

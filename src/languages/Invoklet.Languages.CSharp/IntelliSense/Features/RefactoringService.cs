@@ -118,7 +118,9 @@ internal sealed class RefactoringService(
                 newCode = await ReindentOutsideTheWrapperAsync(restored,
                     [.. changedSpans.Where(span => !moved.Any(m => m.Contains(span)))], ct);
             }
-            return _session.IsCurrent(version) ? new SimpleMaterializedFix(newCode, materialized.Value.UsingsToAdd) : null;
+            return _session.IsCurrent(version)
+                ? new SimpleMaterializedFix(newCode, materialized.Value.UsingsToAdd, materialized.Value.Rename?.FindIn(newCode))
+                : null;
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) { _logger.LogWarning(ex, "MaterializeFixAsync failed"); return null; }
@@ -243,5 +245,5 @@ internal sealed class RefactoringService(
         }
     }
 
-    private sealed record SimpleMaterializedFix(string NewCode, IReadOnlyList<string> UsingsToAdd) : IMaterializedFix;
+    private sealed record SimpleMaterializedFix(string NewCode, IReadOnlyList<string> UsingsToAdd, int? RenameOffset = null) : IMaterializedFix;
 }

@@ -32,4 +32,11 @@ internal sealed class EditorCodeFixesFixture
         fix.SetupGet(item => item.UsingsToAdd).Returns(usings);
         return fix.Object;
     }
+
+    public static IMaterializedFix FixNaming(string newCode, int renameOffset, params string[] usings)
+    {
+        var fix = Mock.Get(Fix(newCode, usings));
+        fix.SetupGet(item => item.RenameOffset).Returns(renameOffset);
+        return fix.Object;
+    }
 }

@@ -16,6 +16,12 @@ Notable changes in each Invoklet release. Downloads are on the
   collection expression arguments and extension indexers.
 - Samples for C# 9 to C# 14, one **Samples** folder per version, each targeting the first .NET whose C# has
   those features.
+- The C# hover tooltip says more: what kind of symbol it is and a constant's value (`(local constant) int Max = 5`),
+  the number of overloads, whether a value may be null at that point, captured variables and anonymous types.
+- Parameter info also appears in indexers (`list[`), attributes, `base(`/`this(` constructor calls and the base type
+  of a primary constructor.
+- With inlay hints on, a literal, `null` or `default` argument shows the name of its parameter (`width: 3`).
+- After a refactoring that makes up a name, such as **Introduce local**, the rename dialog opens on it.
 
 ### Changed
 

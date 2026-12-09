@@ -120,7 +120,7 @@ internal sealed class EditorHover : IDisposable
                     {
                         DiagnosticHover diagnostic => diagnostic.Message,
                         QuickInfoHover quickInfo => DisplaySegmentRenderer.BuildWithSummary(
-                            quickInfo.Info.Signature, quickInfo.Info.Summary, _isDark()),
+                            quickInfo.Info.Signature, quickInfo.Info.Summary, _isDark(), quickInfo.Info.Details),
                         _ => null,
                     };
                     ToolTip.SetTip(editor.TextArea.TextView, content);

@@ -354,7 +354,7 @@ internal sealed class RoslynCodeFixEngine
     // already replaced the cache it came from (the code changed enough since the candidate was
     // listed that re-materializing against stale state wouldn't be meaningful) — same "gracefully do
     // nothing" contract as every other IntelliSense failure path in this codebase.
-    public async Task<(string NewCode, IReadOnlyList<string> UsingsToAdd, IReadOnlyList<TextSpan> ChangedSpans)?> MaterializeAsync(
+    public async Task<(string NewCode, IReadOnlyList<string> UsingsToAdd, IReadOnlyList<TextSpan> ChangedSpans, RenameTarget? Rename)?> MaterializeAsync(
         string key, string userCode, int preambleLength, int contextVersion, CancellationToken ct)
     {
         CodeAction? action;
@@ -375,7 +375,7 @@ internal sealed class RoslynCodeFixEngine
         var materialized = await TryMaterializeAsync(action, document, preambleLength, userCode.Length, ct);
         if (materialized is null) return null;
 
-        var (newCode, usingsToAdd, _) = materialized.Value;
+        var (newCode, usingsToAdd, _, _) = materialized.Value;
         if (newCode == userCode && usingsToAdd.Count == 0)
         {
             _logger.LogDebug("Discarding fix {Title}: materialized to a no-op (NewCode == userCode, no usings)", action.Title);
@@ -384,7 +384,7 @@ internal sealed class RoslynCodeFixEngine
         return materialized;
     }
 
-    public async Task<(string NewCode, IReadOnlyList<string> UsingsToAdd, IReadOnlyList<TextSpan> ChangedSpans)?> MaterializeFixAllAsync(
+    public async Task<(string NewCode, IReadOnlyList<string> UsingsToAdd, IReadOnlyList<TextSpan> ChangedSpans, RenameTarget? Rename)?> MaterializeFixAllAsync(
         string key, Microsoft.CodeAnalysis.CodeFixes.FixAllScope scope, string userCode, int preambleLength,
         int contextVersion, CancellationToken ct)
     {
@@ -512,7 +512,7 @@ internal sealed class RoslynCodeFixEngine
     // looks IDENTICAL to "no fix existed" from the outside. Logs the raw TextChanges unconditionally
     // now, before anything can discard them, since that's the one piece of data neither round of
     // logging so far has captured.
-    private async Task<(string NewCode, IReadOnlyList<string> UsingsToAdd, IReadOnlyList<TextSpan> ChangedSpans)?> TryMaterializeAsync(
+    private async Task<(string NewCode, IReadOnlyList<string> UsingsToAdd, IReadOnlyList<TextSpan> ChangedSpans, RenameTarget? Rename)?> TryMaterializeAsync(
         CodeAction action, Microsoft.CodeAnalysis.Document originalDocument, int preambleLength, int userCodeLength, CancellationToken ct)
     {
         try
@@ -544,6 +544,11 @@ internal sealed class RoslynCodeFixEngine
             // preambleLength below and get the whole fix discarded even though the real edit never
             // touches the preamble. Normalizing back to '\n' before diffing keeps the diff to the actual
             // semantic edit, independent of OS.
+            // The name an action made up (Extract method's `NewMethod`, Introduce local's `v`), for the editor to rename next.
+            var renamed = (await newDocument.GetSyntaxRootAsync(ct))?.GetAnnotatedTokens(RenameAnnotation.Kind).FirstOrDefault();
+            RenameTarget? rename = renamed is { } token && token != default
+                ? new RenameTarget(token.ValueText, token.SpanStart - preambleLength) : null;
+
             var newDocumentText = (await newDocument.GetTextAsync(ct)).ToString();
             var normalizedText = newDocumentText.Replace("\r\n", "\n");
             if (normalizedText != newDocumentText)
@@ -554,7 +559,9 @@ internal sealed class RoslynCodeFixEngine
                 string.Join(" | ", changes.Select(c => $"[{c.Span.Start}..{c.Span.End}) -> \"{Truncate(c.NewText)}\"")));
 
             return _preambleEdits.ApplyRelocatingPreambleEdits(
-                changes, await originalDocument.GetTextAsync(ct), preambleLength, userCodeLength);
+                changes, await originalDocument.GetTextAsync(ct), preambleLength, userCodeLength) is { } applied
+                ? (applied.NewCode, applied.UsingsToAdd, applied.ChangedSpans, rename)
+                : null;
         }
         catch (OperationCanceledException) { throw; } // routine — superseded by the next keystroke
         catch (Exception ex)

@@ -23,6 +23,9 @@ internal interface IEditorCodeFixView
     void AddUsings(IReadOnlyList<string> usings);
 
     void ShowStatus(string text, string colorKey);
+
+    /// <summary>Puts the caret at <paramref name="offset"/> and starts renaming the symbol there.</summary>
+    void RenameAt(int offset);
 }
 
 /// <summary>
@@ -44,7 +47,10 @@ internal sealed class EditorCodeFixes(IEditorCodeFixView view, IIntelliSenseServ
         {
             if (view.IsClosed) return;
             var stale = intelliSense.ContextVersion != contextVersion || view.Document.Text != code;
-            Apply("Code fix", stale, materialized, view.Document, view.Script is not null);
+            // A name the fix made up (Extract method's `NewMethod`) is offered for renaming at once.
+            if (Apply("Code fix", stale, materialized, view.Document, view.Script is not null) is { } shift
+                && materialized!.RenameOffset is { } renameOffset)
+                view.RenameAt(renameOffset + shift);
         });
     }
 
@@ -84,16 +90,18 @@ internal sealed class EditorCodeFixes(IEditorCodeFixView view, IIntelliSenseServ
         });
     }
 
-    private void Apply(string action, bool stale, IMaterializedFix? materialized, TextDocument document, bool hasProjectFile)
+    // How far the fix's own code moved in the document (the usings put on top of a plain script); null when it was refused.
+    private int? Apply(string action, bool stale, IMaterializedFix? materialized, TextDocument document, bool hasProjectFile)
     {
         if (CodeFixApplication.Refusal(action, stale, materialized) is { } refusal)
         {
             view.ShowStatus(refusal.Status, refusal.Cancelled ? "Invoklet.Status.CancelledBrush" : "Invoklet.Status.ErrorBrush");
-            return;
+            return null;
         }
 
         var newCode = CodeFixApplication.NewCode(materialized!, hasProjectFile);
         if (document.Text != newCode) document.Text = newCode;
         if (hasProjectFile && materialized!.UsingsToAdd.Count > 0) view.AddUsings(materialized.UsingsToAdd);
+        return newCode.Length - materialized!.NewCode.Length;
     }
 }

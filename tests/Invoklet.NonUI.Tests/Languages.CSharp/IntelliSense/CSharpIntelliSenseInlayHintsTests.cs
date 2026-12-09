@@ -90,4 +90,38 @@ public class CSharpIntelliSenseInlayHintsTests
         Assert.Equal("char ", hint.Text);
         Assert.Equal(code.IndexOf('c', code.IndexOf("var", StringComparison.Ordinal)), hint.Offset);
     }
+    [Fact]
+    public async Task NotifyTextChanged_Should_NameTheParameters_OfLiteralArguments()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string code = "Paint(\"red\", -1, null, true);\nstatic void Paint(string color, int width, object? brush, bool fill) { }";
+
+        var hints = await WaitForHintsAsync(service, code);
+
+        Assert.Equal(["color: ", "width: ", "brush: ", "fill: "], hints.OrderBy(h => h.Offset).Select(h => h.Text));
+        Assert.Equal(code.IndexOf("-1", StringComparison.Ordinal), hints.Single(h => h.Text == "width: ").Offset);
+    }
+
+    [Fact]
+    public async Task NotifyTextChanged_Should_NotNameParameters_ThatTheCallAlreadyShows()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string code = "int size = 2;\nPaint(size, width: 3);\nOne(\"x\");\nPair(1, 2);\n" +
+            "static void Paint(int color, int width) { }\nstatic void One(string text) { }\nstatic void Pair(int arg1, int arg2) { }";
+
+        var hints = await WaitForHintsAsync(service, code);
+
+        Assert.DoesNotContain(hints, h => h.Text.EndsWith(": ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task NotifyTextChanged_Should_NameAParamsArrayOnce()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string code = "Sum(\"total\", 1, 2, 3);\nstatic int Sum(string label, params int[] values) => 0;";
+
+        var hints = await WaitForHintsAsync(service, code);
+
+        Assert.Equal(["label: ", "values: "], hints.OrderBy(h => h.Offset).Select(h => h.Text));
+    }
 }
