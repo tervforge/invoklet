@@ -3,6 +3,13 @@
 Notable changes in each Invoklet release. Downloads are on the
 [releases page](https://github.com/tervforge/invoklet/releases).
 
+## [Unreleased]
+
+### Fixed
+
+- Tab reaches the headers of the open tabs again after the tab it last stopped on was closed: it used to stay
+  on the edge of the side panel.
+
 ## [0.15.1] — 2026-12-10
 
 Invoklet moves to .NET 11, adds C# 15 support and brings new completion and refactoring tools

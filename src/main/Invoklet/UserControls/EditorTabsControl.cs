@@ -115,6 +115,11 @@ public partial class EditorTabsControl : UserControl, IDisposable, ITabDiskHost,
 
         var fileTabControl = this.FindControl<TabControl>("FileTabControl")!;
         fileTabControl.SelectionChanged += OnFileTabSelectionChanged;
+        fileTabControl.Items.CollectionChanged += (_, _) => KeepTheStripsTabStop(fileTabControl);
+        fileTabControl.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == KeyboardNavigation.TabOnceActiveElementProperty) KeepTheStripsTabStop(fileTabControl);
+        };
 
         if (_windowId == 0) _lifecycle?.Attach(() => Shown, OnContentNotRestored);
         else _windowWatch = _lifecycle?.WatchWindow(() => Shown);
@@ -313,6 +318,14 @@ public partial class EditorTabsControl : UserControl, IDisposable, ITabDiskHost,
         if (AnotherWindowInUse()) return;
 
         _vm.ActiveTab = selected;
+    }
+
+    // Tab enters the strip at the header it last stopped on, and Avalonia keeps that header as the stop after it is taken out
+    // (closed, moved to another window): Tab could then no longer reach the strip. The header shown takes its place.
+    private static void KeepTheStripsTabStop(TabControl strip)
+    {
+        if (KeyboardNavigation.GetTabOnceActiveElement(strip) is { } stop && !strip.Items.Contains(stop))
+            KeyboardNavigation.SetTabOnceActiveElement(strip, strip.Items.Contains(strip.SelectedItem) ? strip.SelectedItem as IInputElement : null);
     }
 
     private void OnActiveTabChanged(EditorTabItemViewModel? vm)
