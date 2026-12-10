@@ -266,7 +266,7 @@
                     </StackPanel.Styles>
                     <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
                         <TextBlock Classes="settings-heading" Text="Plugins" VerticalAlignment="Center"/>
-                        <TextBox x:Name="PluginSearchBox" Grid.Column="1" Width="220" Watermark="Search plugins"
+                        <TextBox x:Name="PluginSearchBox" Grid.Column="1" Width="220" PlaceholderText="Search plugins"
                                  Text="{Binding PluginsPage.SearchText}" AutomationProperties.Name="Search plugins">
                             <TextBox.InnerLeftContent>
                                 <PathIcon Data="{DynamicResource Icon.Search}" Width="12" Height="12" Margin="8,0,0,0"
