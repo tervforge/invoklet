@@ -3,7 +3,7 @@
 Notable changes in each Invoklet release. Downloads are on the
 [releases page](https://github.com/tervforge/invoklet/releases).
 
-## [0.15.0] — 2026-12-10
+## [0.15.1] — 2026-12-10
 
 Invoklet moves to .NET 11, adds C# 15 support and brings new completion and refactoring tools
 to the editor. Preferences now surfaces available plugin updates directly in the list.
@@ -1487,6 +1487,6 @@ better choice. RunPad began as DotPad two days after the last commit to the fork
 [0.14.0]: https://github.com/tervforge/invoklet/releases/tag/v0.14.0
 [0.13.0]: https://github.com/tervforge/invoklet/releases/tag/v0.13.0
 [0.14.1]: https://github.com/tervforge/invoklet/releases/tag/v0.14.1
-[0.15.0]: https://github.com/tervforge/invoklet/releases/tag/v0.15.0
+[0.15.1]: https://github.com/tervforge/invoklet/releases/tag/v0.15.1
 [0.14.3]: https://github.com/tervforge/invoklet/releases/tag/v0.14.3
 [0.14.2]: https://github.com/tervforge/invoklet/releases/tag/v0.14.2

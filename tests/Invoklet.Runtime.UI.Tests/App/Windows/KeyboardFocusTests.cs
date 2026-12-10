@@ -16,6 +16,7 @@ using Invoklet.Contracts.IntelliSense;
 using Invoklet.Runtime.UI.Tests.Infrastructure;
 using Invoklet.Services;
 using Invoklet.Services.BuildCache;
+using Invoklet.Services.Examples;
 using Invoklet.Services.Preferences;
 using Invoklet.TemplatedControls;
 using Invoklet.UserControls;
@@ -64,7 +65,10 @@ public class KeyboardFocusTests
         var themeService = new Mock<IThemeService>();
         themeService.Setup(t => t.CurrentTheme).Returns(new ActiveTheme(
             new InterfaceTheme("Test", ThemeVariant.Dark, true), new EditorTheme("Test", TextMateSharp.Grammars.ThemeName.DarkPlus, true)));
-        vm = new MainWindowViewModel([], fs.Object, new Mock<IWindowService>().Object, prefs.Object, new LanguageHostRegistry());
+        vm = new MainWindowViewModel([], fs.Object, new Mock<IWindowService>().Object, prefs.Object, new LanguageHostRegistry())
+        {
+            Examples = [ExampleScripts.All.Single(example => example.Id == "quick-start.inv") with { Folder = "" }],
+        };
         var tabs = new EditorTabsControl(themeService.Object, new Mock<IWindowService>().Object, new Mock<ILanguageHostRegistry>().WithCSharpIntelliSense(() => new Mock<IIntelliSenseService>().Object),
             prefs.Object, new Mock<IBuildCacheService>().Object);
         var window = new MainWindow(prefs.Object, tabs, vm) { Width = 1100, Height = 700 };
@@ -93,13 +97,14 @@ public class KeyboardFocusTests
         }
     }
 
-    private static async Task<T> WaitForControlAsync<T>(Window window, Func<T, bool>? predicate = null)
+    private static async Task<T> WaitForControlAsync<T>(Control root, Func<T, bool>? predicate = null)
         where T : Control
     {
         T? Found()
         {
             Dispatcher.UIThread.RunJobs();
-            return window.GetVisualDescendants().OfType<T>().FirstOrDefault(c => predicate?.Invoke(c) ?? true);
+            return root.GetVisualDescendants().OfType<T>().FirstOrDefault(c =>
+                c.IsEffectivelyVisible && (predicate?.Invoke(c) ?? true));
         }
 
         await TestWait.WhileAsync(() => Found() is null);
@@ -113,6 +118,7 @@ public class KeyboardFocusTests
     private static void Tab(Window w)
     {
         w.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "");
+        w.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "");
         Dispatcher.UIThread.RunJobs();
     }
 
@@ -146,17 +152,17 @@ public class KeyboardFocusTests
         await SettleAsync();
         // Everything the route goes through is there first: the trees load in the background and the example's tab builds its
         // toolbar and editor after it opens. On a slow machine Tab otherwise met a tree being rebuilt, or the editor before the toolbar.
-        await TestWait.WhileAsync(() => vm.ConnectionNavigation is { IsLoaded: false });
-        await WaitForControlAsync<TreeViewItem>(window);
+        await vm.ScriptsFolderLoaded;
+        await vm.ConnectionsLoaded;
+        var scripts = window.FindControl<Expander>("ScriptsBundle")!;
+        await WaitForControlAsync<TreeViewItem>(scripts);
         await WaitForControlAsync<ToolbarComboBox>(window);
         await WaitForControlAsync<global::AvaloniaEdit.Editing.TextArea>(window);
-        await SettleAsync();
-        // From the top of the side panel: its other section headers and its trees come before the document tab.
-        var start = await WaitForControlAsync<ToggleButton>(window, IsSectionHeader);
-        // A click folds the section; the second one opens it again, so its tree is still there for Tab.
-        Click(window, start);
-        Click(window, start);
+        var start = await WaitForControlAsync<ToggleButton>(scripts, IsSectionHeader);
+        // Give the open Scripts header pointer focus without collapsing and rebuilding its tree before the first Tab.
+        Assert.True(start.Focus(NavigationMethod.Pointer));
         Assert.True(start.IsChecked);
+        Assert.Same(start, window.FocusManager!.GetFocusedElement());
         Assert.False(FocusFrames.IsShown(start));
 
         var seen = new List<Control>();
