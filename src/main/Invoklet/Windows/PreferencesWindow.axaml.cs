@@ -32,13 +32,15 @@ public partial class PreferencesWindow : Window
 
     private async void RefreshPlugins_Click(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is PreferencesWindowViewModel viewModel) await viewModel.PluginsPage.RefreshAsync();
+        if (DataContext is PreferencesWindowViewModel viewModel) await viewModel.PluginsPage.ReloadAsync();
     }
 
     private async void TogglePlugin_Click(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is PreferencesWindowViewModel viewModel && sender is Button { DataContext: PluginStatusRow row })
-            await viewModel.PluginsPage.ToggleAsync(row);
+        if (DataContext is not PreferencesWindowViewModel viewModel || sender is not ToggleSwitch { DataContext: PluginStatusRow row } toggle) return;
+        // The switch shows the saved state: the page's refreshed rows show the change once it is saved.
+        toggle.IsChecked = row.DesiredEnabled;
+        await viewModel.PluginsPage.ToggleAsync(row);
     }
 
     private async void InstallPlugin_Click(object? sender, RoutedEventArgs e)
@@ -63,21 +65,24 @@ public partial class PreferencesWindow : Window
             manifest => PluginPackageConfirmationDialog.ForInstall(manifest, path).ShowDialog<bool>(this));
     }
 
-    private async void BrowsePlugins_Click(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is PreferencesWindowViewModel model) await model.PluginsPage.BrowseAsync();
-    }
-
     private async void InstallFeedPlugin_Click(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is PreferencesWindowViewModel model && sender is Button { DataContext: PluginFeedRow row })
+        if (sender is Button { DataContext: PluginFeedRow row }) await InstallFromFeedAsync(row);
+    }
+
+    private async void UpdatePlugin_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: PluginStatusRow { Update: { } row } }) await InstallFromFeedAsync(row);
+    }
+
+    private async Task InstallFromFeedAsync(PluginFeedRow row)
+    {
+        if (DataContext is not PreferencesWindowViewModel model) return;
+        await model.PluginsPage.InstallFromFeedAsync(row, (manifest, path, updatingFrom) =>
         {
-            await model.PluginsPage.InstallFromFeedAsync(row, (manifest, path, updatingFrom) =>
-            {
-                var isRoot = row.UpdateFrom is { } installed ? manifest.Id == installed.Id : PluginFeedResolver.Names(row.Package.Id, manifest.Id);
-                return PluginPackageConfirmationDialog.ForInstall(manifest, path, isRoot ? null : row.Name, updatingFrom).ShowDialog<bool>(this);
-            });
-        }
+            var isRoot = row.UpdateFrom is { } installed ? manifest.Id == installed.Id : PluginFeedResolver.Names(row.Package.Id, manifest.Id);
+            return PluginPackageConfirmationDialog.ForInstall(manifest, path, isRoot ? null : row.Name, updatingFrom).ShowDialog<bool>(this);
+        });
     }
 
     private async void RemovePlugin_Click(object? sender, RoutedEventArgs e)

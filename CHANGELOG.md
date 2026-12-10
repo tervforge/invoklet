@@ -45,6 +45,10 @@ Notable changes in each Invoklet release. Downloads are on the
   the first item's columns with an error for every other type.
 - Invoklet runs on .NET 11. Plugins built for .NET 10 keep working, and plugin contract packages 1.2.1 target both
   .NET 10 and .NET 11.
+- **Preferences → Plugins** checks the plugin feed by itself when the page opens and on **Refresh**, with a progress
+  bar while it checks, installs or updates. An installed plugin with a newer version in the feed has an **Update**
+  button on its own row, plugins that are not installed are listed after the installed ones, a search box filters
+  both lists, and the page's buttons are icons with tooltips.
 
 ## [0.14.3] — 2026-12-09
 

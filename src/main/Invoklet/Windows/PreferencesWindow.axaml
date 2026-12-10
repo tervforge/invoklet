@@ -6,6 +6,7 @@
         xmlns:models="clr-namespace:Invoklet.Avalonia.Themes;assembly=Invoklet.Avalonia.Themes"
         xmlns:viewModels="clr-namespace:Invoklet.Windows.Models"
         xmlns:uc="clr-namespace:Invoklet.UserControls"
+        xmlns:tc="clr-namespace:Invoklet.TemplatedControls"
         mc:Ignorable="d" d:DesignWidth="760" d:DesignHeight="480"
         x:Class="Invoklet.Windows.PreferencesWindow"
         Icon="/Assets/icon.ico"
@@ -247,11 +248,42 @@
                 </ItemsControl>
 
                 <StackPanel x:Name="PluginsSettingsPage" Tag="plugins" IsVisible="{Binding IsPluginsSelected}" Spacing="10">
-                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                    <StackPanel.Styles>
+                        <!-- A plugin's actions: small icon buttons, as in the Dependencies window. -->
+                        <Style Selector="tc|IconButton.row">
+                            <Setter Property="Width" Value="24"/>
+                            <Setter Property="Height" Value="24"/>
+                            <Setter Property="Padding" Value="5"/>
+                            <Setter Property="VerticalAlignment" Value="Center"/>
+                        </Style>
+                        <!-- Beside the search box: as tall as the box. -->
+                        <Style Selector="tc|IconButton.field">
+                            <Setter Property="Width" Value="{DynamicResource Invoklet.Size.Control}"/>
+                            <Setter Property="Height" Value="{DynamicResource Invoklet.Size.Control}"/>
+                            <Setter Property="Padding" Value="8"/>
+                            <Setter Property="VerticalAlignment" Value="Center"/>
+                        </Style>
+                    </StackPanel.Styles>
+                    <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
                         <TextBlock Classes="settings-heading" Text="Plugins" VerticalAlignment="Center"/>
-                        <Button x:Name="InstallPluginButton" Grid.Column="1" Content="Install package…" IsVisible="{Binding PluginsPage.CanInstall}" Click="InstallPlugin_Click"/>
-                        <Button x:Name="RefreshPluginsButton" Grid.Column="2" Content="Refresh" Click="RefreshPlugins_Click"/>
+                        <TextBox x:Name="PluginSearchBox" Grid.Column="1" Width="220" Watermark="Search plugins"
+                                 Text="{Binding PluginsPage.SearchText}" AutomationProperties.Name="Search plugins">
+                            <TextBox.InnerLeftContent>
+                                <PathIcon Data="{DynamicResource Icon.Search}" Width="12" Height="12" Margin="8,0,0,0"
+                                          Foreground="{DynamicResource Invoklet.Text.SecondaryBrush}"/>
+                            </TextBox.InnerLeftContent>
+                        </TextBox>
+                        <tc:IconButton x:Name="InstallPluginButton" Grid.Column="2" Classes="field" IconData="{DynamicResource Icon.FolderOpen}" IsVisible="{Binding PluginsPage.CanInstall}"
+                                Click="InstallPlugin_Click" ToolTip.Tip="Install a plugin package from a file…"
+                                AutomationProperties.Name="Install a plugin package from a file"/>
+                        <tc:IconButton x:Name="RefreshPluginsButton" Grid.Column="3" Classes="field" IconData="{DynamicResource Icon.Sync}" Click="RefreshPlugins_Click"
+                                IsEnabled="{Binding !PluginsPage.IsFeedBusy}" ToolTip.Tip="Refresh and check the plugin feed for updates"
+                                AutomationProperties.Name="Refresh plugins"/>
                     </Grid>
+                    <ProgressBar x:Name="PluginFeedProgress" IsIndeterminate="True" MinHeight="3" Height="3" IsVisible="{Binding PluginsPage.IsFeedBusy}"/>
+                    <TextBlock x:Name="PluginFeedStatus" Text="{Binding PluginsPage.FeedStatus}" TextWrapping="Wrap"
+                               IsVisible="{Binding PluginsPage.FeedStatus, Converter={x:Static ObjectConverters.IsNotNull}}"
+                               Foreground="{DynamicResource Invoklet.Text.SecondaryBrush}"/>
                     <StackPanel IsVisible="{Binding PluginsPage.HasPendingRestart}" Spacing="6">
                         <TextBlock Text="Plugin changes will take effect after restarting Invoklet." TextWrapping="Wrap"/>
                         <Button x:Name="RestartForPluginsButton" Content="Restart now" Click="RestartForPlugins_Click"/>
@@ -265,18 +297,30 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <ItemsControl x:Name="InstalledPluginsList" ItemsSource="{Binding PluginsPage.Rows}">
+                    <ItemsControl x:Name="InstalledPluginsList" ItemsSource="{Binding PluginsPage.VisibleRows}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="viewModels:PluginStatusRow">
                                 <Border BorderBrush="{DynamicResource Invoklet.Separator.BackgroundBrush}" BorderThickness="0,0,0,1"
                                         Padding="0,0,0,8" Margin="0,0,0,8">
                                     <StackPanel Spacing="3">
-                                        <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
-                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                            <TextBlock Grid.Column="1" Text="{Binding Status}" VerticalAlignment="Center"/>
-                                            <Button Grid.Column="2" Content="{Binding ToggleLabel}" IsVisible="{Binding CanToggle}"
-                                                    AutomationProperties.Name="{Binding ToggleAutomationName}" Click="TogglePlugin_Click"/>
-                                            <Button Grid.Column="3" Content="Remove" IsVisible="{Binding CanRemove}" Click="RemovePlugin_Click"/>
+                                        <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Status}" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Invoklet.Text.SecondaryBrush}"/>
+                                            <tc:IconButton Grid.Column="2" Classes="row" IconData="{DynamicResource Icon.Update}" Foreground="{DynamicResource Invoklet.Status.SuccessBrush}" IsVisible="{Binding CanUpdate}"
+                                                    IsEnabled="{Binding !$parent[Window].((viewModels:PreferencesWindowViewModel)DataContext).PluginsPage.IsFeedBusy}"
+                                                    ToolTip.Tip="{Binding UpdateTip}" AutomationProperties.Name="{Binding UpdateAutomationName}"
+                                                    Click="UpdatePlugin_Click"/>
+                                            <tc:IconButton Grid.Column="3" Classes="row" IconData="{DynamicResource Icon.History}" IsVisible="{Binding CanRestore}"
+                                                    ToolTip.Tip="Restore the previous version" AutomationProperties.Name="{Binding RestoreAutomationName}"
+                                                    Click="RestorePreviousPlugin_Click"/>
+                                            <ToggleSwitch Grid.Column="4" IsChecked="{Binding DesiredEnabled, Mode=OneWay}" IsVisible="{Binding CanToggle}"
+                                                          OnContent="{x:Null}" OffContent="{x:Null}" MinWidth="0" VerticalAlignment="Center"
+                                                          ToolTip.Tip="{Binding ToggleLabel}" AutomationProperties.Name="{Binding ToggleAutomationName}"
+                                                          Click="TogglePlugin_Click"/>
+                                            <tc:IconButton Grid.Column="5" Classes="row" IconData="{DynamicResource Icon.Delete}" IsVisible="{Binding CanRemove}"
+                                                    ToolTip.Tip="Remove" AutomationProperties.Name="{Binding RemoveAutomationName}"
+                                                    Click="RemovePlugin_Click"/>
                                         </Grid>
                                         <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding IsContentVerified}"
                                                     ToolTip.Tip="Package contents matched the recorded hash at startup.">
@@ -288,6 +332,8 @@
                                                    Foreground="{DynamicResource Invoklet.Text.SecondaryBrush}"/>
                                         <TextBlock Text="{Binding Metadata}" TextWrapping="Wrap"
                                                    Foreground="{DynamicResource Invoklet.Text.SecondaryBrush}"/>
+                                        <TextBlock Text="{Binding Update.State, FallbackValue={x:Null}}" IsVisible="{Binding CanUpdate}" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource Invoklet.Status.SuccessBrush}"/>
                                         <ItemsControl ItemsSource="{Binding Diagnostics}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate x:DataType="x:String">
@@ -295,38 +341,29 @@
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
-                                        <Button Content="Restore previous version" HorizontalAlignment="Left" Margin="0,3,0,0"
-                                                IsVisible="{Binding CanRestore}" AutomationProperties.Name="{Binding RestoreAutomationName}"
-                                                Click="RestorePreviousPlugin_Click"/>
                                     </StackPanel>
                                 </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <StackPanel x:Name="PluginFeedSection" IsVisible="{Binding PluginsPage.CanBrowse}" Spacing="8">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                            <TextBlock Classes="settings-heading" Text="Available plugins" VerticalAlignment="Center"/>
-                            <Button x:Name="BrowsePluginsButton" Grid.Column="1" Content="Check the plugin feed"
-                                    IsEnabled="{Binding !PluginsPage.IsFeedBusy}" Click="BrowsePlugins_Click"/>
-                        </Grid>
-                        <TextBlock Text="{Binding PluginsPage.FeedStatus}" IsVisible="{Binding PluginsPage.FeedStatus, Converter={x:Static ObjectConverters.IsNotNull}}"
-                                   TextWrapping="Wrap"/>
-                        <ItemsControl ItemsSource="{Binding PluginsPage.FeedPackages}">
+                    <StackPanel x:Name="PluginFeedSection" IsVisible="{Binding PluginsPage.HasAvailablePackages}" Spacing="8">
+                        <TextBlock Classes="settings-heading" Text="Available plugins"/>
+                        <ItemsControl ItemsSource="{Binding PluginsPage.AvailablePackages}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="viewModels:PluginFeedRow">
                                     <Border BorderBrush="{DynamicResource Invoklet.Separator.BackgroundBrush}" BorderThickness="0,0,0,1"
                                             Padding="0,0,0,8" Margin="0,0,0,8">
                                         <StackPanel Spacing="3">
                                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                                <Button Grid.Column="1" Content="{Binding ActionLabel}" IsVisible="{Binding CanInstall}"
-                                                        AutomationProperties.Name="{Binding InstallAutomationName}" Click="InstallFeedPlugin_Click"/>
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                                <tc:IconButton Grid.Column="1" Classes="row" IconData="{DynamicResource Icon.Download}" IsVisible="{Binding CanInstall}"
+                                                        IsEnabled="{Binding !$parent[Window].((viewModels:PreferencesWindowViewModel)DataContext).PluginsPage.IsFeedBusy}"
+                                                        ToolTip.Tip="Install" AutomationProperties.Name="{Binding InstallAutomationName}"
+                                                        Click="InstallFeedPlugin_Click"/>
                                             </Grid>
                                             <TextBlock Text="{Binding Metadata}" TextWrapping="Wrap"
                                                        Foreground="{DynamicResource Invoklet.Text.SecondaryBrush}"/>
                                             <TextBlock Text="{Binding Package.Description}" TextWrapping="Wrap"/>
-                                            <TextBlock Text="{Binding State}" TextWrapping="Wrap"
-                                                       Foreground="{DynamicResource Invoklet.Text.SecondaryBrush}"/>
                                         </StackPanel>
                                     </Border>
                                 </DataTemplate>

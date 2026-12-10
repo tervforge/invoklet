@@ -19,6 +19,12 @@ public sealed record PluginStatusRow(string Name, string Id, string? Version, st
     public bool DesiredEnabled { get; init; }
     public string ToggleLabel => DesiredEnabled ? "Disable" : "Enable";
     public string ToggleAutomationName => $"{ToggleLabel} {Name}";
+    /// <summary>The feed's newer version of this plugin, when it has one.</summary>
+    public PluginFeedRow? Update { get; init; }
+    public bool CanUpdate => Update is { CanInstall: true };
+    public string UpdateTip => Update is null ? "" : $"Update to {Update.Package.LatestVersion}";
+    public string UpdateAutomationName => $"Update {Name}";
+    public string RemoveAutomationName => $"Remove {Name}";
 }
 
 /// <summary>A package the plugin feed offers, with what installing it would mean here.</summary>
@@ -29,6 +35,8 @@ public sealed record PluginFeedRow(PluginFeedPackage Package, string State, bool
     public PluginInventoryEntry? UpdateFrom { get; init; }
     public string ActionLabel => UpdateFrom is null ? "Install" : "Update";
     public string InstallAutomationName => $"{ActionLabel} {Package.Title}";
+    /// <summary>Installed or included with Invoklet: the row is shown with the installed plugins, not as available.</summary>
+    public bool IsInstalled { get; init; }
 }
 
 /// <param name="startupError">What kept the host from applying its plugin arguments at this start, if anything; shown first.</param>
@@ -48,6 +56,9 @@ public sealed class PluginsPageViewModel(PluginSession session, Func<PluginInven
     private IReadOnlyList<string> _diagnostics = [];
     private bool _hasPendingRestart;
     private string? _writeError;
+    private string _searchText = "";
+    private IReadOnlyList<PluginStatusRow> _visibleRows = [];
+    private IReadOnlyList<PluginFeedRow> _availablePackages = [];
 
     public IReadOnlyList<PluginStatusRow> Rows => _rows;
     public IReadOnlyList<string> Diagnostics => _diagnostics;
@@ -59,16 +70,42 @@ public sealed class PluginsPageViewModel(PluginSession session, Func<PluginInven
     public string? FeedStatus => _feedStatus;
     public bool IsFeedBusy => _isFeedBusy;
 
+    /// <summary>Filters both lists by name, id or description.</summary>
+    public string SearchText
+    {
+        get => _searchText;
+        set
+        {
+            if (_searchText == (value ?? "")) return;
+            this.RaiseAndSetIfChanged(ref _searchText, value ?? "");
+            ShowLists();
+        }
+    }
+
+    /// <summary>The installed plugins that match <see cref="SearchText"/>.</summary>
+    public IReadOnlyList<PluginStatusRow> VisibleRows => _visibleRows;
+
+    /// <summary>The feed's plugins that are not installed and match <see cref="SearchText"/>; shown after the installed ones.</summary>
+    public IReadOnlyList<PluginFeedRow> AvailablePackages => _availablePackages;
+    public bool HasAvailablePackages => _availablePackages.Count > 0;
+
+    /// <summary>Reads the installed plugins again, then checks the feed for new plugins and updates.</summary>
+    public async Task ReloadAsync()
+    {
+        await RefreshAsync();
+        await BrowseAsync();
+    }
+
     /// <summary>Lists the feed's plugin packages; nothing is downloaded until one is installed.</summary>
     internal async Task BrowseAsync(CancellationToken cancellationToken = default)
     {
         if (_disposed || !CanBrowse || IsFeedBusy || _changingState) return;
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
         cancellationToken = lifetime.Token;
-        SetFeed(busy: true, "Loading the plugin feed…");
+        SetFeed(busy: true, "Checking the plugin feed…");
         try
         {
-            var packages = await createFeed!().ListAsync(cancellationToken);
+            var packages = await Task.Run(() => createFeed!().ListAsync(cancellationToken), cancellationToken);
             var inventory = await Task.Run(readInventory, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             ShowFeedRows(packages, inventory);
@@ -99,14 +136,14 @@ public sealed class PluginsPageViewModel(PluginSession session, Func<PluginInven
         if (_disposed || !CanBrowse || IsFeedBusy || _changingState || !row.CanInstall) return;
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
         cancellationToken = lifetime.Token;
-        SetFeed(busy: true, $"Finding a version of {row.Name} for this Invoklet…");
+        SetFeed(busy: true, $"{(row.UpdateFrom is null ? "Installing" : "Updating")} {row.Name}…");
         string? staging = null;
         var prepared = new List<PreparedPluginPackage>();
         string? status = null;
         try
         {
             PluginPackageInstaller? installer = null;
-            var feed = createFeed!();
+            var feed = await Task.Run(createFeed!, cancellationToken);
             var inventory = await Task.Run(readInventory, cancellationToken);
             var pending = session.GetPendingRestart(inventory);
 
@@ -222,15 +259,16 @@ public sealed class PluginsPageViewModel(PluginSession session, Func<PluginInven
     private PluginFeedRow FeedRow(PluginFeedPackage package, PluginInventory inventory)
     {
         if (Rows.Any(row => PluginFeedResolver.Names(package.Id, row.Id) && row.Trust == nameof(PluginTrust.Bundled)))
-            return new PluginFeedRow(package, "Included with Invoklet", CanInstall: false);
+            return new PluginFeedRow(package, "Included with Invoklet", CanInstall: false) { IsInstalled = true };
         var entry = inventory.Entries.Where(item => PluginFeedResolver.Names(package.Id, item.Id)).MaxBy(item => item.Id.Length);
         if (PluginPackageInstaller.IsManaged(entry) && IsNewerVersion(package.LatestVersion, entry.Version))
             return new PluginFeedRow(package, $"Installed {entry.Version}; {package.LatestVersion} is available.", CanInstall: CanInstall)
             {
                 UpdateFrom = entry,
+                IsInstalled = true,
             };
         if (entry is { Source: not PluginInventoryStore.BundledSource })
-            return new PluginFeedRow(package, $"Installed {entry.Version}", CanInstall: false);
+            return new PluginFeedRow(package, $"Installed {entry.Version}", CanInstall: false) { IsInstalled = true };
         return new PluginFeedRow(package, "", CanInstall: CanInstall);
     }
 
@@ -238,8 +276,31 @@ public sealed class PluginsPageViewModel(PluginSession session, Func<PluginInven
         NuGetVersion.TryParse(candidate, out var candidateVersion) && NuGetVersion.TryParse(installed, out var installedVersion)
         && VersionComparer.VersionRelease.Compare(candidateVersion, installedVersion) > 0;
 
-    private void ShowFeedRows(IEnumerable<PluginFeedPackage> packages, PluginInventory inventory) =>
+    private void ShowFeedRows(IEnumerable<PluginFeedPackage> packages, PluginInventory inventory)
+    {
         this.RaiseAndSetIfChanged(ref _feedPackages, packages.Select(package => FeedRow(package, inventory)).ToArray(), nameof(FeedPackages));
+        // Each update is offered on the first row of the plugin it updates.
+        var updates = _feedPackages.Where(row => row.UpdateFrom is not null).ToList();
+        var rows = _rows.Select(row =>
+        {
+            var update = updates.Find(item => item.UpdateFrom!.Id == row.Id);
+            if (update is not null) updates.Remove(update);
+            return row.Update == update ? row : row with { Update = update };
+        }).ToArray();
+        if (!rows.SequenceEqual(_rows)) this.RaiseAndSetIfChanged(ref _rows, rows, nameof(Rows));
+        ShowLists();
+    }
+
+    private void ShowLists()
+    {
+        var query = _searchText.Trim();
+        bool Matches(params string?[] values) =>
+            query.Length == 0 || values.Any(value => value?.Contains(query, StringComparison.OrdinalIgnoreCase) == true);
+        this.RaiseAndSetIfChanged(ref _visibleRows, _rows.Where(row => Matches(row.Name, row.Id, row.Metadata)).ToArray(), nameof(VisibleRows));
+        this.RaiseAndSetIfChanged(ref _availablePackages, _feedPackages
+            .Where(row => !row.IsInstalled && Matches(row.Name, row.Package.Id, row.Package.Description)).ToArray(), nameof(AvailablePackages));
+        this.RaisePropertyChanged(nameof(HasAvailablePackages));
+    }
 
     private void SetFeed(bool busy, string? status)
     {

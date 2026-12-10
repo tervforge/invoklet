@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
@@ -136,7 +137,7 @@ public sealed class PreferencesPluginPackageTests
             Assert.Contains("Content changed", text);
             Assert.Contains("Remove the plugin and install its package again to approve the new contents.", text);
             Assert.DoesNotContain(text, line => line?.Contains(packages.Root, StringComparison.Ordinal) == true);
-            Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button => button.IsEffectivelyVisible && Equals(button.Content, "Remove"));
+            Assert.NotNull(PreferencesPluginsFixture.VisibleButton(window, "Remove Ocean"));
 
             await page.RemoveAsync(page.Rows.Single(row => row.Status == "Content changed"), remove.Object);
             await page.InstallAsync(PluginPackageFolderFixture.Pack(source), install.Object);
@@ -165,8 +166,14 @@ public sealed class PreferencesPluginPackageTests
         try
         {
             await PreferencesPluginsFixture.ShowPluginsAsync(window);
-            await PreferencesPluginsFixture.ClickAndWaitForRowsAsync(window, window.FindControl<Button>("BrowsePluginsButton")!,
-                nameof(PluginsPageViewModel.FeedPackages));
+            // Opening the page checks the feed too, so the check is over when the listing is shown and the feed is idle.
+            window.FindControl<Button>("RefreshPluginsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Run(async () =>
+            {
+                while (await Dispatcher.UIThread.InvokeAsync(() => page.IsFeedBusy || page.FeedPackages.Count == 0))
+                    await Task.Delay(10, TestContext.Current.CancellationToken);
+            }).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            Dispatcher.UIThread.RunJobs();
             Assert.Contains("A theme.", PreferencesPluginsFixture.PageText(window));
 
             await page.InstallFromFeedAsync(Assert.Single(page.FeedPackages), confirm.Object, TestContext.Current.CancellationToken);
@@ -174,7 +181,6 @@ public sealed class PreferencesPluginPackageTests
 
             var text = PreferencesPluginsFixture.PageText(window);
             Assert.Contains("Pending restart", text);
-            Assert.Contains("Installed 1.0.0", text);
             Assert.True(window.FindControl<Button>("RestartForPluginsButton")!.IsEffectivelyVisible);
             Assert.Equal(PluginContent.ComputeHash(Path.Combine(packages.Root, "source", PluginPackageFolderFixture.Parent)),
                 Assert.Single(packages.Store.Read().Entries).ContentHash);
@@ -203,10 +209,9 @@ public sealed class PreferencesPluginPackageTests
             await PreferencesPluginsFixture.ShowPluginsAsync(window);
             await page.BrowseAsync(TestContext.Current.CancellationToken);
             Dispatcher.UIThread.RunJobs();
-            var button = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
-                item => item.IsEffectivelyVisible && Equals(item.Content, "Update"));
+            var button = PreferencesPluginsFixture.VisibleButton(window, "Update Ocean");
 
-            await page.InstallFromFeedAsync(Assert.IsType<PluginFeedRow>(button.DataContext), confirm.Object, TestContext.Current.CancellationToken);
+            await page.InstallFromFeedAsync(Assert.IsType<PluginStatusRow>(button.DataContext).Update!, confirm.Object, TestContext.Current.CancellationToken);
             Dispatcher.UIThread.RunJobs();
 
             Assert.Equal(approve, page.HasPendingRestart);
@@ -280,8 +285,7 @@ public sealed class PreferencesPluginPackageTests
         try
         {
             await PreferencesPluginsFixture.ShowPluginsAsync(window);
-            var disable = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
-                button => button.IsEffectivelyVisible && Equals(button.Content, "Disable"));
+            var disable = PreferencesPluginsFixture.VisibleButton(window, "Disable Ocean");
             var row = Assert.IsType<PluginStatusRow>(disable.DataContext);
             Assert.Equal("2.0.0", row.Version);
             Assert.Equal("Pending restart", row.Status);
@@ -295,8 +299,7 @@ public sealed class PreferencesPluginPackageTests
             var rejected = Assert.Single(packages.Load().Rejected);
             Assert.Equal("2.0.0", rejected.Manifest?.Version);
             Assert.Contains(rejected.Diagnostics, diagnostic => diagnostic.Code == PluginDiagnosticCode.PluginDisabled);
-            var enable = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
-                button => button.IsEffectivelyVisible && Equals(button.Content, "Enable"));
+            var enable = PreferencesPluginsFixture.VisibleButton(window, "Enable Ocean");
             Assert.Equal("2.0.0", Assert.IsType<PluginStatusRow>(enable.DataContext).Version);
         }
         finally { window.Close(); }
@@ -327,8 +330,7 @@ public sealed class PreferencesPluginPackageTests
                     pending.TrySetResult();
             };
 
-            var button = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
-                item => item.IsEffectivelyVisible && Equals(item.Content, "Restore previous version"));
+            var button = PreferencesPluginsFixture.VisibleButton(window, page.Rows.Single(row => row.CanRestore).RestoreAutomationName);
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var dialog = Assert.IsType<PluginPackageConfirmationDialog>(Assert.Single(window.OwnedWindows));
             var layout = Assert.IsType<DialogLayout>(dialog.Content);
@@ -412,8 +414,11 @@ public sealed class PreferencesPluginsFixture
         Dispatcher.UIThread.RunJobs();
     }
 
-    public static async Task ClickAndWaitForRowsAsync(PreferencesWindow window, Button button,
-        string rows = nameof(PluginsPageViewModel.Rows))
+    /// <summary>The visible button, switch included, that screen readers announce as <paramref name="name"/>.</summary>
+    public static Button VisibleButton(PreferencesWindow window, string name) => Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+        button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == name);
+
+    public static async Task ClickAndWaitForRowsAsync(PreferencesWindow window, Button button)
     {
         var page = ((PreferencesWindowViewModel)window.DataContext!).PluginsPage;
         var refreshed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -431,7 +436,7 @@ public sealed class PreferencesPluginsFixture
 
         void OnPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
         {
-            if (args.PropertyName == rows) refreshed.TrySetResult();
+            if (args.PropertyName == nameof(PluginsPageViewModel.Rows)) refreshed.TrySetResult();
         }
     }
 

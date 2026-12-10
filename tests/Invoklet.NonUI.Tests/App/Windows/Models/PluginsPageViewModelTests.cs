@@ -107,6 +107,48 @@ public sealed class PluginsPageViewModelTests
         fixture.ReadInventory.Verify(read => read(), Times.Exactly(2));
     }
 
+    [Fact]
+    public async Task ReloadAsync_ListedPackages_OffersUpdatesOnInstalledRowsAndListsOnlyNewPluginsAsAvailable()
+    {
+        // Arrange
+        var fixture = new PluginsPageViewModelFixture();
+        fixture.Offer(PluginsPageViewModelFixture.Package("example.theme.bundled"),
+            PluginsPageViewModelFixture.Package("example.theme.installed", "1.1.0"),
+            PluginsPageViewModelFixture.Package("example.theme.new"));
+        var sut = fixture.CreateFeedSut();
+
+        // Act
+        await sut.ReloadAsync();
+
+        // Assert
+        var installed = sut.Rows.Single(row => row.Id == "example.theme.installed");
+        Assert.True(installed.CanUpdate);
+        Assert.Equal("Update to 1.1.0", installed.UpdateTip);
+        Assert.False(sut.Rows.Single(row => row.Id == "example.theme.bundled").CanUpdate);
+        Assert.Equal(["example.theme.new"], sut.AvailablePackages.Select(row => row.Package.Id));
+        Assert.Equal(sut.Rows, sut.VisibleRows);
+    }
+
+    [Theory]
+    [InlineData("BUNDLED", new[] { "example.theme.bundled" }, new string[0])]
+    [InlineData("new", new string[0], new[] { "example.theme.new" })]
+    [InlineData("  ", new[] { "example.theme.bundled", "example.theme.installed" }, new[] { "example.theme.new" })]
+    public async Task SearchText_FiltersInstalledAndAvailablePluginsIgnoringCase(string query, string[] rows, string[] available)
+    {
+        // Arrange
+        var fixture = new PluginsPageViewModelFixture();
+        fixture.Offer(PluginsPageViewModelFixture.Package("example.theme.new"));
+        var sut = fixture.CreateFeedSut();
+        await sut.ReloadAsync();
+
+        // Act
+        sut.SearchText = query;
+
+        // Assert
+        Assert.Equal(rows, sut.VisibleRows.Select(row => row.Id));
+        Assert.Equal(available, sut.AvailablePackages.Select(row => row.Package.Id));
+    }
+
     [Theory]
     [InlineData("0.99.0")]
     [InlineData("1.0.0-preview.2")]
