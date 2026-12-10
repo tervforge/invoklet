@@ -3,7 +3,10 @@
 Notable changes in each Invoklet release. Downloads are on the
 [releases page](https://github.com/tervforge/invoklet/releases).
 
-## [Unreleased]
+## [0.15.0] — 2026-12-10
+
+Invoklet moves to .NET 11, adds C# 15 support and brings new completion and refactoring tools
+to the editor. Preferences now surfaces available plugin updates directly in the list.
 
 ### Added
 
@@ -35,7 +38,8 @@ Notable changes in each Invoklet release. Downloads are on the
   call in the script to match.
 - Rename (F2) asks for the new name in a box right over the name instead of a dialog.
 - Plugin contract packages 1.3.0 let a language plugin give hover details, rename what a refactoring names, offer
-  refactorings for a selection and replace text before the caret on completion.
+  refactorings for a selection and replace text before the caret on completion. They target .NET 10
+  and .NET 11.
 
 ### Changed
 
@@ -43,8 +47,7 @@ Notable changes in each Invoklet release. Downloads are on the
   and among equal matches prefers the name accepted most recently.
 - `Dump()` of a list whose items are of different types shows each item with its own members, instead of
   the first item's columns with an error for every other type.
-- Invoklet runs on .NET 11. Plugins built for .NET 10 keep working, and plugin contract packages 1.2.1 target both
-  .NET 10 and .NET 11.
+- Invoklet runs on .NET 11. Plugins built for .NET 10 keep working.
 - **Preferences → Plugins** checks the plugin feed by itself when the page opens and on **Refresh**, with a progress
   bar while it checks, installs or updates. An installed plugin with a newer version in the feed has an **Update**
   button on its own row, plugins that are not installed are listed after the installed ones, a search box filters
@@ -1484,5 +1487,6 @@ better choice. RunPad began as DotPad two days after the last commit to the fork
 [0.14.0]: https://github.com/tervforge/invoklet/releases/tag/v0.14.0
 [0.13.0]: https://github.com/tervforge/invoklet/releases/tag/v0.13.0
 [0.14.1]: https://github.com/tervforge/invoklet/releases/tag/v0.14.1
+[0.15.0]: https://github.com/tervforge/invoklet/releases/tag/v0.15.0
 [0.14.3]: https://github.com/tervforge/invoklet/releases/tag/v0.14.3
 [0.14.2]: https://github.com/tervforge/invoklet/releases/tag/v0.14.2
