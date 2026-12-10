@@ -30,8 +30,12 @@ internal sealed class MemberAccessProvider : ICompletionProvider
                 var item = (SimpleCompletionItem)BuildExtensionMethodItem(group.First(), receiver);
                 return (ICompletionItem)(item with
                 {
-                    SortText = $"{rank}{item.DisplayText}", Priority = ScopeRankPriority(rank), UsingsToAdd = [group.Key.Namespace],
-                    Detail = group.Key.Namespace, OverloadCount = group.Count(), Source = CompletionSourceKind.ImportableType,
+                    SortText = $"{rank}{item.DisplayText}",
+                    Priority = ScopeRankPriority(rank),
+                    UsingsToAdd = [group.Key.Namespace],
+                    Detail = group.Key.Namespace,
+                    OverloadCount = group.Count(),
+                    Source = CompletionSourceKind.ImportableType,
                 });
             });
     }

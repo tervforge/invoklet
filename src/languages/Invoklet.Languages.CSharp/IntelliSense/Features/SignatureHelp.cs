@@ -85,7 +85,7 @@ internal sealed class SignatureHelp(Func<string, Microsoft.CodeAnalysis.Document
         // An expression `Make<` with nothing after it yet parses as a comparison; it is a generic name only when one of that name exists.
         else if (node.AncestorsAndSelf().TakeWhile(n => n is not StatementSyntax).OfType<BinaryExpressionSyntax>()
                      .FirstOrDefault(b => b.IsKind(SyntaxKind.LessThanExpression) && pos >= b.OperatorToken.Span.End) is
-                 { Left: var left } comparison
+        { Left: var left } comparison
                  && (left as SimpleNameSyntax ?? (left as MemberAccessExpressionSyntax)?.Name) is { } leftName)
         {
             name = leftName;
