@@ -1,0 +1,68 @@
+---
+version: "1.0"
+language: csharp
+targetSdk: net9.0
+kind: Statements
+---
+
+# Params collections and the Lock type
+
+C# 13 (.NET 9):
+
+- **params collections**: `params` works with spans and other collections, not only arrays;
+- **the `Lock` type**: `lock` on a `System.Threading.Lock` uses the new, cheaper lock;
+- **`\e`**: the escape character, for terminal colours;
+- **implicit index in initializers**: `[^1] = ...` sets the last element in an object initializer;
+- **ref structs in generics and interfaces**: a `ref struct` can implement an interface, and `allows ref struct` lets one be a type argument.
+
+```csharp run
+Console.WriteLine($"Total: {Total(1, 2, 3, 4)}; no array was allocated for the arguments");
+Console.WriteLine($"Names: {Join("Ada", "Grace", "Linus")}");
+
+var counter = new SafeCounter();
+Parallel.For(0, 1000, _ => counter.Increment());
+Console.WriteLine($"Counted {counter.Value} increments from many threads");
+
+Console.WriteLine($"'\\e' is the escape character, U+{(int)'\e':X4}, which starts terminal colour codes");
+
+var countdown = new Countdown { Slots = { [^1] = 0, [^2] = 1, [^3] = 2 } };
+countdown.Slots.Dump("Filled from the end");
+
+Console.WriteLine($"Length through a generic method: {Measure(new Word { Text = "generic" })}");
+
+static int Total(params ReadOnlySpan<int> numbers)
+{
+    var total = 0;
+    foreach (var n in numbers) total += n;
+    return total;
+}
+
+static string Join(params List<string> names) => string.Join(", ", names);
+
+static int Measure<T>(T value) where T : IHasLength, allows ref struct => value.Length;
+
+interface IHasLength { int Length { get; } }
+
+// A ref struct can implement an interface and be passed to a generic method that allows it.
+ref struct Word : IHasLength
+{
+    public ReadOnlySpan<char> Text;
+
+    public int Length => Text.Length;
+}
+
+class SafeCounter
+{
+    private readonly Lock _lock = new();
+    private int _value;
+
+    public int Value { get { lock (_lock) return _value; } }
+
+    public void Increment() { lock (_lock) _value++; }
+}
+
+class Countdown
+{
+    public int[] Slots { get; } = new int[3];
+}
+```

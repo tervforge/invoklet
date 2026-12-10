@@ -71,6 +71,43 @@ public class CSharpIntelliSenseRichTooltipTests
     }
 
     [Fact]
+    public async Task QuickInfo_ForAConstant_Should_ShowItsKindAndValue()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string code = "const int Max = 5;\nvar n = Max;";
+
+        var result = await service.GetQuickInfoAsync(code, code.LastIndexOf("Max", StringComparison.Ordinal), ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal("(local constant) int Max = 5", string.Concat(result!.Signature.Select(s => s.Text)));
+        Assert.Contains(result.Signature, s => s.Kind == SemanticTokenKind.Keyword && s.Text == "int");
+    }
+
+    [Fact]
+    public async Task QuickInfo_Should_SayWhetherAValueMayBeNullThere()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string code = "string? s = null;\nif (s != null) Console.WriteLine(s);";
+
+        var result = await service.GetQuickInfoAsync(code, code.LastIndexOf('s'), ct: TestContext.Current.CancellationToken);
+
+        Assert.Contains("'s' is not null here.", result!.Details);
+    }
+
+    [Fact]
+    public async Task QuickInfo_InAProgram_Should_NotShowTheHiddenClass()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        service.UpdateKind(Invoklet.Format.MdRun.MdRunKind.Program);
+        const string code = "void Main()\n{\n    Helper();\n}\n\nvoid Helper() { }\n";
+
+        var result = await service.GetQuickInfoAsync(code, code.IndexOf("Helper", StringComparison.Ordinal), ct: TestContext.Current.CancellationToken);
+
+        var signature = string.Concat(result!.Signature.Select(s => s.Text));
+        Assert.Contains("Helper()", signature);
+        Assert.DoesNotContain("__Invoklet", signature);
+    }
+
+    [Fact]
     public async Task SignatureHelp_Should_EmphasizeActiveParameter_AndExposePerParameterSummary()
     {
         using var service = new CSharpIntelliSenseFixture().CreateSut();

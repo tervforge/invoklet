@@ -1,0 +1,51 @@
+---
+version: "1.0"
+language: csharp
+targetSdk: net7.0
+kind: Statements
+---
+
+# Required members and generic math
+
+C# 11 (.NET 7):
+
+- **required members**: an object initializer must set them, or the code doesn't compile;
+- **static abstract interface members**: an interface can require static members, which is how
+  .NET 7's generic math (`INumber<T>`) lets one method add up any kind of number.
+
+```csharp run
+using System.Numerics;
+
+var order = new Order { Id = 17, Customer = "Ada" };
+// var broken = new Order { Id = 18 };   // error CS9035: 'Customer' must be set
+order.Dump("Order");
+
+new
+{
+    Ints = Sum(new[] { 1, 2, 3, 4 }),
+    Doubles = Sum(new[] { 0.5, 0.25, 0.125 }),
+    Decimals = Sum(new[] { 19.99m, 5.01m }),
+    Money = Sum(new[] { new Money(5), new Money(7) }).Cents,
+}.Dump("One Sum for every number type");
+
+static T Sum<T>(T[] values) where T : IAdditionOperators<T, T, T>, IAdditiveIdentity<T, T>
+{
+    var total = T.AdditiveIdentity;
+    foreach (var value in values)
+        total += value;
+    return total;
+}
+
+class Order
+{
+    public required int Id { get; init; }
+    public required string Customer { get; init; }
+}
+
+// Any type can take part by implementing the static members the interfaces ask for.
+record struct Money(int Cents) : IAdditionOperators<Money, Money, Money>, IAdditiveIdentity<Money, Money>
+{
+    public static Money AdditiveIdentity => new(0);
+    public static Money operator +(Money left, Money right) => new(left.Cents + right.Cents);
+}
+```

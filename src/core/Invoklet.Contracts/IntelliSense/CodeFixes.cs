@@ -55,6 +55,10 @@ public interface IMaterializedFix
 {
     string NewCode { get; }
     IReadOnlyList<string> UsingsToAdd { get; }
+
+    // Where in NewCode the fix wrote a name of its own choosing (Extract method's `NewMethod`), for the editor to offer
+    // renaming it at once; null when it named nothing.
+    int? RenameOffset => null;
 }
 
 public enum FixAllScope

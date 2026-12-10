@@ -123,6 +123,70 @@ public class CSharpIntelliSenseRefactoringsTests
         Assert.NotNull(materialized);
     }
 
+    [Fact]
+    public async Task MaterializeFixAsync_Should_PointAtTheNameAnIntroducedLocalGot()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string code =
+            "class Person { public string Name = \"\"; }\n" +
+            "var p = new Person();\n" +
+            "System.Console.WriteLine(p.Name.Length);\n";
+        var ct = TestContext.Current.CancellationToken;
+
+        var refactorings = await service.GetRefactoringsAsync(code, code.IndexOf(".Name", StringComparison.Ordinal), ct);
+        var introduce = Assert.Single(refactorings!, r => r.Title.StartsWith("Introduce local for 'p.Name'", StringComparison.OrdinalIgnoreCase));
+        var materialized = await service.MaterializeFixAsync(code, introduce.Key, ct);
+
+        var offset = Assert.IsType<int>(materialized!.RenameOffset);
+        Assert.StartsWith("name = p.Name;", materialized.NewCode[offset..], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GetRefactoringsAsync_ForSelectedStatements_Should_ExtractAMethodAndPointAtItsName()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string statements = "var a = 1;\nvar b = a + 2;\n";
+        const string code = "int Total()\n{\n" + statements + "return 3;\n}\nConsole.WriteLine(Total());\n";
+        var ct = TestContext.Current.CancellationToken;
+
+        var refactorings = await service.GetRefactoringsAsync(code, code.IndexOf(statements, StringComparison.Ordinal), statements.Length, ct);
+        var extract = Assert.Single(refactorings!, r => r.Title.StartsWith("Extract method", StringComparison.OrdinalIgnoreCase));
+        var materialized = await service.MaterializeFixAsync(code, extract.Key, ct);
+
+        var offset = Assert.IsType<int>(materialized!.RenameOffset);
+        Assert.StartsWith("NewMethod(", materialized.NewCode[offset..], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GetRefactoringsAsync_ForSelectedFields_Should_GenerateAConstructorAndEqualityFromThem()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string fields = "    private readonly string _name;\n    private readonly int _age;\n";
+        const string code = "class Person\n{\n" + fields + "}\n";
+        var ct = TestContext.Current.CancellationToken;
+
+        var refactorings = await service.GetRefactoringsAsync(code, code.IndexOf(fields, StringComparison.Ordinal), fields.Length, ct);
+
+        var constructor = Assert.Single(refactorings!, r => r.Title == "Generate constructor 'Person(string name, int age)'");
+        Assert.Contains(refactorings!, r => r.Title == "Generate Equals and GetHashCode");
+        var materialized = await service.MaterializeFixAsync(code, constructor.Key, ct);
+        Assert.Contains("public Person(string name, int age)", materialized!.NewCode, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task MaterializeFixAsync_Should_NotPointAnywhere_WhenTheRefactoringNamesNothing()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string code = "class C\n{\n    int M()\n    {\n        return 5;\n    }\n}\n";
+        var ct = TestContext.Current.CancellationToken;
+
+        var refactorings = await service.GetRefactoringsAsync(code, code.IndexOf("return 5;", StringComparison.Ordinal), ct);
+        var expressionBody = Assert.Single(refactorings!, r => r.Title.Contains("expression body", StringComparison.OrdinalIgnoreCase));
+        var materialized = await service.MaterializeFixAsync(code, expressionBody.Key, ct);
+
+        Assert.Null(materialized!.RenameOffset);
+    }
+
     // RoslynCodeFixEngine's
     // candidate cache is wholesale-replaced on every new ComputeFixesAsync/ComputeRefactoringsAsync
     // call (its own class doc comment), not merged/appended — a key from an OLDER listing pass simply
@@ -261,5 +325,58 @@ public class CSharpIntelliSenseRefactoringsTests
             PreambleSample, [new TextChange(new TextSpan(0, 0), "[assembly: System.CLSCompliant(true)]\n")]);
 
         Assert.Null(usings);
+    }
+
+    private static async Task<string> ApplyRefactoringAsync(string code, string at, string title)
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        var ct = TestContext.Current.CancellationToken;
+        var refactorings = await service.GetRefactoringsAsync(code, code.IndexOf(at, StringComparison.Ordinal), ct);
+        var refactoring = Assert.Single(refactorings!, r => r.Title == title);
+        return (await service.MaterializeFixAsync(code, refactoring.Key, ct))!.NewCode;
+    }
+
+    [Fact]
+    public async Task MoveParameter_Should_ReorderTheDeclarationAndEveryCall()
+    {
+        const string code = "int Area(int width, int height) => width * height;\nvar a = Area(2, Area(3, 4));\nvar b = Area(height: 5, width: 6);\n";
+
+        var moved = await ApplyRefactoringAsync(code, "height)", "Move parameter 'height' left");
+
+        Assert.Equal("int Area(int height, int width) => width * height;\nvar a = Area(Area(4, 3), 2);\nvar b = Area(height: 5, width: 6);\n", moved);
+    }
+
+    [Fact]
+    public async Task MoveParameter_Should_NameAnArgument_WhoseNeighbourIsOmitted()
+    {
+        const string code = "class C\n{\n    void M(int a = 1, int b = 2) { }\n    void N() => M(7);\n}\n";
+
+        var moved = await ApplyRefactoringAsync(code, "int a", "Move parameter 'a' right");
+
+        Assert.Contains("void M(int b = 2, int a = 1)", moved, StringComparison.Ordinal);
+        Assert.Contains("M(a: 7)", moved, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RemoveParameter_Should_RemoveItsArguments_FromConstructorCalls()
+    {
+        const string code = "class P\n{\n    public P(string name, int age, params string[] tags) { }\n}\nvar p = new P(\"a\", 3, \"x\", \"y\");\nP q = new(\"b\", age: 4);\n";
+
+        var removed = await ApplyRefactoringAsync(code, "int age", "Remove parameter 'age'");
+
+        Assert.Contains("public P(string name, params string[] tags)", removed, StringComparison.Ordinal);
+        Assert.Contains("new P(\"a\", \"x\", \"y\")", removed, StringComparison.Ordinal);
+        Assert.Contains("new(\"b\")", removed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ChangeSignature_Should_NotBeOffered_ForAnOverride()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string code = "class C\n{\n    public override bool Equals(object? obj) => false;\n    public override int GetHashCode() => 0;\n}\n";
+
+        var refactorings = await service.GetRefactoringsAsync(code, code.IndexOf("object?", StringComparison.Ordinal), TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain(refactorings ?? [], r => r.Title.Contains("parameter 'obj'", StringComparison.Ordinal));
     }
 }

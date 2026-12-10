@@ -150,6 +150,16 @@ internal static class SourcePositions
                 if (constructors.Count > 0) methods = constructors;
             }
         }
+        else if (callLike is ConstructorInitializerSyntax or PrimaryConstructorBaseTypeSyntax or AttributeSyntax)
+        {
+            // `base(`, `this(`, `: Base(` and `[Attr(` bind to one constructor, or to none while the arguments don't fit
+            // any yet: every constructor of that type is a candidate.
+            var type = methods.FirstOrDefault()?.ContainingType
+                ?? (callLike is PrimaryConstructorBaseTypeSyntax baseType ? model.GetTypeInfo(baseType.Type).Type as INamedTypeSymbol : null);
+            var constructors = type?.InstanceConstructors
+                .Where(c => !c.IsImplicitlyDeclared && model.IsAccessible(callLike.SpanStart, c)).ToList() ?? [];
+            if (constructors.Count > 0) methods = constructors;
+        }
         return methods;
     }
 }

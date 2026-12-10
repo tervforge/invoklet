@@ -7,4 +7,8 @@ public interface IQuickInfoResult
 
     // Plain-text XML-doc <summary>, or null if the symbol has none.
     string? Summary { get; }
+
+    // What the signature and summary leave out, one plain-text entry each, shown below them: what a method returns
+    // and throws, remarks, type arguments, anonymous types, captured variables, whether a value may be null there.
+    IReadOnlyList<string> Details => [];
 }

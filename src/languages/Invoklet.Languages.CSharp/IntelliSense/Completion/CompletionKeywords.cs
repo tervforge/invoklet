@@ -24,7 +24,7 @@ internal static class CompletionKeywords
             "add", "remove", "partial", "where", "select", "from", "let", "orderby", "group", "join",
             "into", "ascending", "descending", "on", "equals", "by", "when", "init", "record",
             "with", "not", "and", "or", "nint", "nuint", "file", "scoped", "required", "global",
-            "nameof", "value", "unmanaged", "notnull",
+            "nameof", "value", "unmanaged", "notnull", "union", "closed",
         }
         // Rank 9 — see ScopeRank: keywords sort after every real symbol, so a local/parameter/member
         // that happens to fuzzy-match the same letters doesn't

@@ -183,7 +183,7 @@ public class PreferencesWindowViewModel : ViewModelBase, IDisposable
             if (ReferenceEquals(_selectedNode, value)) return;
             var wasPluginsSelected = IsPluginsSelected;
             this.RaiseAndSetIfChanged(ref _selectedNode, value);
-            if (_pluginsInitialized && IsPluginsSelected && !wasPluginsSelected) _ = PluginsPage.RefreshAsync();
+            if (_pluginsInitialized && IsPluginsSelected && !wasPluginsSelected) _ = PluginsPage.ReloadAsync();
             this.RaisePropertyChanged(nameof(IsInterfaceSelected));
             this.RaisePropertyChanged(nameof(IsEditorSelected));
             this.RaisePropertyChanged(nameof(IsDotnetSelected));
@@ -286,7 +286,7 @@ public class PreferencesWindowViewModel : ViewModelBase, IDisposable
         if (_pluginsInitialized) return Task.CompletedTask;
         _pluginsInitialized = true;
         PluginsPage.PropertyChanged += OnPluginRowsChanged;
-        return PluginsPage.RefreshAsync();
+        return IsPluginsSelected ? PluginsPage.ReloadAsync() : PluginsPage.RefreshAsync();
     }
 
     public void Dispose()

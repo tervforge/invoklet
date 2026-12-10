@@ -53,7 +53,7 @@ public sealed class CSharpLanguageHostFactory : ILanguageHostFactory, IDotnetLan
     public EditorLanguageProfile EditorProfile { get; } = new()
     {
         CompletionTriggers = new HashSet<char> { '.' },
-        OverloadTriggers = new HashSet<char> { '(', ',' },
+        OverloadTriggers = new HashSet<char> { '(', '[', '<', ',' },
         IdentifierChars = new HashSet<char> { '_' },
         ContextualTriggers = new HashSet<char> { '<' }, // generic type arguments, e.g. "List<"
         // "new " — constructible-type completion; "override " — overridable-member completion with
@@ -70,6 +70,18 @@ public sealed class CSharpLanguageHostFactory : ILanguageHostFactory, IDotnetLan
         MemberTemplateSnippet = "prop",
         MemberTemplateTitle = "Insert property",
         LineCommentPrefix = "//",
+        SurroundTemplates = new Dictionary<string, string>
+        {
+            ["if"] = "if (${1:condition})\n{\n$selected$\n}${0}",
+            ["if / else"] = "if (${1:condition})\n{\n$selected$\n}\nelse\n{\n\t${0}\n}",
+            ["while"] = "while (${1:condition})\n{\n$selected$\n}${0}",
+            ["foreach"] = "foreach (var ${1:item} in ${2:items})\n{\n$selected$\n}${0}",
+            ["try / catch"] = "try\n{\n$selected$\n}\ncatch (${1:Exception} ex)\n{\n\t${0}\n}",
+            ["try / finally"] = "try\n{\n$selected$\n}\nfinally\n{\n\t${0}\n}",
+            ["using"] = "using (${1:resource})\n{\n$selected$\n}${0}",
+            ["lock"] = "lock (${1:this})\n{\n$selected$\n}${0}",
+            ["{ }"] = "{\n$selected$\n}${0}",
+        },
         IndentationStrategy = IndentationStrategyKind.CStyle,
         // File tree's per-language icon — pictogrammers.com/library/mdi/icon/language-csharp.
         IconResourceKey = "Icon.LanguageCSharp",

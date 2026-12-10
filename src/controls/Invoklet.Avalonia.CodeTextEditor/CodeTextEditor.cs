@@ -141,6 +141,7 @@ public class CodeTextEditor : TextEditor, IDisposable
     public KeyGesture? GoToDefinitionGesture { get; set; } = new(Key.F12);
     public KeyGesture? FindReferencesGesture { get; set; } = new(Key.F12, KeyModifiers.Shift);
     public KeyGesture? ToggleLineCommentGesture { get; set; } = new(Key.OemQuestion, KeyModifiers.Control);
+    public KeyGesture? SurroundWithGesture { get; set; } = new(Key.J, KeyModifiers.Control | KeyModifiers.Alt);
 
     /// <summary>The language's line-comment prefix (<c>//</c>, <c>'</c>) used by
     /// <see cref="ToggleLineComment"/>; null or empty for a language without one, where the command
@@ -166,6 +167,7 @@ public class CodeTextEditor : TextEditor, IDisposable
     // The latest check for an offer, for tests to await.
     internal Task MemberTemplateOfferTask { get; private set; } = Task.CompletedTask;
     internal MemberTemplateOffer? MemberTemplateOfferForTests => _memberOffer;
+    internal InlineNameBox? NameBoxForTests { get; private set; }
 
     private MemberTemplateOffer? _memberOffer;
     private CancellationTokenSource? _memberOfferCts;
@@ -364,6 +366,10 @@ public class CodeTextEditor : TextEditor, IDisposable
     /// <summary>Tab-expandable snippets: keyword → template with <c>${0}</c> cursor marker.</summary>
     public Dictionary<string, string> Snippets { get; } = [];
 
+    /// <summary>What Surround With offers: name → snippet template whose
+    /// <see cref="SelectionSurround.SelectionMarker"/> takes the selected lines. Empty for none.</summary>
+    public Dictionary<string, string> SurroundTemplates { get; } = [];
+
     /// <summary>Icon shown for <see cref="Snippets"/> entries in the completion list (set by the app
     /// layer, which owns kind→icon mapping) — see ShowCompletion.</summary>
     public IImage? SnippetIcon { get; set; }
@@ -549,6 +555,11 @@ public class CodeTextEditor : TextEditor, IDisposable
                     ToggleLineComment();
                     e.Handled = true;
                 }
+                else if (Matches(SurroundWithGesture, e) && SurroundTemplates.Count > 0 && !IsReadOnly)
+                {
+                    ShowSurroundMenu();
+                    e.Handled = true;
+                }
                 else if (Matches(SignatureHelpGesture, e))
                 {
                     ShowOverloads('\0');
@@ -593,14 +604,71 @@ public class CodeTextEditor : TextEditor, IDisposable
         var cut = CreateEditMenuItem("Cut", ApplicationCommands.Cut);
         var paste = CreateEditMenuItem("Paste", ApplicationCommands.Paste);
 
-        var menu = new ContextMenu { ItemsSource = new[] { copy, cut, paste } };
+        var separator = new Separator();
+        var surround = new MenuItem { Header = "Surround With" };
+
+        var menu = new ContextMenu { ItemsSource = new Control[] { copy, cut, paste, separator, surround } };
         menu.Opening += (_, _) =>
         {
             copy.IsEnabled = ApplicationCommands.Copy.CanExecute(null, TextArea);
             cut.IsEnabled = ApplicationCommands.Cut.CanExecute(null, TextArea);
             paste.IsEnabled = ApplicationCommands.Paste.CanExecute(null, TextArea);
+            separator.IsVisible = surround.IsVisible = SurroundTemplates.Count > 0;
+            surround.IsEnabled = !IsReadOnly;
+            surround.InputGesture = SurroundWithGesture;
+            surround.ItemsSource = SurroundMenuItems();
         };
         ContextMenu = menu;
+    }
+
+    private List<MenuItem> SurroundMenuItems()
+        => [.. SurroundTemplates.Select(entry =>
+        {
+            var item = new MenuItem { Header = entry.Key };
+            item.Click += (_, _) => SurroundWith(entry.Value);
+            return item;
+        })];
+
+    // Opened from the keyboard, so placed at the caret rather than the pointer.
+    private void ShowSurroundMenu()
+    {
+        var textView = TextArea.TextView;
+        var position = textView.GetVisualPosition(TextArea.Caret.Position, VisualYPosition.LineBottom) - textView.ScrollOffset;
+        var menu = new ContextMenu
+        {
+            ItemsSource = SurroundMenuItems(),
+            Placement = PlacementMode.AnchorAndGravity,
+            PlacementAnchor = global::Avalonia.Controls.Primitives.PopupPositioning.PopupAnchor.TopLeft,
+            PlacementGravity = global::Avalonia.Controls.Primitives.PopupPositioning.PopupGravity.BottomRight,
+            HorizontalOffset = position.X,
+            VerticalOffset = position.Y,
+        };
+        menu.Closed += (_, _) => TextArea.Focus();
+        menu.Open(textView);
+    }
+
+    /// <summary>Asks for a new name in a box right over the name at the caret (see <see cref="InlineNameBox"/>): the new
+    /// name, or null when the user kept the old one.</summary>
+    public async Task<string?> AskNameInlineAsync(string currentName)
+    {
+        if (Document is null) return null;
+        var box = NameBoxForTests = new InlineNameBox(this, currentName);
+        try { return await box.AskAsync(GetWordStart(TextArea.Caret.Offset)); }
+        finally { NameBoxForTests = null; }
+    }
+
+    /// <summary>Puts the lines the selection (or, without one, the caret) touches inside
+    /// <paramref name="template"/> (see <see cref="SelectionSurround"/>), with its fields to fill in.</summary>
+    public void SurroundWith(string template)
+    {
+        if (IsReadOnly || Document is null) return;
+        var selection = TextArea.Selection;
+        var (start, end) = selection.IsEmpty
+            ? (TextArea.Caret.Offset, TextArea.Caret.Offset)
+            : (selection.SurroundingSegment.Offset, selection.SurroundingSegment.EndOffset);
+        var expansion = SelectionSurround.Compute(Document.Text, start, end, template);
+        TextArea.ClearSelection();
+        ExpandSnippet(expansion.Offset, expansion.Length, expansion.Template);
     }
 
     private MenuItem CreateEditMenuItem(string header, RoutedCommand command)
@@ -1497,7 +1565,7 @@ public class CodeTextEditor : TextEditor, IDisposable
     {
         _registryOptions = options;
         _textMateInstallation?.Dispose();
-        _textMateInstallation = this.InstallTextMate(new IlAwareRegistryOptions(options, theme));
+        _textMateInstallation = this.InstallTextMate(new InvokletRegistryOptions(options, theme));
         GrammarScope = null; // the new installation has no grammar yet
         return SetGrammarByExtension(languageExtension);
     }

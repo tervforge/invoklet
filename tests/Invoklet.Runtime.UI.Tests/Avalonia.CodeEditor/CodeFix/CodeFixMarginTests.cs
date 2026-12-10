@@ -680,12 +680,12 @@ public class CodeFixMarginTests
         margin.Update([new CodeFixEntry(3, "fix", CodeFixSeverity.Error, "fix-key")]);
         Settle(editor);
         var moved = margin.HitTarget()!.Value;
-        Assert.Equal(PointOnLine(margin, 3).Y, moved.Center.Y, 6);
+        Assert.Equal(PointOnLine(margin, 3).Y, moved.Center.Y, 1e-6); // a tolerance: rounding to 6 places splits values that straddle a rounding boundary
         Assert.True(moved.Center.Y > before.Center.Y);
 
         ScrollTo(editor, margin.TextView.DefaultLineHeight * 1.5);
         var scrolled = margin.HitTarget()!.Value;
-        Assert.Equal(PointOnLine(margin, 3).Y, scrolled.Center.Y, 6);
+        Assert.Equal(PointOnLine(margin, 3).Y, scrolled.Center.Y, 1e-6);
         Assert.True(scrolled.Center.Y < moved.Center.Y);
         Assert.Single(margin.ResolveCandidatesForClick(scrolled.Center));
 

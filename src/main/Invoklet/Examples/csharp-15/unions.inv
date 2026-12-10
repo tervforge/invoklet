@@ -1,0 +1,36 @@
+---
+version: "1.0"
+language: csharp
+targetSdk: net11.0
+kind: Statements
+---
+
+# Unions
+
+C# 15 (.NET 11) adds union types: `union Pet(Cat, Dog)` is a value that holds exactly one
+of its cases. A `switch` over a union must handle every case, and the compiler checks it.
+`Dump()` shows the case a union holds, not the union around it.
+
+```csharp run
+Pet[] pets = [new Cat("Tom", Lives: 9), new Dog("Rex", "Beagle"), new Cat("Felix", Lives: 7)];
+
+foreach (var pet in pets)
+    Console.WriteLine(Describe(pet));
+
+pets.Dump("Pets");
+
+// A union can hold another union, or a plain value.
+Result[] results = [(Pet)new Dog("Bo", "Collie"), "not found"];
+results.Dump("Lookups");
+
+static string Describe(Pet pet) => pet switch
+{
+    Cat cat => $"{cat.Name} the cat has {cat.Lives} lives",
+    Dog dog => $"{dog.Name} is a {dog.Breed}",
+};
+
+record Cat(string Name, int Lives);
+record Dog(string Name, string Breed);
+union Pet(Cat, Dog);
+union Result(Pet, string);
+```

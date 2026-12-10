@@ -1,0 +1,56 @@
+---
+version: "1.0"
+language: csharp
+targetSdk: net8.0
+kind: Statements
+---
+
+# Primary constructors and collection expressions
+
+C# 12 (.NET 8):
+
+- **primary constructors** for classes: the parameters are in scope in the whole class;
+- **collection expressions**: `[1, 2, 3]` for arrays, lists and spans, and `..` to spread one into another;
+- **aliases for any type**: `using` can name a tuple, an array or a pointer type;
+- **default lambda parameters**: `(int step = 1) => ...`;
+- **inline arrays**: a struct that is a fixed-size buffer, with no allocation.
+
+```csharp run
+using Range = (int From, int To);
+
+var counter = new Counter("visits", start: 10);
+counter.Add();
+counter.Add(5);
+Console.WriteLine(counter);
+
+int[] first = [1, 2, 3];
+List<int> second = [4, 5];
+int[] all = [0, .. first, .. second, 6];
+all.Dump("Spread into one array");
+
+Range range = (3, 7);
+Console.WriteLine($"Range from {range.From} to {range.To}");
+
+var next = (int value, int step = 1) => value + step;
+Console.WriteLine($"next(1) = {next(1)}, next(1, 10) = {next(1, 10)}");
+
+var buffer = new Buffer4();
+for (var i = 0; i < 4; i++)
+    buffer[i] = i * i;
+Console.WriteLine($"Inline array: {buffer[0]}, {buffer[1]}, {buffer[2]}, {buffer[3]}");
+
+class Counter(string name, int start)
+{
+    private int _count = start;
+
+    public void Add(int amount = 1) => _count += amount;
+
+    public override string ToString() => $"{name}: {_count}";
+}
+
+[System.Runtime.CompilerServices.InlineArray(4)]
+struct Buffer4
+{
+    private int _element;
+}
+```

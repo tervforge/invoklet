@@ -120,6 +120,7 @@ public sealed class CSharpScriptCompiler(CompiledDotnetLanguageHostOptions optio
         8 => LanguageVersion.CSharp12,
         9 => LanguageVersion.CSharp13,
         10 => LanguageVersion.CSharp14,
+        11 => LanguageVersion.CSharp15,
         _ => LanguageVersion.Default,
     };
 }

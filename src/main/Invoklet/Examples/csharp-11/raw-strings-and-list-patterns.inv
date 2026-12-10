@@ -1,0 +1,43 @@
+---
+version: "1.0"
+language: csharp
+targetSdk: net7.0
+kind: Statements
+---
+
+# Raw strings and list patterns
+
+C# 11 (.NET 7):
+
+- **raw string literals**: `"""` strings need no escapes, and `$$"""` keeps single braces as text;
+- **list patterns**: match the shape of an array or list, with `..` for "any number of items";
+- **UTF-8 string literals**: `"text"u8` is the UTF-8 bytes, built by the compiler.
+
+```csharp run
+var name = "Invoklet";
+var json = $$"""
+    {
+      "name": "{{name}}",
+      "path": "C:\Scripts\query.inv",
+      "tags": ["c#", "scripts"]
+    }
+    """;
+Console.WriteLine(json);
+
+int[][] inputs = { Array.Empty<int>(), new[] { 7 }, new[] { 1, 2 }, new[] { 1, 2, 3, 4, 5 }, new[] { 9, 0, 0, 9 } };
+inputs
+    .Select(items => new { Items = string.Join(", ", items), Shape = Shape(items) })
+    .Dump("List patterns");
+
+ReadOnlySpan<byte> utf8 = "héllo"u8;
+Console.WriteLine($"\"héllo\" is {utf8.Length} UTF-8 bytes: {Convert.ToHexString(utf8)}");
+
+static string Shape(int[] items) => items switch
+{
+    [] => "empty",
+    [var only] => $"just {only}",
+    [var first, .., var last] when first == last => $"starts and ends with {first}",
+    [1, 2, ..] => "starts with 1, 2",
+    _ => "something else",
+};
+```

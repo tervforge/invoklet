@@ -18,7 +18,7 @@ internal interface ISymbolRenameView
 
     int CaretOffset { get; }
 
-    /// <summary>The new name the user typed, or null when the dialog was cancelled or cannot be shown.</summary>
+    /// <summary>The new name the user typed, or null when the user kept the old one.</summary>
     Task<string?> AskNewNameAsync(string currentName);
 
     void ShowStatus(string text, string colorKey);

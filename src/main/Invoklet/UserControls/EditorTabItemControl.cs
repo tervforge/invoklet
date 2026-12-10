@@ -1003,8 +1003,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
     bool ISymbolRenameView.IsClosed => _disposed;
     void ISymbolRenameView.FocusEditor() => State.Editor.Focus();
 
-    async Task<string?> ISymbolRenameView.AskNewNameAsync(string currentName) =>
-        TopLevel.GetTopLevel(this) is Window owner ? await new Windows.RenameSymbolDialog(currentName).ShowDialog<string?>(owner) : null;
+    Task<string?> ISymbolRenameView.AskNewNameAsync(string currentName) => State.Editor.AskNameInlineAsync(currentName);
 
     void ISymbolRenameView.ShowStatus(string text, string colorKey)
     {
@@ -1030,7 +1029,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
             {
                 return new SnippetCompletionData(
                     item.DisplayText, template, CompletionIcons.GetIcon(item.Kind),
-                    segment => editor.ExpandSnippet(segment.Offset, segment.Length, template));
+                    segment => editor.ExpandSnippet(segment.Offset - item.ReplaceBefore, segment.Length + item.ReplaceBefore, template));
             }
 
             return new EditorCompletionData(
@@ -1578,7 +1577,11 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
                 return;
             }
 
-            var offset = editor.TextArea.Caret.Offset;
+            // A selection asks for what applies to it (Extract method), a bare caret for what applies there.
+            var selection = editor.TextArea.Selection;
+            var (offset, length) = selection.IsEmpty || selection.Segments.Count() != 1
+                ? (editor.TextArea.Caret.Offset, 0)
+                : (selection.SurroundingSegment.Offset, selection.SurroundingSegment.Length);
             // a snapshot, materialized only if this caret position survives the debounce — every typed
             // character moves the caret, and editor.Text here copied the whole document per keystroke
             var snapshot = editor.Document.CreateSnapshot();
@@ -1588,7 +1591,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
                 try
                 {
                     string? text = null; // read once the position survives the debounce
-                    var result = await refactoringRequests.RequestAsync(() => text = snapshot.Text, offset);
+                    var result = await refactoringRequests.RequestAsync(() => text = snapshot.Text, offset, length);
 
                     await Dispatcher.InvokeAsync(() =>
                     {
@@ -1631,6 +1634,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         editor.LineCommentPrefix = profile.LineCommentPrefix;
         editor.MemberTemplateSnippet = profile.MemberTemplateSnippet;
         editor.MemberTemplateTitle = profile.MemberTemplateTitle;
+        foreach (var (name, template) in profile.SurroundTemplates) editor.SurroundTemplates[name] = template;
 
         editor.TextArea.IndentationStrategy = profile.IndentationStrategy switch
         {
@@ -2085,6 +2089,13 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
     MdRunDocument? IEditorCodeFixView.Script => State.MdRunDocument;
     Task IEditorCodeFixView.OnUiThreadAsync(Action action) => Dispatcher.InvokeAsync(action).GetTask();
     void IEditorCodeFixView.AddUsings(IReadOnlyList<string> usings) => AddGlobalUsings(usings);
+
+    void IEditorCodeFixView.RenameAt(int offset)
+    {
+        if (_disposed || _intelliSense is null || offset < 0 || offset > State.Editor.Document.TextLength) return;
+        State.Editor.TextArea.Caret.Offset = offset;
+        _ = RunUiActionAsync(new SymbolRename(this, _intelliSense).RenameAsync, "Rename symbol");
+    }
 
     void IEditorCodeFixView.ShowStatus(string text, string colorKey)
     {

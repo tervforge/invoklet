@@ -47,7 +47,7 @@ public sealed class RefactoringServiceTests
         var sut = fixture.CreateRefactorings();
 
         // Act
-        var result = await sut.GetRefactoringsAsync("var a = 1;", position, TestContext.Current.CancellationToken);
+        var result = await sut.GetRefactoringsAsync("var a = 1;", position, 0, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Null(result);

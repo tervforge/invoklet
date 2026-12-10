@@ -47,6 +47,20 @@ public class CSharpIntelliSenseCompletionQualityTests
         Assert.Null(result);
     }
 
+    // The C# 15 declaration keywords: `union Pet(Cat, Dog);` and `closed class Shape;`.
+    [Theory]
+    [InlineData("u;", "union")]
+    [InlineData("public cl;", "closed")]
+    public async Task GetCompletionsAsync_Should_OfferTheCSharp15DeclarationKeywords(string code, string keyword)
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+
+        var result = await service.GetCompletionsAsync(code, code.Length - 1, ct: TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result);
+        Assert.Contains(result!.Items, i => i.DisplayText == keyword && i.Kind == CompletionItemKind.Keyword);
+    }
+
     [Fact]
     public async Task GetCompletionsAsync_Should_RankLocalsAndParameters_BeforeTypesAndKeywords()
     {

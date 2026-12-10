@@ -77,6 +77,7 @@ public static class KeyCommands
     public static readonly KeyCommand RenameSymbol = new("editor.rename", Editor, "Rename Symbol", "F2");
     public static readonly KeyCommand JumpToBracket = new("editor.jumpToBracket", Editor, "Jump to Matching Bracket", "Ctrl+]");
     public static readonly KeyCommand ToggleLineComment = new("editor.toggleLineComment", Editor, "Toggle Line Comment", "Ctrl+/", "Cmd+/");
+    public static readonly KeyCommand SurroundWith = new("editor.surroundWith", Editor, "Surround With", "Ctrl+Alt+J", "Cmd+Alt+J");
     public static readonly KeyCommand Format = new("editor.format", Editor, "Format Document", "Shift+Alt+F");
     public static readonly KeyCommand FormatSelection = new("editor.formatSelection", Editor, "Format Selection", "Ctrl+Shift+F", "Cmd+Shift+F");
     public static readonly KeyCommand GoToLine = new("editor.goToLine", Editor, "Go to Line", "Ctrl+G");
@@ -99,7 +100,7 @@ public static class KeyCommands
         ToggleFileTree, ToggleOutputPanel, TogglePreview, TogglePreviewToSide, ZoomIn, ZoomOut, ResetZoom,
         RunOrContinue, ExecuteSelection, Restart, Stop, ToggleDebugMode, StepOver, StepInto, StepOut, Pause, RunToCursor, ClearResults,
         FindText, ReplaceText, FindNext, FindPrevious, ReplaceNext, ReplaceAll,
-        TriggerCompletion, SignatureHelp, GoToDefinition, FindReferences, RenameSymbol, JumpToBracket, ToggleLineComment,
+        TriggerCompletion, SignatureHelp, GoToDefinition, FindReferences, RenameSymbol, JumpToBracket, ToggleLineComment, SurroundWith,
         Format, FormatSelection, GoToLine, ResolveAllUsings,
         RenameFile, DeleteFile,
         ExplorerBack, ExplorerForward, ExplorerSearch, ExplorerAnalyze, ExplorerRemoveAssembly, ExplorerNextTab,
@@ -120,7 +121,7 @@ public static class KeyCommands
     // The keys the code editor control handles itself (EditorKeyBindings.ApplyTo), in every window
     // that has one.
     private static readonly HashSet<KeyCommand> CodeEditorCommands =
-        [TriggerCompletion, SignatureHelp, JumpToBracket, ToggleLineComment, RenameSymbol, GoToDefinition, FindReferences,
+        [TriggerCompletion, SignatureHelp, JumpToBracket, ToggleLineComment, SurroundWith, RenameSymbol, GoToDefinition, FindReferences,
             FindText, ReplaceText, FindNext, FindPrevious, ReplaceNext, ReplaceAll];
 
     /// <summary>Where <paramref name="command"/>'s key is handled: the main window dispatches General

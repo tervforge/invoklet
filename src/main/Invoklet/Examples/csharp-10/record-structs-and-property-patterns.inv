@@ -1,0 +1,48 @@
+---
+version: "1.0"
+language: csharp
+targetSdk: net6.0
+kind: Statements
+---
+
+# Record structs and property patterns
+
+C# 10 (.NET 6) features in one script:
+
+- **record structs**: value types with the equality and `ToString()` of records;
+- **extended property patterns**: `{ Address.City: "Oslo" }` instead of nested braces;
+- **constant interpolated strings**: `const string` built with `$"..."` from other constants;
+- **lambdas with a natural type**: `var` works for a lambda, and a lambda can declare its return type.
+
+A file-scoped namespace (`namespace Shop;`) and `global using` are C# 10 too; a script has no
+file of its own to put them in, so they are not shown here.
+
+```csharp run
+const string Product = "Invoklet";
+const string Title = $"{Product} samples";
+Console.WriteLine(Title);
+
+var origin = new Point(0, 0);
+var moved = origin with { X = 3 };
+Console.WriteLine($"{origin} -> {moved}, equal: {origin == new Point(0, 0)}");
+
+Customer[] customers =
+{
+    new("Ingrid", new Address("Oslo", "Norway")),
+    new("Pierre", new Address("Lyon", "France")),
+    new("Nora", new Address("Bergen", "Norway")),
+};
+
+customers
+    .Where(c => c is { Address.Country: "Norway" })
+    .Select(c => c.Name)
+    .Dump("Customers in Norway");
+
+var square = (int n) => n * n;
+var parse = object (string text) => int.TryParse(text, out var n) ? n : text;
+new { Square = square(7), Number = parse("42"), Text = parse("forty-two") }.Dump("Lambdas");
+
+record struct Point(int X, int Y);
+record Address(string City, string Country);
+record Customer(string Name, Address Address);
+```

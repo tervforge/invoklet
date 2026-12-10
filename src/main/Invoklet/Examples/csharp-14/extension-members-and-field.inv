@@ -1,0 +1,81 @@
+---
+version: "1.0"
+language: csharp
+targetSdk: net10.0
+kind: Program
+---
+
+# Extension members and the field keyword
+
+C# 14 (.NET 10):
+
+- **extension members**: an `extension` block adds properties and static members, not only methods;
+- **the `field` keyword**: a property can check or change its value without declaring a backing field;
+- **null-conditional assignment**: `customer?.Name = "..."` assigns only when `customer` isn't null;
+- **`nameof` of an unbound generic type**: `nameof(List<>)`;
+- **lambda parameter modifiers without types**: `(text, out result) => ...`.
+
+```csharp run
+void Main()
+{
+    int[] numbers = [3, 1, 4, 1, 5, 9, 2, 6];
+    new { numbers.IsSorted, numbers.Median, Empty = Enumerable.Empty<int>().IsEmpty }.Dump("Extension properties");
+    Console.WriteLine($"Static extension: {string.Repeat("ab", 3)}");
+
+    var temperature = new Temperature { Celsius = -300 };
+    Console.WriteLine($"Set to -300 °C, stored as {temperature.Celsius} °C");
+
+    Customer? nobody = null;
+    nobody?.Name = "ignored";
+    var someone = new Customer();
+    someone?.Name = "Ada";
+    Console.WriteLine($"Assigned only where there is a customer: {someone?.Name}");
+
+    Console.WriteLine($"nameof(Dictionary<,>) = {nameof(Dictionary<,>)}");
+
+    TryParse<int> parse = (text, out result) => int.TryParse(text, out result);
+    Console.WriteLine($"Parsed: {parse("42", out var value)} {value}");
+}
+
+delegate bool TryParse<T>(string text, out T result);
+
+class Temperature
+{
+    // Absolute zero is the lowest temperature there is.
+    public double Celsius
+    {
+        get;
+        set => field = Math.Max(value, -273.15);
+    }
+}
+
+class Customer
+{
+    public string Name { get; set; } = "";
+}
+
+static class SequenceExtensions
+{
+    extension(IEnumerable<int> numbers)
+    {
+        public bool IsEmpty => !numbers.Any();
+
+        public bool IsSorted => numbers.Zip(numbers.Skip(1)).All(pair => pair.First <= pair.Second);
+
+        public double Median
+        {
+            get
+            {
+                var sorted = numbers.Order().ToArray();
+                var middle = sorted.Length / 2;
+                return sorted.Length % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2.0;
+            }
+        }
+    }
+
+    extension(string)
+    {
+        public static string Repeat(string text, int count) => string.Concat(Enumerable.Repeat(text, count));
+    }
+}
+```

@@ -47,6 +47,39 @@ public sealed class EditorCodeFixesTests
     }
 
     [Fact]
+    public async Task ApplyAsync_AFixThatNamedSomething_StartsRenamingItWhereItLandedInThePlainScript()
+    {
+        // Arrange
+        var fixture = new EditorCodeFixesFixture();
+        fixture.IntelliSense.Setup(item => item.MaterializeFixAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(EditorCodeFixesFixture.FixNaming("var v = 1;", 4, "System.Text"));
+        var sut = fixture.CreateSut();
+
+        // Act
+        await sut.ApplyAsync(Entry);
+
+        // Assert
+        var offset = fixture.Document.Text.IndexOf("v =", StringComparison.Ordinal);
+        fixture.View.Verify(view => view.RenameAt(offset), Times.Once);
+    }
+
+    [Fact]
+    public async Task ApplyAsync_AFixThatNamedNothing_DoesNotStartARename()
+    {
+        // Arrange
+        var fixture = new EditorCodeFixesFixture();
+        fixture.IntelliSense.Setup(item => item.MaterializeFixAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(EditorCodeFixesFixture.Fix("var y = 1;"));
+        var sut = fixture.CreateSut();
+
+        // Act
+        await sut.ApplyAsync(Entry);
+
+        // Assert
+        fixture.View.Verify(view => view.RenameAt(It.IsAny<int>()), Times.Never);
+    }
+
+    [Fact]
     public async Task ApplyAsync_TheCodeChangedMeanwhile_KeepsTheNewCodeAndSaysTheFixWasCancelled()
     {
         // Arrange

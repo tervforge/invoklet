@@ -46,6 +46,10 @@ public sealed class EditorLanguageProfile
     // IIntelliSenseService.IsEmptyTypeBodyPositionAsync decides.
     public string? MemberTemplateSnippet { get; init; }
     public string? MemberTemplateTitle { get; init; }
+
+    // Surround With: name → snippet template ("${1:field}" fields, "${0}" caret) whose "$selected$" takes
+    // the selected lines, one level in. Listed in this order; empty for none.
+    public IReadOnlyDictionary<string, string> SurroundTemplates { get; init; } = new Dictionary<string, string>();
     public IndentationStrategyKind IndentationStrategy { get; init; } = IndentationStrategyKind.Default;
 
     // Used to be a FoldingStrategyKind enum (BraceBased/VbKeywordBased) that

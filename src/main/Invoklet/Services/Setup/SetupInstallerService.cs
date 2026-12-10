@@ -44,7 +44,8 @@ public sealed partial class SetupInstallerService(
     }
 
     // What a version or a tag from the network may look like before it goes into the installer's arguments or a download address.
-    [GeneratedRegex(@"^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$")]
+    // Only a release: a preview listed as the channel's latest is not installed.
+    [GeneratedRegex(@"^\d+\.\d+\.\d+$")]
     private static partial Regex DotnetVersion();
 
     [GeneratedRegex(@"^[0-9A-Za-z][0-9A-Za-z.\-]*$")]
@@ -85,7 +86,7 @@ public sealed partial class SetupInstallerService(
         {
             exe = "powershell";
             args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath, "-InstallDir", plan.Folder,
-                .. plan.Version is { } version ? new[] { "-Version", version } : ["-Channel", SetupConstants.DotnetChannel]];
+                .. plan.Version is { } version ? new[] { "-Version", version } : ["-Channel", SetupConstants.DotnetChannel, "-Quality", "GA"]];
         }
         else
         {
@@ -95,7 +96,7 @@ public sealed partial class SetupInstallerService(
             exe = "bash";
             // What the plan showed: its version (the latest when it is unknown) in its folder.
             args = [scriptPath, "--install-dir", plan.Folder,
-                .. plan.Version is { } version ? new[] { "--version", version } : ["--channel", SetupConstants.DotnetChannel]];
+                .. plan.Version is { } version ? new[] { "--version", version } : ["--channel", SetupConstants.DotnetChannel, "--quality", "GA"]];
         }
 
         // dotnet-install itself gives no machine-readable percentage on stdout — its lines just become

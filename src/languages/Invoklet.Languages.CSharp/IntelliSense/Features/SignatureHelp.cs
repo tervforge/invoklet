@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Invoklet.Contracts.IntelliSense;
 using Invoklet.Languages.CSharp.IntelliSense.ScriptDocument;
 using Invoklet.Languages.CSharp.IntelliSense.Syntax;
@@ -36,39 +37,93 @@ internal sealed class SignatureHelp(Func<string, Microsoft.CodeAnalysis.Document
             if (SourcePositions.IsInsideComment(root, pos) || SourcePositions.IsInsideStringOrCharLiteral(root, pos)) return null;
 
             var node = root.FindNode(new TextSpan(Math.Max(0, pos - 1), 1), getInnermostNodeForTie: true);
+            if (TypeArgumentHelp(model, node, pos) is { } typeArguments) return typeArguments;
 
-            // The innermost call whose parentheses the caret is between: in `Outer(new Inner(|` that
+            // The innermost call whose parentheses (or an indexer's brackets) the caret is between: in `Outer(new Inner(|` that
             // is Inner, and once Inner's `)` is typed, Outer again. "new Foo(" (and the target-typed
-            // `new(`) behaves like a method call.
-            var (callLike, argumentList) = node.AncestorsAndSelf()
-                .Select(n => (Call: n, List: n switch
-                {
-                    InvocationExpressionSyntax inv => inv.ArgumentList,
-                    BaseObjectCreationExpressionSyntax oce => oce.ArgumentList,
-                    _ => null,
-                }))
-                .FirstOrDefault(c => c.List is not null && SourcePositions.IsInsideArgumentList(c.List, pos));
-            if (callLike == null || argumentList == null) return null;
+            // `new(`), `base(`, `this(` and an attribute behave like a method call.
+            var call = node.AncestorsAndSelf().Select(CallArguments.Of).FirstOrDefault(c => c is not null && c.Contains(pos));
+            if (call is null) return null;
 
-            var argIndex = SourcePositions.CountArgumentsBefore(argumentList, pos);
-            var argCount = argumentList.Arguments.Count;
-            var isArgumentSlotEmpty = SourcePositions.IsArgumentSlotEmpty(argumentList, argIndex, pos);
-            var argumentName = argIndex < argCount ? argumentList.Arguments[argIndex].NameColon?.Name.Identifier.ValueText : null;
+            var argIndex = call.IndexAt(pos);
+            var argCount = call.Arguments.Count;
+            var isArgumentSlotEmpty = call.IsSlotEmpty(argIndex, pos);
+            var argumentName = argIndex < argCount ? call.Arguments[argIndex].Name : null;
 
-            var methods = SourcePositions.GetCandidateMethods(model, callLike);
+            IReadOnlyList<ISymbol> members = call.CallLike is ElementAccessExpressionSyntax elementAccess
+                ? [.. model.GetIndexerGroup(elementAccess.Expression)]
+                : [.. SourcePositions.GetCandidateMethods(model, call.CallLike)];
 
-            if (methods.Count == 0) return null;
+            if (members.Count == 0) return null;
 
-            var items = methods
-                .Select(m => (ISignatureHelpItem)new SimpleSignatureHelpItem(m, ActiveParameter(m, argIndex, argumentName)))
+            var items = members
+                .Select(m => (ISignatureHelpItem)new SimpleSignatureHelpItem(m, ActiveParameter(ParametersOf(m), argIndex, argumentName)))
                 .ToList();
-            var selectedIndex = SelectBestOverloadIndex(methods, argumentList, argCount, argumentName, model);
+            var selectedIndex = SelectBestOverloadIndex(members, call, argCount, argumentName, model);
 
             return new SimpleSignatureHelpResult(items, selectedIndex, argIndex, isArgumentSlotEmpty);
         }
         catch (OperationCanceledException) { throw; } // see the Completions catch above
         catch (Exception ex) { _logger.LogWarning(ex, "Signature help failed"); return null; }
     }
+
+    // `List<|` or `Convert<int, |`: the type parameters of the generic types and methods of that name, the one at the caret marked.
+    // Inside a call's parentheses within the brackets (`Foo<Bar(|>`) the call wins, being nearer.
+    private static SimpleSignatureHelpResult? TypeArgumentHelp(SemanticModel model, SyntaxNode node, int pos)
+    {
+        var list = node.AncestorsAndSelf().TakeWhile(n => n is not (ArgumentListSyntax or BlockSyntax)).OfType<TypeArgumentListSyntax>()
+            .FirstOrDefault(l => pos >= l.LessThanToken.Span.End && (l.GreaterThanToken.IsMissing || pos <= l.GreaterThanToken.SpanStart));
+        SimpleNameSyntax name;
+        int index;
+        bool slotEmpty;
+        if (list?.Parent is GenericNameSyntax generic)
+        {
+            name = generic;
+            index = list.Arguments.GetSeparators().Count(separator => separator.SpanStart < pos);
+            slotEmpty = index >= list.Arguments.Count || pos <= list.Arguments[index].SpanStart;
+        }
+        // An expression `Make<` with nothing after it yet parses as a comparison; it is a generic name only when one of that name exists.
+        else if (node.AncestorsAndSelf().TakeWhile(n => n is not StatementSyntax).OfType<BinaryExpressionSyntax>()
+                     .FirstOrDefault(b => b.IsKind(SyntaxKind.LessThanExpression) && pos >= b.OperatorToken.Span.End) is
+        { Left: var left } comparison
+                 && (left as SimpleNameSyntax ?? (left as MemberAccessExpressionSyntax)?.Name) is { } leftName)
+        {
+            name = leftName;
+            index = 0;
+            slotEmpty = comparison.Right.IsMissing || pos <= comparison.Right.SpanStart;
+        }
+        else return null;
+
+        // `Dictionary<` alone or `System.Collections.Generic.Dictionary<`, `items.Select<`.
+        var receiver = name.Parent switch
+        {
+            QualifiedNameSyntax qualified when qualified.Right == name => qualified.Left,
+            MemberAccessExpressionSyntax access when access.Name == name => access.Expression,
+            _ => null,
+        };
+        var container = receiver is null ? null
+            : model.GetSymbolInfo(receiver).Symbol as INamespaceOrTypeSymbol ?? model.GetTypeInfo(receiver).Type;
+        if (receiver is not null && container is null) return null;
+
+        var candidates = model.LookupSymbols(name.SpanStart, container, name.Identifier.ValueText, includeReducedExtensionMethods: true)
+            .Where(s => TypeParametersOf(s).Length > 0)
+            .OrderBy(s => TypeParametersOf(s).Length)
+            .ToList();
+        if (candidates.Count == 0) return null;
+
+        var items = candidates
+            .Select(s => (ISignatureHelpItem)SimpleSignatureHelpItem.ForTypeParameters(s, TypeParametersOf(s).ElementAtOrDefault(index)))
+            .ToList();
+        var selected = candidates.FindIndex(s => TypeParametersOf(s).Length > index);
+        return new SimpleSignatureHelpResult(items, selected >= 0 ? selected : candidates.Count - 1, index, slotEmpty);
+    }
+
+    private static ImmutableArray<ITypeParameterSymbol> TypeParametersOf(ISymbol symbol) => symbol switch
+    {
+        INamedTypeSymbol type => type.TypeParameters,
+        IMethodSymbol method => method.TypeParameters,
+        _ => [],
+    };
 
     // Picking the highlighted overload by argument COUNT alone means e.g.
     // Foo(1, "x") highlights Foo(int, int) over Foo(int, string) whenever the int-int overload sorts
@@ -81,18 +136,19 @@ internal sealed class SignatureHelp(Func<string, Microsoft.CodeAnalysis.Document
     // A named argument is checked against the parameter of its name, and an overload without that
     // name doesn't fit.
     private static int SelectBestOverloadIndex(
-        List<IMethodSymbol> methods, ArgumentListSyntax argumentList, int argCount, string? argumentName, SemanticModel model)
+        IReadOnlyList<ISymbol> members, CallArguments call, int argCount, string? argumentName, SemanticModel model)
     {
-        var typeAware = methods.FindIndex(m =>
+        var methods = members.Select(ParametersOf).ToList();
+        var typeAware = methods.FindIndex(parameters =>
         {
-            if (m.Parameters.Length < argCount) return false;
-            if (argumentName is not null && m.Parameters.All(p => p.Name != argumentName)) return false;
+            if (parameters.Length < argCount) return false;
+            if (argumentName is not null && parameters.All(p => p.Name != argumentName)) return false;
             for (var i = 0; i < argCount; i++)
             {
-                var argument = argumentList.Arguments[i];
-                var parameter = argument.NameColon is { } nameColon
-                    ? m.Parameters.FirstOrDefault(p => p.Name == nameColon.Name.Identifier.ValueText)
-                    : m.Parameters[i];
+                var argument = call.Arguments[i];
+                var parameter = argument.Name is { } name
+                    ? parameters.FirstOrDefault(p => p.Name == name)
+                    : parameters[i];
                 if (parameter == null) return false;
                 var argType = model.GetTypeInfo(argument.Expression).ConvertedType;
                 if (argType == null) continue; // couldn't infer (e.g. still typing) — don't penalize
@@ -103,21 +159,29 @@ internal sealed class SignatureHelp(Func<string, Microsoft.CodeAnalysis.Document
         });
         if (typeAware >= 0) return typeAware;
 
-        var arityOnly = methods.FindIndex(m => m.Parameters.Length >= argCount
-            && (argumentName is null || m.Parameters.Any(p => p.Name == argumentName)));
+        var arityOnly = methods.FindIndex(parameters => parameters.Length >= argCount
+            && (argumentName is null || parameters.Any(p => p.Name == argumentName)));
         return arityOnly >= 0 ? arityOnly : methods.Count - 1;
     }
 
     // The parameter the argument at the caret goes to: the one it names, the one at its position,
     // or a `params` tail past the last.
-    private static IParameterSymbol? ActiveParameter(IMethodSymbol method, int argumentIndex, string? argumentName)
+    private static IParameterSymbol? ActiveParameter(ImmutableArray<IParameterSymbol> parameters, int argumentIndex, string? argumentName)
     {
-        if (argumentName is not null) return method.Parameters.FirstOrDefault(p => p.Name == argumentName);
-        if (method.Parameters.Length == 0) return null;
-        if (argumentIndex < method.Parameters.Length) return method.Parameters[argumentIndex];
-        var last = method.Parameters[^1];
+        if (argumentName is not null) return parameters.FirstOrDefault(p => p.Name == argumentName);
+        if (parameters.Length == 0) return null;
+        if (argumentIndex < parameters.Length) return parameters[argumentIndex];
+        var last = parameters[^1];
         return last.IsParams ? last : null;
     }
+
+    // An indexer is a property with parameters; everything else here is a method or constructor.
+    private static ImmutableArray<IParameterSymbol> ParametersOf(ISymbol member) => member switch
+    {
+        IPropertySymbol property => property.Parameters,
+        IMethodSymbol method => method.Parameters,
+        _ => [],
+    };
 
     // The caret sitting inside the NAME of a fresh declaration (a method/class/
     // property/variable/parameter the user is currently naming, e.g. "void Mai|" or "private |") isn't
@@ -140,14 +204,36 @@ internal sealed class SignatureHelp(Func<string, Microsoft.CodeAnalysis.Document
     private sealed class SimpleSignatureHelpItem : ISignatureHelpItem
     {
         // activeParameter is bolded in the header, the way LINQPad/VS Code do.
-        public SimpleSignatureHelpItem(IMethodSymbol method, IParameterSymbol? activeParameter)
+        public SimpleSignatureHelpItem(ISymbol member, IParameterSymbol? activeParameter)
         {
-            Signature = method.ToDisplayParts(SymbolFormats.Brief).ToSegments(activeParameter);
-            Summary = XmlDocSummary.GetSummary(method);
-            Parameters = method.Parameters
-                .Select(p => (ISignatureHelpParameter)new SimpleSignatureHelpParameter(method, p))
+            var parameters = ParametersOf(member);
+            Signature = member.ToDisplayParts(SymbolFormats.Brief).ToSegments(activeParameter);
+            Summary = XmlDocSummary.GetSummary(member);
+            Parameters = parameters
+                .Select(p => (ISignatureHelpParameter)new SimpleSignatureHelpParameter(p.Name,
+                    p.ToDisplayParts(SymbolFormats.Brief).ToSegments(), XmlDocSummary.GetParameterSummary(member, p.Name)))
                 .ToList();
-            ActiveParameterIndex = activeParameter is null ? -1 : method.Parameters.IndexOf(activeParameter);
+            ActiveParameterIndex = activeParameter is null ? -1 : parameters.IndexOf(activeParameter);
+        }
+
+        private SimpleSignatureHelpItem(IReadOnlyList<DisplayTextSegment> signature, string? summary,
+            IReadOnlyList<ISignatureHelpParameter> parameters, int activeParameterIndex)
+        {
+            Signature = signature;
+            Summary = summary;
+            Parameters = parameters;
+            ActiveParameterIndex = activeParameterIndex;
+        }
+
+        public static SimpleSignatureHelpItem ForTypeParameters(ISymbol member, ITypeParameterSymbol? active)
+        {
+            var typeParameters = TypeParametersOf(member);
+            return new SimpleSignatureHelpItem(
+                member.ToDisplayParts(SymbolFormats.Brief).ToSegments(active),
+                XmlDocSummary.GetSummary(member),
+                [.. typeParameters.Select(t => (ISignatureHelpParameter)new SimpleSignatureHelpParameter(t.Name,
+                    t.ToDisplayParts(SymbolFormats.Brief).ToSegments(), XmlDocSummary.GetTypeParameterSummary(member, t.Name)))],
+                active is null ? -1 : typeParameters.IndexOf(active));
         }
 
         public IReadOnlyList<DisplayTextSegment> Signature { get; }
@@ -156,17 +242,6 @@ internal sealed class SignatureHelp(Func<string, Microsoft.CodeAnalysis.Document
         public int ActiveParameterIndex { get; }
     }
 
-    private sealed class SimpleSignatureHelpParameter : ISignatureHelpParameter
-    {
-        public SimpleSignatureHelpParameter(IMethodSymbol method, IParameterSymbol parameter)
-        {
-            Name = parameter.Name;
-            Signature = parameter.ToDisplayParts(SymbolFormats.Brief).ToSegments();
-            Summary = XmlDocSummary.GetParameterSummary(method, parameter.Name);
-        }
-
-        public string Name { get; }
-        public IReadOnlyList<DisplayTextSegment> Signature { get; }
-        public string? Summary { get; }
-    }
+    private sealed record SimpleSignatureHelpParameter(string Name, IReadOnlyList<DisplayTextSegment> Signature, string? Summary)
+        : ISignatureHelpParameter;
 }

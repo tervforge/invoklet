@@ -54,6 +54,21 @@ public sealed class SetupInstallerServiceTests
     }
 
     [Fact]
+    public async Task PlanDotnetSdkAsync_TheLatestIsAPreview_PlansTheLatestReleaseWithoutAVersion()
+    {
+        // Arrange
+        using var fixture = new SetupInstallerServiceFixture();
+        fixture.NetworkAnswersText("""{ "latest-sdk": "12.0.100-preview.1.27101.1" }""");
+        var sut = fixture.CreateSut();
+
+        // Act
+        var plan = await sut.PlanDotnetSdkAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Null(plan.Version);
+    }
+
+    [Fact]
     public async Task InstallDotnetSdkAsync_APlanWithAVersion_RunsTheScriptForThatVersionInThePlansFolder()
     {
         // Arrange
@@ -70,6 +85,24 @@ public sealed class SetupInstallerServiceTests
         Assert.Contains(plan.Folder, fixture.ScriptArguments);
         Assert.Contains("10.0.403", fixture.ScriptArguments);
         Assert.StartsWith(plan.Folder, dotnet, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task InstallDotnetSdkAsync_APlanWithoutAVersion_RunsTheScriptForTheLatestReleaseOfTheChannel()
+    {
+        // Arrange
+        using var fixture = new SetupInstallerServiceFixture();
+        var plan = fixture.SdkPlan(null);
+        fixture.NetworkAnswersText("# the install script");
+        fixture.ScriptEndsWith(0, plan);
+        var sut = fixture.CreateSut();
+
+        // Act
+        await sut.InstallDotnetSdkAsync(plan, new Progress<SetupProgress>(), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Contains(SetupConstants.DotnetChannel, fixture.ScriptArguments);
+        Assert.Contains("GA", fixture.ScriptArguments);
     }
 
     [Fact]

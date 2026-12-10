@@ -3,10 +3,13 @@ description: Run the platform checks shared by pull requests and releases
 runs:
   using: composite
   steps:
-    - name: Setup .NET 10
+    - name: Setup .NET 10 and 11
       uses: actions/setup-dotnet@v5
       with:
-        dotnet-version: 10.0.x
+        # .NET 11 builds the application (global.json); .NET 10 is there for the tests that build scripts for it.
+        dotnet-version: |
+          10.0.x
+          11.0.x
 
     - name: Cache NuGet packages
       uses: actions/cache@v5

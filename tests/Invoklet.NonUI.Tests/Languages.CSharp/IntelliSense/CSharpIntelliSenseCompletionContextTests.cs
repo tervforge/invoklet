@@ -86,4 +86,31 @@ public class CSharpIntelliSenseCompletionContextTests
         Assert.True(list.Items.ToList().FindIndex(i => i.DisplayText == "CompareTo")
             < list.Items.ToList().FindIndex(i => i.DisplayText == "Dump"));
     }
+
+    [Fact]
+    public async Task GetCompletionsAsync_AfterADotAtTheStartOfAStatement_Should_OfferThePostfixTemplatesThatFitTheType()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string code = "var numbers = new List<int>();\n    numbers.fo";
+
+        var result = await service.GetCompletionsAsync(code, code.Length, ct: TestContext.Current.CancellationToken);
+
+        var item = Assert.Single(result!.Items, i => i.DisplayText == "foreach");
+        Assert.Equal("foreach (var ${1:item} in numbers)\n{\n\t${0}\n}", item.InsertTemplate);
+        Assert.Equal("numbers.".Length, item.ReplaceBefore);
+        Assert.Contains(result.Items, i => i.DisplayText == "var");
+        Assert.DoesNotContain(result.Items, i => i.DisplayText is "if" or "for" or "await");
+    }
+
+    [Fact]
+    public async Task GetCompletionsAsync_AfterADotInsideAnExpression_Should_OfferOnlyThePostfixTemplatesForExpressions()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string code = "var ready = true;\nvar done = ready.";
+
+        var result = await service.GetCompletionsAsync(code, code.Length, ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal("!(ready)${0}", Assert.Single(result!.Items, i => i.DisplayText == "not").InsertTemplate);
+        Assert.DoesNotContain(result.Items, i => i.DisplayText is "if" or "var");
+    }
 }

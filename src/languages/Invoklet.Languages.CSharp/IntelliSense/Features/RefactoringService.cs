@@ -28,14 +28,14 @@ internal sealed class RefactoringService(
     private readonly ILogger _logger = logger;
 
     internal Task<IReadOnlyList<ICodeFixInfo>?> GetRefactoringsAsync(
-        string code, int position, CancellationToken ct = default)
-        => RoslynMessageCulture.RunAsync(async () => (IReadOnlyList<ICodeFixInfo>?)await TryGetRefactoringsAsync(code, position, ct), ct);
+        string code, int position, int length, CancellationToken ct = default)
+        => RoslynMessageCulture.RunAsync(async () => (IReadOnlyList<ICodeFixInfo>?)await TryGetRefactoringsAsync(code, position, length, ct), ct);
 
-    private async Task<IReadOnlyList<ICodeFixInfo>?> TryGetRefactoringsAsync(string code, int position, CancellationToken ct)
+    private async Task<IReadOnlyList<ICodeFixInfo>?> TryGetRefactoringsAsync(string code, int position, int length, CancellationToken ct)
     {
         try
         {
-            if (position < 0 || position > code.Length) return null;
+            if (position < 0 || length < 0 || position + length > code.Length) return null;
 
             Document document;
             int version;
@@ -48,7 +48,8 @@ internal sealed class RefactoringService(
                 version = _session.ContextVersion;
                 headerLength = _layout.HeaderLength(code);
                 projectedCode = _layout.Projection(code).Text;
-                span = new TextSpan(_layout.ToDocumentOffset(code, position), 0);
+                var start = _layout.ToDocumentOffset(code, position);
+                span = TextSpan.FromBounds(start, length == 0 ? start : Math.Max(start, _layout.ToDocumentOffset(code, position + length)));
             }
 
             // 1-based, same convention as CodeFixEntry.Line/RoslynCodeFixEngine's own diagnostic-fix
@@ -118,7 +119,9 @@ internal sealed class RefactoringService(
                 newCode = await ReindentOutsideTheWrapperAsync(restored,
                     [.. changedSpans.Where(span => !moved.Any(m => m.Contains(span)))], ct);
             }
-            return _session.IsCurrent(version) ? new SimpleMaterializedFix(newCode, materialized.Value.UsingsToAdd) : null;
+            return _session.IsCurrent(version)
+                ? new SimpleMaterializedFix(newCode, materialized.Value.UsingsToAdd, materialized.Value.Rename?.FindIn(newCode))
+                : null;
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) { _logger.LogWarning(ex, "MaterializeFixAsync failed"); return null; }
@@ -243,5 +246,5 @@ internal sealed class RefactoringService(
         }
     }
 
-    private sealed record SimpleMaterializedFix(string NewCode, IReadOnlyList<string> UsingsToAdd) : IMaterializedFix;
+    private sealed record SimpleMaterializedFix(string NewCode, IReadOnlyList<string> UsingsToAdd, int? RenameOffset = null) : IMaterializedFix;
 }

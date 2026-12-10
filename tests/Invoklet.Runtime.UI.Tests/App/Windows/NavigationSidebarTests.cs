@@ -361,7 +361,7 @@ public sealed class NavigationSidebarTests : IDisposable
         var (window, vm, _) = CreateMainWindow();
         Named<Expander>(window, "SamplesBundle").IsExpanded = true;
         Settle();
-        Assert.Equal(["Getting started", "Output", "Debugging"], vm.SampleTree.Select(n => n.Title));
+        Assert.Equal(["Getting started", "Output", "Debugging", "C# 9", "C# 10", "C# 11", "C# 12", "C# 13", "C# 14", "C# 15"], vm.SampleTree.Select(n => n.Title));
         Assert.All(vm.SampleTree, folder => Assert.True(folder.IsFolder));
         Assert.Equal(["quick-start.inv", "expression-kind.inv", "program-kind.inv", "vb-quick-start.inv", "vb-program-kind.inv"],
             vm.SampleTree[0].Children!.Select(c => c.Id));

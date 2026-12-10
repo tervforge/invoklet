@@ -75,7 +75,7 @@ public static class LineCommentToggle
     }
 
     // Each line's content as [Start, End), without its terminator (CRLF, LF or CR).
-    private static List<(int Start, int End)> Lines(string text)
+    internal static List<(int Start, int End)> Lines(string text)
     {
         var lines = new List<(int, int)>();
         var start = 0;
@@ -90,7 +90,7 @@ public static class LineCommentToggle
         return lines;
     }
 
-    private static int LineAt(List<(int Start, int End)> lines, int offset)
+    internal static int LineAt(List<(int Start, int End)> lines, int offset)
     {
         var line = 0;
         while (line + 1 < lines.Count && lines[line + 1].Start <= offset) line++;

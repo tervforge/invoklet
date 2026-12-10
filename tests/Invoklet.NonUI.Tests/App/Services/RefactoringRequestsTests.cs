@@ -27,6 +27,22 @@ public sealed class RefactoringRequestsTests
     }
 
     [Fact]
+    public async Task RequestAsync_ASelection_AsksForWhatAppliesToIt()
+    {
+        // Arrange
+        var fixture = new RefactoringRequestsFixture();
+        IReadOnlyList<ICodeFixInfo> expected = [new Mock<ICodeFixInfo>().Object];
+        fixture.IntelliSense.Setup(i => i.GetRefactoringsAsync("code", 1, 2, It.IsAny<CancellationToken>())).ReturnsAsync(expected);
+        var sut = fixture.CreateSut();
+
+        // Act
+        var result = await sut.RequestAsync(() => "code", 1, 2);
+
+        // Assert
+        Assert.Same(expected, result.Refactorings);
+    }
+
+    [Fact]
     public async Task RequestAsync_NothingAtThePosition_ReturnsNull()
     {
         // Arrange

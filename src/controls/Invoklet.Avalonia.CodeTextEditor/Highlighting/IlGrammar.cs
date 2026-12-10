@@ -33,15 +33,19 @@ public static class IlGrammar
 }
 
 /// <summary>
-/// The bundled TextMate registry plus <see cref="IlGrammar"/>: every other scope and every theme come from
-/// <paramref name="inner"/>, so the IL grammar follows the editor's theme like any other language.
+/// The bundled TextMate registry plus <see cref="IlGrammar"/> and the C# 15 additions of <see cref="CSharpGrammar"/>: every other
+/// scope and every theme come from <paramref name="inner"/>, so these grammars follow the editor's theme like any other language.
 /// </summary>
-public sealed class IlAwareRegistryOptions(RegistryOptions inner, IRawTheme? theme = null) : IRegistryOptions
+public sealed class InvokletRegistryOptions(RegistryOptions inner, IRawTheme? theme = null) : IRegistryOptions
 {
     public RegistryOptions Inner { get; } = inner;
 
-    public IRawGrammar GetGrammar(string scopeName) =>
-        scopeName == IlGrammar.ScopeName ? IlGrammar.Load() : Inner.GetGrammar(scopeName);
+    public IRawGrammar GetGrammar(string scopeName) => scopeName switch
+    {
+        IlGrammar.ScopeName => IlGrammar.Load(),
+        CSharpGrammar.ScopeName => CSharpGrammar.Load() ?? Inner.GetGrammar(scopeName),
+        _ => Inner.GetGrammar(scopeName),
+    };
 
     public ICollection<string> GetInjections(string scopeName) =>
         scopeName == IlGrammar.ScopeName ? [] : Inner.GetInjections(scopeName);
@@ -61,7 +65,7 @@ public sealed class IlHighlighting : IDisposable
 
     private IlHighlighting(TextEditor editor, RegistryOptions options, IRawTheme? theme)
     {
-        _installation = editor.InstallTextMate(new IlAwareRegistryOptions(options, theme));
+        _installation = editor.InstallTextMate(new InvokletRegistryOptions(options, theme));
         _installation.SetGrammar(IlGrammar.ScopeName);
     }
 

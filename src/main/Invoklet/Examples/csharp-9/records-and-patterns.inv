@@ -1,0 +1,50 @@
+---
+version: "1.0"
+language: csharp
+targetSdk: net6.0
+kind: Statements
+---
+
+# Records and patterns
+
+C# 9 came with .NET 5. Invoklet's oldest target is .NET 6, whose C# 10 includes everything here:
+
+- **records**: classes with value equality, a readable `ToString()` and `with` copies;
+- **init-only setters**: properties set in an object initializer and never after;
+- **pattern combinators**: `and`, `or`, `not` and relational patterns such as `< 0`;
+- **target-typed `new`**: `new(...)` when the type is already known.
+
+Every script is already a set of top-level statements, also a C# 9 feature.
+
+```csharp run
+Person ada = new("Ada", "Lovelace", 1815);
+var older = ada with { BirthYear = 1800 };
+
+Console.WriteLine(ada);
+Console.WriteLine($"Same person: {ada == ada with { }}; after the change: {ada == older}");
+
+var settings = new Settings { Theme = "Dark" };
+// settings.Theme = "Light";   // error CS8852: an init-only property can't be set here
+settings.Dump("Settings");
+
+var temperatures = new[] { -5, 0, 12, 24, 31, 40 };
+temperatures
+    .Select(t => new { Celsius = t, Feels = Describe(t) })
+    .Dump("Temperatures");
+
+static string Describe(int celsius) => celsius switch
+{
+    < 0 => "freezing",
+    >= 0 and < 15 => "cold",
+    >= 15 and < 30 => "pleasant",
+    not < 30 and not > 35 => "hot",
+    _ => "too hot",
+};
+
+record Person(string FirstName, string LastName, int BirthYear);
+
+class Settings
+{
+    public string Theme { get; init; } = "Light";
+}
+```

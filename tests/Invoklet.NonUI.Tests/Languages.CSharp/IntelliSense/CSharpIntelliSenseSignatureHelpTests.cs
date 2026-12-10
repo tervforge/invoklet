@@ -251,4 +251,89 @@ public class CSharpIntelliSenseSignatureHelpTests
 
         Assert.Null(await service.GetSignatureHelpAsync(code, code.Length, ct: TestContext.Current.CancellationToken));
     }
+
+    [Fact]
+    public async Task SignatureHelp_InABaseConstructorCall_Should_ShowTheBaseConstructors()
+    {
+        var (selected, active) = await SignatureAtAsync("class Urgent : Message\n{\n    public Urgent() : base(\"hi\", |) { }\n}\n");
+
+        Assert.Contains("Message(string text, int priority)", selected);
+        Assert.Equal("priority", active);
+    }
+
+    [Fact]
+    public async Task SignatureHelp_InAThisConstructorCall_Should_ShowTheOwnConstructors()
+    {
+        var (selected, active) = await SignatureAtAsync(
+            "class Pair\n{\n    public Pair(int left, int right) { }\n    public Pair() : this(|) { }\n}\n");
+
+        Assert.Contains("Pair(int left, int right)", selected);
+        Assert.Equal("left", active);
+    }
+
+    [Fact]
+    public async Task SignatureHelp_InThePrimaryConstructorsBaseType_Should_ShowTheBaseConstructors()
+    {
+        var (selected, active) = await SignatureAtAsync("class Urgent(int level) : Message(|);\n");
+
+        Assert.Contains("Message(string text, int priority)", selected);
+        Assert.Equal("text", active);
+    }
+
+    [Fact]
+    public async Task SignatureHelp_InAnAttribute_Should_ShowTheAttributeConstructor()
+    {
+        var (selected, active) = await SignatureAtAsync(
+            "[Tag(\"x\", |)] class Tagged { }\nclass TagAttribute : Attribute { public TagAttribute(string name, int order) { } }\n");
+
+        Assert.Contains("TagAttribute(string name, int order)", selected);
+        Assert.Equal("order", active);
+    }
+
+    [Fact]
+    public async Task SignatureHelp_InAnIndexer_Should_ShowTheIndexerParameters()
+    {
+        var (selected, active) = await SignatureAtAsync(
+            "var grid = new Grid();\nvar cell = grid[1, |];\nclass Grid { public int this[int row, int column] => 0; }\n");
+
+        Assert.Contains("this[int row, int column]", selected);
+        Assert.Equal("column", active);
+    }
+
+    [Fact]
+    public async Task SignatureHelp_InTypeArguments_Should_ShowTheTypeParameters()
+    {
+        var (selected, active) = await SignatureAtAsync("var map = new System.Collections.Generic.Dictionary<string, |");
+
+        Assert.Contains("Dictionary<TKey, TValue>", selected);
+        Assert.Equal("TValue", active);
+    }
+
+    [Fact]
+    public async Task SignatureHelp_InTheTypeArgumentsOfAMethod_Should_ShowItsTypeParameters()
+    {
+        var (selected, active) = await SignatureAtAsync(
+            "var pair = Make<|\nstatic (TFirst, TSecond) Make<TFirst, TSecond>(TFirst first, TSecond second) => (first, second);\n");
+
+        Assert.Contains("Make<TFirst, TSecond>", selected);
+        Assert.Equal("TFirst", active);
+    }
+
+    [Fact]
+    public async Task SignatureHelp_AfterALessThanComparison_Should_ShowNothing()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string code = "var count = 3;\nvar small = count <";
+
+        Assert.Null(await service.GetSignatureHelpAsync(code, code.Length, ct: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task SignatureHelp_InAnArrayElementAccess_Should_ShowNothing()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string code = "var numbers = new int[3];\nvar n = numbers[";
+
+        Assert.Null(await service.GetSignatureHelpAsync(code, code.Length, ct: TestContext.Current.CancellationToken));
+    }
 }

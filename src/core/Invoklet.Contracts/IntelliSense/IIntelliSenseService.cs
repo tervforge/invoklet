@@ -113,6 +113,15 @@ public interface IIntelliSenseService : IDisposable
         int position,
         CancellationToken cancellationToken = default);
 
+    // The refactorings for a selection (Extract method wants the statements or the expression it takes out). A language
+    // that only answers for a position keeps the default, which asks at the selection's start.
+    Task<IReadOnlyList<ICodeFixInfo>?> GetRefactoringsAsync(
+        string code,
+        int start,
+        int length,
+        CancellationToken cancellationToken = default)
+        => GetRefactoringsAsync(code, start, cancellationToken);
+
     // The deferred half of
     // both CodeFixesChanged's fixes and GetRefactoringsAsync's refactorings (see ICodeFixInfo's own
     // doc comment for the full rationale): does the actual, expensive work of running the fix/

@@ -378,7 +378,7 @@ public class CompletionList : TemplatedControl
         var i = 0;
         foreach (var matchingItem in matchingItems)
         {
-            var priority = matchingItem.Item == suggestedItem ? double.PositiveInfinity : matchingItem.Item.Priority;
+            var priority = matchingItem.Item == suggestedItem ? double.PositiveInfinity : matchingItem.Item.Priority + RecencyBonus(matchingItem.Item.Text);
             var quality = matchingItem.Quality;
             if (quality > bestQuality || quality == bestQuality && priority > bestPriority)
             {
@@ -416,7 +416,7 @@ public class CompletionList : TemplatedControl
             if (quality < 0)
                 continue;
 
-            var priority = _completionData[i].Priority;
+            var priority = _completionData[i].Priority + RecencyBonus(_completionData[i].Text);
             bool useThisItem;
             if (bestQuality < quality)
             {
@@ -481,10 +481,9 @@ public class CompletionList : TemplatedControl
         // 		7 = full match
         // 		6 = match start case sensitive
         //		5 = match start
-        //		4 = match CamelCase when length of query is 1 or 2 characters
+        //		4 = match CamelCase (CamelHumps)
         // 		3 = match substring case sensitive
         //		2 = match substring
-        //		1 = match CamelCase
         //		-1 = no match
         if (query == itemText)
             return 8;
@@ -496,12 +495,9 @@ public class CompletionList : TemplatedControl
         if (itemText.StartsWith(query, StringComparison.CurrentCultureIgnoreCase))
             return 5;
 
-        bool? camelCaseMatch = null;
-        if (query.Length <= 2)
-        {
-            camelCaseMatch = CamelCaseMatch(itemText, query);
-            if (camelCaseMatch == true) return 4;
-        }
+        // Invoklet: CamelHumps rank above a plain substring at any length, as in Rider: "sbu" means StringBuilder
+        // before IsBusy.
+        if (CamelCaseMatch(itemText, query)) return 4;
 
         // search by substring, if filtering (i.e. new behavior) turned on
         if (IsFiltering)
@@ -512,12 +508,32 @@ public class CompletionList : TemplatedControl
                 return 2;
         }
 
-        if (!camelCaseMatch.HasValue)
-            camelCaseMatch = CamelCaseMatch(itemText, query);
-        if (camelCaseMatch == true)
-            return 1;
-
         return -1;
+    }
+
+    // Invoklet: the names accepted lately, the latest last. Among matches of the same quality the one accepted more
+    // recently wins, the way Rider learns what is used; the order of the list does not change.
+    private static readonly List<string> _recentlyAccepted = [];
+    private const int RecentlyAcceptedLimit = 50;
+
+    public static void NoteAccepted(string text)
+    {
+        lock (_recentlyAccepted)
+        {
+            _recentlyAccepted.Remove(text);
+            _recentlyAccepted.Add(text);
+            if (_recentlyAccepted.Count > RecentlyAcceptedLimit) _recentlyAccepted.RemoveAt(0);
+        }
+    }
+
+    // Up to 0.5, less the longer ago: enough to win a tie of priorities, which lie a tenth or two apart.
+    public static double RecencyBonus(string text)
+    {
+        lock (_recentlyAccepted)
+        {
+            var index = _recentlyAccepted.LastIndexOf(text);
+            return index < 0 ? 0 : 0.5 * (index + 1) / _recentlyAccepted.Count;
+        }
     }
 
     // Invoklet: CamelHumps. The query is split over the words of the name, in order and without

@@ -142,4 +142,29 @@ public class CSharpIntelliSenseAutoImportTests
         var namespaces = result!.Items.Where(i => i.DisplayText == "JsonSerializer").Select(i => i.Detail).Order().ToList();
         Assert.Equal(["Newtonsoft.Json", "System.Text.Json"], namespaces);
     }
+
+    [Fact]
+    public async Task GetCompletionsAsync_AfterADot_Should_OfferAnExtensionMethodOfANamespaceNotImported()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string code = "var numbers = new List<int>();\nnumbers.";
+
+        var result = await service.GetCompletionsAsync(code, code.Length, ct: TestContext.Current.CancellationToken);
+
+        var item = Assert.Single(result!.Items, i => i.DisplayText == "ToImmutableArray");
+        Assert.Equal(["System.Collections.Immutable"], item.UsingsToAdd);
+        Assert.Equal("System.Collections.Immutable", item.Detail);
+        Assert.Empty(Assert.Single(result.Items, i => i.DisplayText == "Where").UsingsToAdd);
+    }
+
+    [Fact]
+    public async Task GetCompletionsAsync_AfterADot_Should_NotOfferAnExtensionMethodThatDoesNotApplyToTheReceiver()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string code = "var number = 5;\nnumber.";
+
+        var result = await service.GetCompletionsAsync(code, code.Length, ct: TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain(result!.Items, i => i.DisplayText == "ToImmutableArray");
+    }
 }

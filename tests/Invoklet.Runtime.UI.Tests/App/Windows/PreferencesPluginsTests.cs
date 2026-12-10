@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
@@ -125,7 +126,7 @@ public sealed class PreferencesPluginsTests
         async Task ClickToggleAsync(string label)
         {
             var button = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
-                item => item.IsEffectivelyVisible && Equals(item.Content, label));
+                item => item.IsEffectivelyVisible && AutomationProperties.GetName(item) == $"{label} Example theme");
             await PreferencesPluginsFixture.ClickAndWaitForRowsAsync(window, button);
         }
     }

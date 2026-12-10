@@ -73,4 +73,8 @@ public interface ICompletionItem
     // members; accepting one inserts the full "<modifiers> override <returnType> <name>(<params>)
     // { <body> }" stub, not just the bare method name). Null for every ordinary completion item.
     string? InsertTemplate { get; }
+
+    // How many characters before the word being completed InsertTemplate also replaces: a postfix template
+    // (`items.foreach`) rewrites the expression before the dot, not only the word after it. 0 for everything else.
+    int ReplaceBefore => 0;
 }
