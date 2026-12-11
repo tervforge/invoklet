@@ -21,27 +21,29 @@ public class ExampleScriptsTests
         var examples = ExampleScripts.All;
 
         Assert.Equal(
-            ["quick-start.inv", "expression-kind.inv", "program-kind.inv", "vb-quick-start.inv", "vb-program-kind.inv",
-             "products-overview.inv", "live-output.inv", "debugging-loop.inv",
+            ["quick-start.inv", "expression-kind.inv", "program-kind.inv",
+             "products-overview.inv", "live-output.inv", "formatted-code.inv", "debugging-loop.inv",
              "records-and-patterns.inv", "record-structs-and-property-patterns.inv",
              "raw-strings-and-list-patterns.inv", "required-members-and-generic-math.inv",
              "primary-constructors-and-collections.inv", "params-collections-and-lock.inv", "extension-members-and-field.inv",
-             "unions.inv", "closed-hierarchies.inv", "more-csharp-15.inv", "formatted-code.inv"],
+             "unions.inv", "closed-hierarchies.inv", "more-csharp-15.inv", "vb-quick-start.inv", "vb-program-kind.inv"],
             examples.Select(e => e.Id));
         Assert.Equal(
-            ["Quick start", "Expression kind", "Program kind", "Visual Basic quick start", "Visual Basic program",
-             "Products overview", "Live output", "Debugging loop",
+            ["Quick start", "Expression kind", "Program kind",
+             "Products overview", "Live output", "Formatted code output", "Debugging loop",
              "Records and patterns", "Record structs and property patterns",
              "Raw strings and list patterns", "Required members and generic math",
              "Primary constructors and collection expressions", "Params collections and the Lock type",
              "Extension members and the field keyword",
-             "Unions", "Closed hierarchies", "More of C# 15", "Formatted code output"],
+             "Unions", "Closed hierarchies", "More of C# 15", "Visual Basic quick start", "Visual Basic program"],
             examples.Select(e => e.Title));
-        // Each in its Samples folder, whatever separator the build kept in the resource name.
+        // Each in its language's Samples folder, whatever separator the build kept in the resource name.
         Assert.Equal(
-            ["getting-started", "getting-started", "getting-started", "getting-started", "getting-started", "output", "output", "debugging",
-             "csharp-9", "csharp-10", "csharp-11", "csharp-11", "csharp-12", "csharp-13", "csharp-14",
-             "csharp-15", "csharp-15", "csharp-15", "output"],
+            ["csharp/getting-started", "csharp/getting-started", "csharp/getting-started",
+             "csharp/output", "csharp/output", "csharp/output", "csharp/debugging",
+             "csharp/csharp-9", "csharp/csharp-10", "csharp/csharp-11", "csharp/csharp-11", "csharp/csharp-12",
+             "csharp/csharp-13", "csharp/csharp-14", "csharp/csharp-15", "csharp/csharp-15", "csharp/csharp-15",
+             "vb/getting-started", "vb/getting-started"],
             examples.Select(e => e.Folder));
         Assert.DoesNotContain(examples, e => e.Id.Contains("analyzer", StringComparison.Ordinal)); // the broken-on-purpose demo
     }
@@ -67,6 +69,10 @@ public class ExampleScriptsTests
     [InlineData("getting-started", "Getting started")]
     [InlineData("csharp-9", "C# 9")]
     [InlineData("csharp-15", "C# 15")]
+    [InlineData("csharp", "C#")]
+    [InlineData("vb", "Visual Basic")]
+    [InlineData("vb/getting-started", "Visual Basic / Getting started")]
+    [InlineData("", "")]
     public void FolderTitle_Should_ReadAsWords(string folder, string expected) =>
         Assert.Equal(expected, ExampleScript.FolderTitle(folder));
 

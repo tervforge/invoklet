@@ -3,18 +3,25 @@ using Invoklet.Format.MdRun;
 
 namespace Invoklet.Services.Examples;
 
-/// <summary>A sample script shipped inside the application (Examples/**/*.inv, embedded resources).</summary>
+/// <summary>A sample script shipped inside the application (the repository's samples/**/*.inv, embedded resources).</summary>
 /// <param name="Id">Its file name, e.g. "quick-start.inv" — one open tab per example; unique across folders.</param>
 /// <param name="Title">The document's first Markdown heading, else a name made from the file name.</param>
 /// <param name="Text">The whole .inv document, front matter and Markdown included.</param>
-/// <param name="Folder">Its folder under Examples, e.g. "getting-started"; empty at the top.</param>
+/// <param name="Folder">Its folder under samples, e.g. "csharp/getting-started"; empty at the top.</param>
 public sealed record ExampleScript(string Id, string Title, string Text, MdRunLanguage Language, MdRunKind Kind, string Folder = "")
 {
-    /// <summary>The folder's name as the Samples tree shows it: "getting-started" → "Getting started", "csharp-15" → "C# 15".</summary>
-    public static string FolderTitle(string folder)
+    /// <summary>
+    /// The folder's name as the Samples tree shows it: "getting-started" → "Getting started", "csharp-15" → "C# 15",
+    /// "vb" → "Visual Basic"; a path titles each folder: "csharp/getting-started" → "C# / Getting started".
+    /// </summary>
+    public static string FolderTitle(string folder) =>
+        string.Join(" / ", folder.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(SegmentTitle));
+
+    private static string SegmentTitle(string segment)
     {
-        var name = folder.Replace('-', ' ').Replace("csharp", "C#", StringComparison.Ordinal);
-        return name.Length == 0 ? name : char.ToUpperInvariant(name[0]) + name[1..];
+        if (segment == "vb") return "Visual Basic";
+        var name = segment.Replace('-', ' ').Replace("csharp", "C#", StringComparison.Ordinal);
+        return char.ToUpperInvariant(name[0]) + name[1..];
     }
 }
 
@@ -27,19 +34,20 @@ public static class ExampleScripts
 {
     private const string ResourcePrefix = "Invoklet.Examples.";
 
-    // The Samples order, folders included: from a first script to the debugger. Anything not listed
-    // follows, by path.
+    // The Samples order, folders included: C# then Visual Basic, each from a first script to the
+    // debugger. Anything not listed follows, by path.
     private static readonly string[] Order =
     [
-        "getting-started/quick-start.inv", "getting-started/expression-kind.inv", "getting-started/program-kind.inv",
-        "getting-started/vb-quick-start.inv", "getting-started/vb-program-kind.inv",
-        "output/products-overview.inv", "output/live-output.inv",
-        "debugging/debugging-loop.inv",
-        "csharp-9/records-and-patterns.inv", "csharp-10/record-structs-and-property-patterns.inv",
-        "csharp-11/raw-strings-and-list-patterns.inv", "csharp-11/required-members-and-generic-math.inv",
-        "csharp-12/primary-constructors-and-collections.inv", "csharp-13/params-collections-and-lock.inv",
-        "csharp-14/extension-members-and-field.inv",
-        "csharp-15/unions.inv", "csharp-15/closed-hierarchies.inv", "csharp-15/more-csharp-15.inv",
+        "csharp/getting-started/quick-start.inv", "csharp/getting-started/expression-kind.inv",
+        "csharp/getting-started/program-kind.inv",
+        "csharp/output/products-overview.inv", "csharp/output/live-output.inv", "csharp/output/formatted-code.inv",
+        "csharp/debugging/debugging-loop.inv",
+        "csharp/csharp-9/records-and-patterns.inv", "csharp/csharp-10/record-structs-and-property-patterns.inv",
+        "csharp/csharp-11/raw-strings-and-list-patterns.inv", "csharp/csharp-11/required-members-and-generic-math.inv",
+        "csharp/csharp-12/primary-constructors-and-collections.inv", "csharp/csharp-13/params-collections-and-lock.inv",
+        "csharp/csharp-14/extension-members-and-field.inv",
+        "csharp/csharp-15/unions.inv", "csharp/csharp-15/closed-hierarchies.inv", "csharp/csharp-15/more-csharp-15.inv",
+        "vb/getting-started/vb-quick-start.inv", "vb/getting-started/vb-program-kind.inv",
     ];
 
     private static readonly Lazy<IReadOnlyList<ExampleScript>> Loaded = new(() => Load(typeof(ExampleScripts).Assembly));

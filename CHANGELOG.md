@@ -5,6 +5,11 @@ Notable changes in each Invoklet release. Downloads are on the
 
 ## [Unreleased]
 
+### Changed
+
+- The Samples panel groups the samples by language, C# and Visual Basic, and the sample scripts now live in the
+  `samples` folder of the repository.
+
 ### Fixed
 
 - Tab reaches the headers of the open tabs again after the tab it last stopped on was closed: it used to stay
