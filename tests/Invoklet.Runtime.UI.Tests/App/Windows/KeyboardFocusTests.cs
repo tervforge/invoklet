@@ -47,7 +47,7 @@ internal static class FocusFrames
 // frame inside Fluent's. Real windows and real keyboard and mouse input.
 public class KeyboardFocusTests
 {
-    private static MainWindow MainWindow(string theme, out MainWindowViewModel vm)
+    private static MainWindow MainWindow(string theme, out MainWindowViewModel vm, int examples = 1)
     {
         _ = typeof(Invoklet.App).Assembly;
         var root = Directory.CreateTempSubdirectory("Invoklet-focus-test").FullName;
@@ -67,7 +67,7 @@ public class KeyboardFocusTests
             new InterfaceTheme("Test", ThemeVariant.Dark, true), new EditorTheme("Test", TextMateSharp.Grammars.ThemeName.DarkPlus, true)));
         vm = new MainWindowViewModel([], fs.Object, new Mock<IWindowService>().Object, prefs.Object, new LanguageHostRegistry())
         {
-            Examples = [ExampleScripts.All.Single(example => example.Id == "quick-start.inv") with { Folder = "" }],
+            Examples = [.. ExampleScripts.All.OrderBy(example => example.Id != "quick-start.inv").Take(examples).Select(example => example with { Folder = "" })],
         };
         var tabs = new EditorTabsControl(themeService.Object, new Mock<IWindowService>().Object, new Mock<ILanguageHostRegistry>().WithCSharpIntelliSense(() => new Mock<IIntelliSenseService>().Object),
             prefs.Object, new Mock<IBuildCacheService>().Object);
@@ -187,6 +187,30 @@ public class KeyboardFocusTests
         Assert.Contains(seen, c => c is TabItem);
         Assert.Contains(seen, c => c is IconButton);
         Assert.Contains(seen, c => c is ToolbarComboBox);
+        window.Close();
+    }
+
+    // Tab enters the tab strip at the header it last stopped on, and Avalonia kept that header as the stop after it was closed:
+    // Tab then stayed on the seam before the strip. Here the first tab is the strip's stop, a second one is shown, the first closes.
+    [AvaloniaFact]
+    public async Task Tab_Should_StillReachTheTabStrip_AfterTheHeaderItStoppedOnIsClosed()
+    {
+        var window = MainWindow("invoklet.theme.vscode-dark", out var vm, examples: 2);
+        window.Show();
+        vm.OpenExample(vm.Examples[0]);
+        var strip = await WaitForControlAsync<TabControl>(window, t => t.Name == "FileTabControl" && t.Items.Count == 1 && t.SelectedItem is not null);
+        var first = vm.ActiveTab!;
+        vm.OpenExample(vm.Examples[1]);
+        await TestWait.WhileAsync(() => { Dispatcher.UIThread.RunJobs(); return strip.Items.Count < 2; });
+        vm.CloseTab(first);
+        await SettleAsync();
+        var remaining = Assert.IsType<TabItem>(Assert.Single(strip.Items));
+        var seam = window.GetVisualDescendants().OfType<GridSplitter>().First(s => s.ResizeDirection == GridResizeDirection.Columns);
+        Assert.True(seam.Focus(NavigationMethod.Pointer));
+
+        Tab(window);
+
+        Assert.Same(remaining, window.FocusManager!.GetFocusedElement());
         window.Close();
     }
 

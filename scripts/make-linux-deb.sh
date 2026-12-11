@@ -21,6 +21,9 @@ mkdir -p "$STAGING/usr/lib/invoklet" "$STAGING/usr/bin" \
 
 cp -R "$PUBLISH_DIR"/* "$STAGING/usr/lib/invoklet/"
 chmod +x "$STAGING/usr/lib/invoklet/Invoklet"
+# NuGet extracts package files readable and executable for their owner only; the installed files belong to
+# root and are run by every user (the same fix as make-linux-appimage.sh).
+chmod -R a+rX "$STAGING/usr/lib/invoklet"
 ln -s /usr/lib/invoklet/Invoklet "$STAGING/usr/bin/invoklet"
 cp src/main/Invoklet/Assets/invoklet.desktop "$STAGING/usr/share/applications/invoklet.desktop"
 cp src/main/Invoklet/Assets/invoklet.png "$STAGING/usr/share/icons/hicolor/256x256/apps/invoklet.png"

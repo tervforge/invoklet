@@ -3,6 +3,27 @@
 Notable changes in each Invoklet release. Downloads are on the
 [releases page](https://github.com/tervforge/invoklet/releases).
 
+## [Unreleased]
+
+### Added
+
+- The `invoklet` command-line runner is on the releases page: `Invoklet-Cli-<platform>.zip` for Windows, Linux and
+  macOS. It needs the .NET 11 SDK.
+
+### Changed
+
+- The Samples panel groups the samples by language, C# and Visual Basic, and the sample scripts now live in the
+  `samples` folder of the repository.
+
+### Fixed
+
+- Typing `<` after a generic type, as in `new List<`, offers the types to pass again, next to the list of its
+  type parameters.
+- Tab reaches the headers of the open tabs again after the tab it last stopped on was closed: it used to stay
+  on the edge of the side panel.
+- The `.deb` package starts Invoklet from the applications menu, lists the system libraries it needs so
+  `apt` installs them, and installs its files readable for every user.
+
 ## [0.15.1] — 2026-12-10
 
 Invoklet moves to .NET 11, adds C# 15 support and brings new completion and refactoring tools

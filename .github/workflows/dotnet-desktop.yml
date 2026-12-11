@@ -97,6 +97,20 @@ jobs:
 
       - uses: ./.github/actions/build-and-test
 
+      - uses: ./.github/actions/package-cli
+        with:
+          rid: win-x64
+
+      # The archive the release would ship, kept for a week to try; the artifact storage quota may be
+      # exhausted, and that must not fail the check.
+      - name: Keep CLI archive (win-x64)
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: Invoklet-Cli-win-x64
+          path: Invoklet-Cli-win-x64.zip
+          retention-days: 7
+
   check-linux:
     name: Build & Test (ubuntu-latest)
     needs: check-windows
@@ -109,6 +123,20 @@ jobs:
 
       - uses: ./.github/actions/build-and-test
 
+      - uses: ./.github/actions/package-cli
+        with:
+          rid: linux-x64
+
+      # The archive the release would ship, kept for a week to try; the artifact storage quota may be
+      # exhausted, and that must not fail the check.
+      - name: Keep CLI archive (linux-x64)
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: Invoklet-Cli-linux-x64
+          path: Invoklet-Cli-linux-x64.zip
+          retention-days: 7
+
   check-macos:
     name: Build & Test (macos-latest)
     needs: check-linux
@@ -120,6 +148,20 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/build-and-test
+
+      - uses: ./.github/actions/package-cli
+        with:
+          rid: osx-arm64
+
+      # The archive the release would ship, kept for a week to try; the artifact storage quota may be
+      # exhausted, and that must not fail the check.
+      - name: Keep CLI archive (osx-arm64)
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: Invoklet-Cli-osx-arm64
+          path: Invoklet-Cli-osx-arm64.zip
+          retention-days: 7
 
       - name: Verify signed macOS bundle
         shell: bash
@@ -221,6 +263,11 @@ jobs:
           -d InvokletVersion=${{ steps.draft.outputs.msi-version }} -d PublishDir=publish/win-x64
           -arch x64 -out Invoklet-win-x64.msi
 
+      - uses: ./.github/actions/package-cli
+        with:
+          rid: win-x64
+          version: ${{ steps.draft.outputs.version }}
+
       - name: ⬆️ Upload to draft release (win-x64)
         uses: actions/github-script@v7
         env:
@@ -233,7 +280,7 @@ jobs:
               github, context, core,
               releaseId: process.env.RELEASE_ID,
               version: process.env.RELEASE_VERSION,
-              files: ['Invoklet-win-x64.zip', 'Invoklet-win-x64.msi'],
+              files: ['Invoklet-win-x64.zip', 'Invoklet-win-x64.msi', 'Invoklet-Cli-win-x64.zip'],
             });
 
   build-linux:
@@ -296,6 +343,11 @@ jobs:
           RELEASE_VERSION: ${{ needs.build-windows.outputs.version }}
         run: bash scripts/make-linux-deb.sh publish/linux-x64 "$RELEASE_VERSION" dist
 
+      - uses: ./.github/actions/package-cli
+        with:
+          rid: linux-x64
+          version: ${{ needs.build-windows.outputs.version }}
+
       - name: ⬆️ Upload to draft release (linux-x64)
         uses: actions/github-script@v7
         env:
@@ -309,7 +361,7 @@ jobs:
               github, context, core,
               releaseId: process.env.RELEASE_ID,
               version,
-              files: ['Invoklet-linux-x64.tar.gz', 'dist/Invoklet-x86_64.AppImage', `dist/invoklet_${version}_amd64.deb`],
+              files: ['Invoklet-linux-x64.tar.gz', 'dist/Invoklet-x86_64.AppImage', `dist/invoklet_${version}_amd64.deb`, 'Invoklet-Cli-linux-x64.zip'],
             });
 
   build-macos:
@@ -360,6 +412,18 @@ jobs:
       - name: 💿 Bundle DMG (osx-arm64)
         run: bash scripts/make-macos-dmg.sh Invoklet-osx-arm64/Invoklet.app Invoklet-osx-arm64.dmg
 
+      # The runner is Apple silicon: the x64 runner is packaged but not run.
+      - uses: ./.github/actions/package-cli
+        with:
+          rid: osx-x64
+          version: ${{ needs.build-windows.outputs.version }}
+          smoke-test: 'false'
+
+      - uses: ./.github/actions/package-cli
+        with:
+          rid: osx-arm64
+          version: ${{ needs.build-windows.outputs.version }}
+
       - name: ⬆️ Upload to draft release (macOS)
         uses: actions/github-script@v7
         env:
@@ -372,11 +436,11 @@ jobs:
               github, context, core,
               releaseId: process.env.RELEASE_ID,
               version: process.env.RELEASE_VERSION,
-              files: ['Invoklet-osx-x64.dmg', 'Invoklet-osx-arm64.dmg'],
+              files: ['Invoklet-osx-x64.dmg', 'Invoklet-osx-arm64.dmg', 'Invoklet-Cli-osx-x64.zip', 'Invoklet-Cli-osx-arm64.zip'],
             });
 
   # Runs only when all three platform jobs succeeded (default success() on needs). Verifies the
-  # draft holds exactly the seven archives, fully uploaded, still owned by this commit and run, then
+  # draft holds exactly the eleven archives, fully uploaded, still owned by this commit and run, then
   # publishes it. Any failure leaves the draft unpublished for a retry ("Re-run failed jobs" keeps
   # the run id, so retried jobs reuse and fill the same draft). Unlike the previous
   # ncipollo/release-action setup (allowUpdates/replacesArtifacts), an already published version

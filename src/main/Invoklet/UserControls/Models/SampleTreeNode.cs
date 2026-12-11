@@ -16,7 +16,7 @@ public sealed class SampleTreeNode : ReactiveObject
         if (example is null) Children = [];
     }
 
-    /// <summary>A folder's path ("getting-started"), or a sample's <see cref="ExampleScript.Id"/>.</summary>
+    /// <summary>A folder's path ("csharp/getting-started"), or a sample's <see cref="ExampleScript.Id"/>.</summary>
     public string Id { get; }
 
     public string Title { get; }
