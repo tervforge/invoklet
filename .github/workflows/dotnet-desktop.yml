@@ -268,6 +268,47 @@ jobs:
           rid: win-x64
           version: ${{ steps.draft.outputs.version }}
 
+      # Authenticode signing through SignPath, on once the repository variable SIGNPATH_ORGANIZATION_ID is set
+      # (with the secret SIGNPATH_API_TOKEN); without it the files ship unsigned, as before. SignPath takes the
+      # files as a workflow artifact, signs Invoklet's own binaries inside the zips and the MSI and the MSI itself
+      # (.signpath/artifact-configuration.xml), and hands them back in place of the unsigned ones. A signing
+      # request may wait for a person to approve it in SignPath, hence the long timeout.
+      - name: ⬆️ Stage unsigned files for signing (win-x64)
+        id: unsigned
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: Invoklet-win-x64-unsigned
+          path: |
+            Invoklet-win-x64.zip
+            Invoklet-win-x64.msi
+            Invoklet-Cli-win-x64.zip
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: 🔏 Sign with SignPath (win-x64)
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+
+      - name: 🔏 Use the signed files (win-x64)
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: pwsh
+        run: |
+          foreach ($name in 'Invoklet-win-x64.zip', 'Invoklet-win-x64.msi', 'Invoklet-Cli-win-x64.zip') {
+            Move-Item -Force "signed/$name" $name
+          }
+          $signature = Get-AuthenticodeSignature Invoklet-win-x64.msi
+          if ($signature.Status -ne 'Valid') { throw "Invoklet-win-x64.msi is not validly signed: $($signature.Status)" }
+
       - name: ⬆️ Upload to draft release (win-x64)
         uses: actions/github-script@v7
         env:
