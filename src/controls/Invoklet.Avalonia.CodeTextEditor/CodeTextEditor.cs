@@ -1243,10 +1243,13 @@ public class CodeTextEditor : TextEditor, IDisposable
         if (e.Text is not { Length: 1 }) return;
         var ch = e.Text[0];
 
+        // Not part of the chain below: '<' in "List<" both shows the type parameters and offers the types
+        // to pass.
+        if (OverloadTriggers.Contains(ch))
+            ShowOverloads(ch);
+
         if (CompletionTriggers.Contains(ch))
             ShowCompletion(ch);
-        else if (OverloadTriggers.Contains(ch))
-            ShowOverloads(ch);
         // 24/7 auto-invoke — fires once, on the first letter of a fresh identifier, not
         // on every keystroke: AvaloniaEdit's own CompletionWindow re-filters what's already fetched as
         // more letters are typed (including camelCase — see CompletionList.GetMatchQuality), the same

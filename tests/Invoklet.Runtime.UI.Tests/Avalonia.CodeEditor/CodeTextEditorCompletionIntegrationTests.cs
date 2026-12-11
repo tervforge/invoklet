@@ -604,6 +604,32 @@ public class CodeTextEditorCompletionIntegrationTests
             editor.TextArea.Caret.Offset);
     }
 
+    // C# lists '<' both as a signature-help trigger (the type parameters of "List<") and as a contextual
+    // completion trigger (the types to pass); the signature help used to end the chain, so "new List<"
+    // offered no types at all.
+    [AvaloniaFact]
+    public async Task TypingLessThanAfterAGenericTypeName_Should_OpenBothTheTypeParametersAndTheTypes()
+    {
+        var (window, editor) = CreateEditor("var a = new List", ("string", 0), ("int", 0));
+        editor.OverloadTriggers.Add('<');
+        editor.ContextualTriggers.Add('<');
+        editor.AsyncOverloadProvider = e =>
+        {
+            e.Overloads.Add(("List<T>", "desc"));
+            return Task.CompletedTask;
+        };
+
+        window.KeyTextInput("<");
+        await editor.CompletionTask;
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(editor.IsInsightWindowOpen);
+        Assert.True(editor.IsCompletionWindowOpen);
+
+        window.Close();
+        Dispatcher.UIThread.RunJobs();
+    }
+
     // The active parameter used to update only on a typed "," — clicking,
     // arrow keys, Home/End left it stuck on whatever slot was active when the window opened.
     [AvaloniaFact]

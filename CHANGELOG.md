@@ -17,6 +17,8 @@ Notable changes in each Invoklet release. Downloads are on the
 
 ### Fixed
 
+- Typing `<` after a generic type, as in `new List<`, offers the types to pass again, next to the list of its
+  type parameters.
 - Tab reaches the headers of the open tabs again after the tab it last stopped on was closed: it used to stay
   on the edge of the side panel.
 
