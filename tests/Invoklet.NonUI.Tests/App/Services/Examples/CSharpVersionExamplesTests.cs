@@ -101,8 +101,8 @@ public class CSharpVersionExamplesTests
     }
 
     private static int? CSharpVersion(ExampleScript example) =>
-        example.Folder.StartsWith("csharp-", StringComparison.Ordinal)
-        && int.TryParse(example.Folder["csharp-".Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var version)
+        example.Folder.StartsWith("csharp/csharp-", StringComparison.Ordinal)
+        && int.TryParse(example.Folder["csharp/csharp-".Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var version)
             ? version
             : null;
 
