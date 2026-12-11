@@ -2,7 +2,7 @@
 //
 // Each platform job uploads its archives straight to one draft GitHub Release instead of handing
 // them to the final job through Actions artifacts (the artifact storage quota is exhausted). The
-// final job publishes the draft only after every platform job succeeded and all seven assets are
+// final job publishes the draft only after every platform job succeeded and all eleven assets are
 // present. Called from actions/github-script@v7; github/context/core are passed in so the logic can
 // be tested against a mocked REST API (draft-release.test.js).
 'use strict';
@@ -25,6 +25,10 @@ function expectedAssetNames(version)
         `invoklet_${version}_amd64.deb`,
         'Invoklet-osx-x64.dmg',
         'Invoklet-osx-arm64.dmg',
+        'Invoklet-Cli-win-x64.zip',
+        'Invoklet-Cli-linux-x64.zip',
+        'Invoklet-Cli-osx-x64.zip',
+        'Invoklet-Cli-osx-arm64.zip',
     ];
 }
 
@@ -328,7 +332,7 @@ async function uploadAssets({ github, context, core, releaseId, version, files }
     }
 }
 
-// Publishes the owned draft once it holds exactly the seven expected, fully uploaded assets.
+// Publishes the owned draft once it holds exactly the eleven expected, fully uploaded assets.
 async function publishDraft({ github, context, core, releaseId, version })
 {
     const { owner, repo } = context.repo;

@@ -5,6 +5,11 @@ Notable changes in each Invoklet release. Downloads are on the
 
 ## [Unreleased]
 
+### Added
+
+- The `invoklet` command-line runner is on the releases page: `Invoklet-Cli-<platform>.zip` for Windows, Linux and
+  macOS. It needs the .NET 11 SDK.
+
 ### Changed
 
 - The Samples panel groups the samples by language, C# and Visual Basic, and the sample scripts now live in the
