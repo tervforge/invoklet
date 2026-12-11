@@ -1,8 +1,11 @@
 Package: invoklet
 Version: __VERSION__
 Architecture: amd64
-Depends: libfontconfig1
-Maintainer: svncore
+Section: devel
+Priority: optional
+Depends: libc6, libgcc-s1, libstdc++6, libssl3t64 | libssl3, libicu78 | libicu76 | libicu74 | libicu72 | libicu70 | libicu67, libfontconfig1, libx11-6, libice6, libsm6
+Maintainer: svncore <svnpub@proton.me>
+Homepage: https://github.com/tervforge/invoklet
 Description: C# scratchpad/scripting IDE
  Invoklet edits and runs .inv files: self-documenting Markdown documents
  with a YAML front matter header and one executable C# code block.

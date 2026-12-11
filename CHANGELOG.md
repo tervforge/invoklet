@@ -21,6 +21,8 @@ Notable changes in each Invoklet release. Downloads are on the
   type parameters.
 - Tab reaches the headers of the open tabs again after the tab it last stopped on was closed: it used to stay
   on the edge of the side panel.
+- The `.deb` package starts Invoklet from the applications menu, lists the system libraries it needs so
+  `apt` installs them, and installs its files readable for every user.
 
 ## [0.15.1] — 2026-12-10
 
