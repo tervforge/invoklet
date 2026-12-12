@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The script sandbox: a policy of what a child process may do and one way to start it with or without isolation.
+       Standalone on purpose: no reference to any other Invoklet project and no packages, so another program can take it as is. -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Invoklet.Sandbox</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+</Project>

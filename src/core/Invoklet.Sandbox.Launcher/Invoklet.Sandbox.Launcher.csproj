@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The native launcher of the Linux and macOS sandboxes. It will apply the policy to itself (Landlock and seccomp,
+       sandbox_init) and then become the script's process with execv, so the limits hold for the script and everything
+       it starts. For now it only does the execv: this stage checks that it builds and runs in the CI as it is.
+       NativeAOT, so it starts without the .NET runtime it is about to confine. Not used on Windows. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Invoklet.Sandbox.Launcher</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+  </PropertyGroup>
+</Project>

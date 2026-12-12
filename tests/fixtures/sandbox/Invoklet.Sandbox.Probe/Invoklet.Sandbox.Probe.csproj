@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The rule-breaker the sandbox contract tests start: it tries one forbidden thing (read, write, start a program,
+       connect, allocate, spawn) and prints whether it worked. No reference to the module, so it sees only what the
+       operating system lets it do. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Invoklet.Sandbox.Probe</RootNamespace>
+  </PropertyGroup>
+</Project>

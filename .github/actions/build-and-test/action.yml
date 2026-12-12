@@ -39,12 +39,31 @@ runs:
       shell: bash
       run: |
         for proj in tests/Invoklet.Format.MdRun.Tests tests/Invoklet.Runtime.Tests \
-                    tests/Invoklet.Cli.Tests tests/AvaloniaEdit.Tests \
+                    tests/Invoklet.Cli.Tests tests/Invoklet.Sandbox.Tests tests/AvaloniaEdit.Tests \
                     tests/MarkView.Avalonia.Tests tests/MarkView.Avalonia.SyntaxHighlighting.Tests; do
           dotnet test "$proj" --no-build --configuration Release --verbosity normal --filter "Platform!=Independent"
         done
         dotnet test tests/Invoklet.NonUI.Tests --no-build --configuration Release --verbosity normal \
           --filter "Category!=RealBuild&Platform!=Independent"
+
+    # The sandbox launcher is NativeAOT: check that it publishes on this runner as it is, with no extra tools, and that
+    # the published binary starts a program. Linux and macOS only; Windows does not use it.
+    - name: Sandbox launcher (Linux and macOS)
+      if: runner.os != 'Windows'
+      shell: bash
+      run: |
+        set -e
+        case "$(uname -s)-$(uname -m)" in
+          Linux-x86_64) rid=linux-x64 ;;
+          Linux-aarch64) rid=linux-arm64 ;;
+          Darwin-arm64) rid=osx-arm64 ;;
+          Darwin-x86_64) rid=osx-x64 ;;
+          *) echo "Unsupported runner: $(uname -s)-$(uname -m)" >&2; exit 1 ;;
+        esac
+        out="$RUNNER_TEMP/sandbox-launcher"
+        dotnet publish src/core/Invoklet.Sandbox.Launcher -c Release -r "$rid" -o "$out"
+        "$out/Invoklet.Sandbox.Launcher" "$(command -v dotnet)" --info > "$out/info.txt"
+        grep -q "Host" "$out/info.txt"
 
     # Both classes cover Windows cleanup of binaries that were just loaded.
     - name: Test (RealBuild cleanup, Windows)

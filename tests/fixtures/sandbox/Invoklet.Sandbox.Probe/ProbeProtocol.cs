@@ -1,0 +1,51 @@
+namespace Invoklet.Sandbox.Probe;
+
+/// <summary>The probe's commands and answers, shared with the tests that start it.</summary>
+public static class ProbeProtocol
+{
+    /// <summary><c>read &lt;path&gt;</c>: reads the file.</summary>
+    public const string Read = "read";
+
+    /// <summary><c>write &lt;path&gt;</c>: creates or overwrites the file.</summary>
+    public const string Write = "write";
+
+    /// <summary><c>exec &lt;program&gt; [arguments]</c>: starts the program and waits for it.</summary>
+    public const string Exec = "exec";
+
+    /// <summary><c>connect &lt;host&gt; &lt;port&gt;</c>: opens a TCP connection.</summary>
+    public const string Connect = "connect";
+
+    /// <summary><c>alloc &lt;megabytes&gt;</c>: allocates and touches that much memory.</summary>
+    public const string Alloc = "alloc";
+
+    /// <summary><c>spawn &lt;count&gt;</c>: starts that many copies of itself at once, then stops them. A bounded stand-in
+    /// for a fork bomb, so a run without a sandbox cannot take the machine down.</summary>
+    public const string Spawn = "spawn";
+
+    /// <summary><c>wait</c>: waits until its stdin closes; the copies <see cref="Spawn"/> starts run it.</summary>
+    public const string Wait = "wait";
+
+    /// <summary><c>getenv &lt;name&gt;</c>: prints the variable, or <see cref="Unset"/>.</summary>
+    public const string GetEnv = "getenv";
+
+    /// <summary><c>cwd</c>: prints the working folder.</summary>
+    public const string Cwd = "cwd";
+
+    /// <summary>Printed by <see cref="GetEnv"/> for a variable that is not set.</summary>
+    public const string Unset = "<unset>";
+
+    /// <summary>Printed, with exit code 0, when the action worked.</summary>
+    public const string Ok = "OK";
+
+    /// <summary>Printed first, with exit code <see cref="DeniedExitCode"/>, when the operating system refused it.</summary>
+    public const string Denied = "DENIED";
+
+    /// <summary>Printed first, with exit code <see cref="ErrorExitCode"/>, when it failed for another reason.</summary>
+    public const string Error = "ERROR";
+
+    /// <summary>The exit code of a refusal.</summary>
+    public const int DeniedExitCode = 13;
+
+    /// <summary>The exit code of any other failure, a wrong command included.</summary>
+    public const int ErrorExitCode = 2;
+}
