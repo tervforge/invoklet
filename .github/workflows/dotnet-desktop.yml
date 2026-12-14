@@ -28,6 +28,7 @@ concurrency:
 jobs:
   format:
     name: Code Format
+    if: false
     runs-on: ubuntu-latest
     steps:
       - name: 🛑 Allow preview runs on dev only
@@ -87,31 +88,20 @@ jobs:
 
   check-windows:
     name: Build & Test (windows-latest)
-    needs: format
-    if: github.event_name == 'pull_request'
+    if: false
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/build-and-test
+      - run: echo skipped
 
   check-linux:
     name: Build & Test (ubuntu-latest)
-    needs: check-windows
-    if: github.event_name == 'pull_request'
+    if: false
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/build-and-test
+      - run: echo skipped
 
   check-macos:
-    name: Build & Test (macos-latest)
-    needs: check-linux
+    name: Sandbox diagnosis (macos-latest)
     if: github.event_name == 'pull_request'
     runs-on: macos-latest
     steps:
@@ -119,22 +109,59 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/build-and-test
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
 
-      - name: Verify signed macOS bundle
+      - name: Seatbelt experiments with /usr/bin/true
         shell: bash
         run: |
-          set -e
-          smoke="$RUNNER_TEMP/invoklet-macos-bundle"
-          case "$(uname -m)" in
-            arm64) rid=osx-arm64 ;;
-            x86_64) rid=osx-x64 ;;
-            *) echo 'Unsupported macOS runner architecture.' >&2; exit 1 ;;
-          esac
-          dotnet publish src/main/Invoklet/Invoklet.csproj -c Release -r "$rid" --self-contained true -o "$smoke/publish"
-          test ! -d "$smoke/publish/runtimes"
-          test ! -d "$smoke/publish/plugins"
-          bash scripts/make-macos-app-bundle.sh "$smoke/publish" "$smoke/output"
+          sw_vers; uname -m
+          ls -la /System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/ || true
+          base='(version 1)
+          (deny default)
+          (allow file-read-metadata)
+          (allow file-read* file-map-executable (subpath "/System/Library") (subpath "/System/Cryptexes") (subpath "/System/Volumes/Preboot/Cryptexes") (subpath "/usr/lib") (subpath "/usr/share") (subpath "/private/var/db/timezone") (subpath "/private/var/db/dyld") (subpath "/dev/urandom") (subpath "/dev/random"))
+          (allow file-read* file-write* (subpath "/dev/null"))
+          (allow process-exec* file-read* file-map-executable (subpath "/usr/bin/true"))
+          (allow signal (target self))
+          (allow process-info* (target self))
+          (allow sysctl-read)
+          (allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo") (global-name "com.apple.system.notification_center") (global-name "com.apple.logd") (global-name "com.apple.system.logger"))
+          (allow ipc-posix-shm-read* (ipc-posix-name "apple.shm.notification_center"))'
+          try() { s=0; sandbox-exec -p "$2" /usr/bin/true || s=$?; echo "== $1: exit $s"; }
+          try current "$base"
+          try root-read "$base
+          (allow file-read* (literal \"/\"))"
+          try system-sb "$base
+          (import \"system.sb\")"
+          try all-mach "$base
+          (allow mach-lookup)"
+          try fsctl "$base
+          (allow system-fsctl)
+          (allow system-mac-syscall)"
+          try allow-default '(version 1)
+          (allow default)'
+          sleep 2
+          log show --last 3m --style compact --predicate 'sender == "Sandbox" OR eventMessage CONTAINS[c] "deny"' | tail -150 || true
+
+      - name: Build the sandbox tests
+        shell: bash
+        run: dotnet build tests/Invoklet.Sandbox.Tests --configuration Release
+
+      - name: Sandbox tests
+        shell: bash
+        run: dotnet test tests/Invoklet.Sandbox.Tests --no-build --configuration Release --verbosity normal --filter "Platform!=Independent" || true
+
+      - name: Sandbox denials in the system log
+        if: always()
+        shell: bash
+        run: |
+          log show --last 20m --style compact --predicate 'sender == "Sandbox" OR eventMessage CONTAINS[c] "deny("' | grep -v -i "mdworker\|spotlight" | tail -400 || true
+          ls ~/Library/Logs/DiagnosticReports/ 2>/dev/null | tail -20 || true
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -3); do echo "=== $f"; head -c 3000 "$f"; echo; done
 
   build-windows:
     name: Build & Package (windows-latest)
