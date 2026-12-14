@@ -1,5 +1,6 @@
 using Invoklet.Contracts.IntelliSense;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using static Invoklet.Languages.CSharp.IntelliSense.Completion.CompletionItems;
 
@@ -53,6 +54,16 @@ internal sealed class MemberAccessProvider : ICompletionProvider
         var memberBinding = token.Parent?.AncestorsAndSelf().OfType<MemberBindingExpressionSyntax>().FirstOrDefault();
         var qualifier = memberAccess?.Expression
             ?? (memberBinding?.Parent as ConditionalAccessExpressionSyntax)?.Expression;
+
+        // A dot at the end of a line can absorb the next declaration's type, so Roslyn
+        // parses "Util.\nvar command" as a local declaration with type "Util.var".
+        if (qualifier is null && token.Parent is QualifiedNameSyntax { Parent: VariableDeclarationSyntax } name &&
+            name.DotToken == token && token.Span.End == pos &&
+            token.TrailingTrivia.Any(trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia)) &&
+            model.GetSymbolInfo(name).Symbol is null)
+        {
+            qualifier = name.Left;
+        }
 
         if (qualifier != null)
         {

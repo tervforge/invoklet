@@ -17,6 +17,7 @@ Notable changes in each Invoklet release. Downloads are on the
 
 ### Fixed
 
+- Static member completion (such as `Util.`) works before a variable declaration on the next line.
 - Typing `.` after a lambda parameter that is the whole lambda body, as in `ToDictionary(x => x)`, keeps `x`
   instead of replacing it with another name from the completion list.
 - Typing `<` after a generic type, as in `new List<`, offers the types to pass again, next to the list of its
