@@ -44,6 +44,17 @@ public sealed class SeatbeltProfileTests
     }
 
     [Fact]
+    public void Build_AnyPolicy_ListsOnlyTheRootFolderItself()
+    {
+        // Act
+        var (profile, _) = SeatbeltProfile.Build(Policy());
+
+        // Assert
+        Assert.Contains("(allow file-read-data (literal \"/\"))", profile, StringComparison.Ordinal);
+        Assert.DoesNotContain("(subpath \"/\")", profile, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Build_EmptyList_WritesNoRuleForIt()
     {
         // Act

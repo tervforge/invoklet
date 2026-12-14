@@ -45,6 +45,10 @@ internal static class SeatbeltProfile
         // shows that a file exists and its size and dates, never what is in it or what a folder holds.
         text.AppendLine("(allow file-read-metadata)");
 
+        // Listing the root folder itself, and nothing under it: dyld opens "/" while it starts any program, and a
+        // program killed there prints nothing. The names in "/" are the same on every Mac.
+        text.AppendLine("(allow file-read-data (literal \"/\"))");
+
         // Reading the granted paths, and mapping code from them: the runtime loads its libraries from a read path.
         Rule(text, parameters, "READ", policy.Read, "(allow file-read* file-map-executable {0})");
 
