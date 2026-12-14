@@ -6,6 +6,7 @@ using MarkView.Avalonia.Rendering;
 using MarkView.Avalonia.Rendering.Blocks;
 
 using TextMateSharp.Grammars;
+using TextMateSharp.Internal.Types;
 using TextMateSharp.Themes;
 
 namespace MarkView.Avalonia.SyntaxHighlighting;
@@ -24,15 +25,16 @@ public sealed class TextMateExtension : IMarkViewExtension
     private TextMateHighlighter? _darkHighlighter;
     private TextMateHighlighter? _lightHighlighter;
 
-    public TextMateExtension(ThemeName darkTheme = ThemeName.DarkPlus, ThemeName lightTheme = ThemeName.LightPlus)
+    public TextMateExtension(ThemeName darkTheme = ThemeName.DarkPlus, ThemeName lightTheme = ThemeName.LightPlus,
+        Func<string, IRawGrammar?>? grammars = null)
     {
-        _createDark = () => new TextMateHighlighter(darkTheme);
-        _createLight = () => new TextMateHighlighter(lightTheme);
+        _createDark = () => new TextMateHighlighter(darkTheme, grammars);
+        _createLight = () => new TextMateHighlighter(lightTheme, grammars);
     }
 
-    public TextMateExtension(IRawTheme theme)
+    public TextMateExtension(IRawTheme theme, Func<string, IRawGrammar?>? grammars = null)
     {
-        _createDark = () => new TextMateHighlighter(theme);
+        _createDark = () => new TextMateHighlighter(theme, grammars);
         _createLight = GetDark;
     }
 

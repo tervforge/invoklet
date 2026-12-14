@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Invoklet.Avalonia.CodeTextEditor.Highlighting;
 using MarkView.Avalonia.SyntaxHighlighting;
 using TextMateSharp.Grammars;
 using TextMateSharp.Themes;
@@ -14,8 +15,8 @@ internal static partial class CodeOutputHighlighter
 {
     internal const string CopyPrefix = "invoklet-copy:";
 
-    private static readonly TextMateHighlighter Dark = new(ThemeName.DarkPlus);
-    private static readonly TextMateHighlighter Light = new(ThemeName.LightPlus);
+    private static readonly TextMateHighlighter Dark = new(ThemeName.DarkPlus, CSharpGrammar.ForScope);
+    private static readonly TextMateHighlighter Light = new(ThemeName.LightPlus, CSharpGrammar.ForScope);
     private static readonly ConditionalWeakTable<IRawTheme, TextMateHighlighter> Themes = new();
 
     public static string Highlight(string html, ThemeVariant? theme = null, IRawTheme? editorTheme = null)
@@ -24,7 +25,7 @@ internal static partial class CodeOutputHighlighter
 
         var highlighter = editorTheme is null
             ? UsesLightPalette(theme) ? Light : Dark
-            : Themes.GetValue(editorTheme, static raw => new TextMateHighlighter(raw));
+            : Themes.GetValue(editorTheme, static raw => new TextMateHighlighter(raw, CSharpGrammar.ForScope));
         lock (highlighter)
             return CodeBlock().Replace(html, match => RenderBlock(match, highlighter));
     }

@@ -19,6 +19,9 @@ public static class CSharpGrammar
     // Modifiers that may stand between `closed` and the kind of type it closes.
     private const string Modifiers = @"(?:\s+(?:public|protected|internal|private|abstract|sealed|static|partial|unsafe|file|record))*";
 
+    /// <summary>The extended grammar for the C# scope and null for any other, for a registry that takes the bundled grammar otherwise.</summary>
+    public static IRawGrammar? ForScope(string scopeName) => scopeName == ScopeName ? Load() : null;
+
     /// <summary>The extended grammar, or null when the bundled one is not where it was, so the caller keeps the bundled one.</summary>
     public static IRawGrammar? Load()
     {

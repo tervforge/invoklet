@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using MarkView.Avalonia.Extensions;
 using TextMateSharp.Grammars;
+using TextMateSharp.Internal.Types;
 using TextMateSharp.Registry;
 using TextMateSharp.Themes;
 
@@ -26,16 +27,18 @@ public sealed class TextMateHighlighter : ICodeHighlighter
     // Brush cache: theme colour hex string → brush (avoids per-token allocation)
     private readonly Dictionary<string, IBrush> _brushCache = new(StringComparer.OrdinalIgnoreCase);
 
-    public TextMateHighlighter(ThemeName theme = ThemeName.DarkPlus)
-        : this(new RegistryOptions(theme), null) { }
+    /// <param name="grammars">Grammars that replace the bundled one of a scope: null for a scope it leaves to the bundled grammar.</param>
+    public TextMateHighlighter(ThemeName theme = ThemeName.DarkPlus, Func<string, IRawGrammar?>? grammars = null)
+        : this(new RegistryOptions(theme), null, grammars) { }
 
-    public TextMateHighlighter(IRawTheme theme)
-        : this(new RegistryOptions(ThemeName.DarkPlus), theme) { }
+    /// <param name="grammars">Grammars that replace the bundled one of a scope: null for a scope it leaves to the bundled grammar.</param>
+    public TextMateHighlighter(IRawTheme theme, Func<string, IRawGrammar?>? grammars = null)
+        : this(new RegistryOptions(ThemeName.DarkPlus), theme, grammars) { }
 
-    private TextMateHighlighter(RegistryOptions options, IRawTheme? theme)
+    private TextMateHighlighter(RegistryOptions options, IRawTheme? theme, Func<string, IRawGrammar?>? grammars)
     {
         _options = options;
-        _registry = new Registry(theme is null ? options : new TextMateThemeOptions(options, theme));
+        _registry = new Registry(theme is null && grammars is null ? options : new TextMateThemeOptions(options, theme, grammars));
         _theme = _registry.GetTheme();
     }
 

@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Styling;
+using Invoklet.Avalonia.CodeTextEditor.Highlighting;
 using Invoklet.Avalonia.Themes;
 using Invoklet.Format.MdRun;
 using Invoklet.UserControls.Models;
@@ -180,6 +181,6 @@ public partial class EditorsTabItemControl
     {
         _preview!.Background = _themeService.GetBrush("Invoklet.Editor.BackgroundBrush");
         _preview.Extensions.Clear();
-        if (_previewTheme is { } theme) _preview.UseTextMateHighlighting(theme);
+        if (_previewTheme is { } theme) _preview.UseTextMateHighlighting(theme, CSharpGrammar.ForScope);
     }
 }
