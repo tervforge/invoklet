@@ -374,7 +374,7 @@ public class TextMateColoringTransformer :
             int background = 0;
             FontStyle fontStyle = 0;
 
-            foreach (var themeRule in theme.Match(token.Scopes))
+            foreach (var themeRule in theme.Match(ScopesForTheme(token.Scopes)))
             {
                 if (foreground == 0 && themeRule.foreground > 0)
                     foreground = themeRule.foreground;
@@ -397,6 +397,23 @@ public class TextMateColoringTransformer :
             transformations[i].BackgroundColor = background;
             transformations[i].FontStyle = fontStyle;
         }
+    }
+
+    private static List<string> ScopesForTheme(List<string> scopes)
+    {
+        var interpolation = scopes.LastIndexOf("meta.interpolation.cs");
+        if (interpolation < 0)
+            return scopes;
+
+        // The theme falls back through parent scopes for uncoloured punctuation.
+        // Skip enclosing C# strings, but keep any string literal inside this expression.
+        var expressionScopes = new List<string>(scopes.Count);
+        for (var i = 0; i < scopes.Count; i++)
+        {
+            if (i >= interpolation || scopes[i] != "string.quoted.double.cs")
+                expressionScopes.Add(scopes[i]);
+        }
+        return expressionScopes;
     }
 
     /// <summary>
