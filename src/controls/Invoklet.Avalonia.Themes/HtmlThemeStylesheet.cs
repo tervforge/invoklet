@@ -77,7 +77,7 @@ public static class HtmlThemeStylesheet
             .dp-table   { border-collapse:collapse; font-size:12px; margin:2px 0; border:1px solid {{dpTh}}; }
             .dp-th      { background-color:{{dpColumn}}; color:{{dpColumnFg}}; padding:3px 10px; text-align:left; border:1px solid {{dpTh}}; border-bottom:2px solid {{dpTh}}; font-weight:600; white-space:nowrap; }
             .dp-td      { padding:2px 10px; border:1px solid {{dpTh}}; vertical-align:top; }
-            .dp-table tbody tr:nth-child(even) td { background-color:{{dpEven}}; }
+            .dp-table > tbody > tr:nth-child(even) > td { background-color:{{dpEven}}; }
             .dp-propname{ color:{{dpProp}}; }
             .dp-string  { color:{{dpString}}; }
             .dp-number  { color:{{dpNumber}}; }

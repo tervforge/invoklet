@@ -25,6 +25,8 @@ Notable changes in each Invoklet release. Downloads are on the
   on the edge of the side panel.
 - The `.deb` package starts Invoklet from the applications menu, lists the system libraries it needs so
   `apt` installs them, and installs its files readable for every user.
+- In Results, the title bars of tables nested in a table are all the same blue again: in every second row
+  they used to take the row's background.
 
 ## [0.15.1] — 2026-12-10
 
