@@ -6,12 +6,16 @@ using Microsoft.Win32.SafeHandles;
 namespace Invoklet.Sandbox.Windows;
 
 /// <summary>A process the Windows sandbox started, with the job object it and its children run in. Killing it ends the
-/// whole job; <paramref name="cleanUp"/> runs once it is disposed, after every process of the job has gone.</summary>
+/// whole job; <paramref name="cleanUp"/> runs once it is disposed, after every process of the job has gone, so no
+/// process of the run still holds a file of its temporary folder or runs while its grants are removed.</summary>
 [SupportedOSPlatform("windows")]
 internal sealed class WindowsSandboxedProcess : ISandboxedProcess
 {
     /// <summary>The exit code of a process the sandbox killed, by its time limit or by <see cref="Kill"/>.</summary>
     public const uint KilledExitCode = 1;
+
+    /// <summary>How long dispose waits for the job's last process to go; TerminateJobObject does not wait for them.</summary>
+    private static readonly TimeSpan JobExitTimeout = TimeSpan.FromSeconds(10);
 
     private readonly SafeProcessHandle process;
     private readonly JobObject job;
@@ -98,6 +102,12 @@ internal sealed class WindowsSandboxedProcess : ISandboxedProcess
             await deadline.DisposeAsync().ConfigureAwait(false);
         Kill();
         await WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+        var giveUp = DateTime.UtcNow + JobExitTimeout;
+        while (job.ActiveProcesses() > 0 && DateTime.UtcNow < giveUp)
+        {
+            Kill();
+            await Task.Delay(50).ConfigureAwait(false);
+        }
         job.Dispose();
         DisposeQuietly(StandardInput);
         DisposeQuietly(StandardOutput);

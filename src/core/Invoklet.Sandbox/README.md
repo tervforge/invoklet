@@ -134,8 +134,10 @@ Windows needs no launcher: the module itself creates the process, through kernel
 gets an AppContainer profile of its own, named `Invoklet.Sandbox.` and a random number, so two scripts running at
 once never share a grant. The files and folders of the policy are granted to that profile's SID in their access
 lists, the program is created suspended inside the AppContainer with only its three standard streams inherited, put
-in a job object, and only then let run. When the run is disposed the job is closed, which kills every process in it,
-the grants are removed and the profile is deleted. Creating a profile and changing the access list of a folder the
+in a job object, and only then let run. The three pipe ends are inheritable only for the moment of `CreateProcess`,
+so a process the host starts at the same time does not get them. When the run is disposed the job is closed, which
+kills every process in it; once the job's last process has gone (dispose waits up to 10 seconds for it), the grants are
+removed and the profile is deleted. Creating a profile and changing the access list of a folder the
 user owns needs no administrator rights. `Probe` reports a Windows older than 10 1809 (build 17763) and a Windows
 without `CreateAppContainerProfile`.
 
@@ -155,10 +157,18 @@ and `TMP` point to a folder of the run's own, which it may write and which is de
 With `CreateNoWindow` (the default) the process starts with no console at all, only the pipes of its standard
 handles: a console of its own needs a conhost.exe in the job, which a run with no processes granted cannot start.
 
-Before any grant is made, the run writes the profile, its SID and every path it may grant to a journal under
-`%LOCALAPPDATA%\Invoklet.Sandbox\runs`, and holds the file open until it has cleaned up. If the host dies first,
-the next start of the sandbox finds the journal no process holds, removes the grants, deletes the profile and the
-run's folder, and then the journal.
+Before the profile is created and any grant is made, the run writes the profile's name, its SID and every path it may
+grant to a journal under `%LOCALAPPDATA%\Invoklet.Sandbox\runs`, and holds the file open until it has cleaned up. If
+the host dies first, or the run's folder could not be deleted, the next start of the sandbox finds the journal no
+process holds, removes the grants, deletes the profile and the run's folder, and then the journal. It acts only on a
+journal named for its profile whose profile has the sandbox's prefix, whose SID is the one Windows derives from that
+name, and whose folder is an `invoklet-sandbox-` folder directly in the temporary folder; any other is left alone.
+
+Removing the grants removes the entries for the run's SID and nothing else. A file the script created in a writable
+folder keeps the access list it was created with: the folder's inherited entries, which go with the grant, plus any
+the script managed to set itself, for example one that lets every AppContainer (`ALL APPLICATION PACKAGES`) read or change it.
+Such a file stays open to other AppContainers after the run, so a caller should treat what a script wrote as
+untrusted and not grant the same folder to other sandboxed runs.
 
 Granting a large folder writes an entry on every file under it, which takes a while for a big tree, so a caller should
 grant the folders a script needs, such as the exact package folders it uses, and not a whole package cache.

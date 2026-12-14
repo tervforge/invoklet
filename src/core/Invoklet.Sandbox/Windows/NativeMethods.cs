@@ -23,6 +23,9 @@ internal static unsafe partial class NativeMethods
     public const uint SeGroupEnabled = 0x00000004;
     public const int HResultAlreadyExists = unchecked((int)0x800700B7);
 
+    public const uint HandleFlagInherit = 0x00000001;
+
+    public const int JobObjectBasicAccountingInformation = 1;
     public const int JobObjectBasicUiRestrictions = 4;
     public const int JobObjectExtendedLimitInformation = 9;
     public const uint JobObjectLimitActiveProcess = 0x00000008;
@@ -103,6 +106,19 @@ internal static unsafe partial class NativeMethods
         public nuint Affinity;
         public uint PriorityClass;
         public uint SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct JobBasicAccountingInformation
+    {
+        public long TotalUserTime;
+        public long TotalKernelTime;
+        public long ThisPeriodTotalUserTime;
+        public long ThisPeriodTotalKernelTime;
+        public uint TotalPageFaultCount;
+        public uint TotalProcesses;
+        public uint ActiveProcesses;
+        public uint TotalTerminatedProcesses;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -189,6 +205,14 @@ internal static unsafe partial class NativeMethods
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool AssignProcessToJobObject(nint job, nint process);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool QueryInformationJobObject(nint job, int infoClass, void* info, uint size, uint* returned);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetHandleInformation(nint handle, uint mask, uint flags);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

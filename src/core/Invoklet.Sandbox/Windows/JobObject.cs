@@ -43,6 +43,18 @@ internal sealed unsafe class JobObject : IDisposable
             throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows could not put the process in the sandbox's job object.");
     }
 
+    /// <summary>How many processes of the job still run; 0 once the job is closed or cannot be read.</summary>
+    public uint ActiveProcesses()
+    {
+        if (handle == 0)
+            return 0;
+        var info = default(NativeMethods.JobBasicAccountingInformation);
+        return NativeMethods.QueryInformationJobObject(handle, NativeMethods.JobObjectBasicAccountingInformation, &info,
+            (uint)sizeof(NativeMethods.JobBasicAccountingInformation), null)
+            ? info.ActiveProcesses
+            : 0;
+    }
+
     /// <summary>Kills every process in the job. Does nothing once they have all gone.</summary>
     public void Terminate(uint exitCode)
     {

@@ -44,24 +44,45 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
 
     public override SandboxSupport Probe(SandboxPolicy policy) => probe.Probe(policy);
 
-    /// <summary>Removes what runs that died without cleaning up left behind: their grants, profiles and folders.</summary>
-    public void SweepOrphans() => GrantJournal.Sweep(journalFolder, CleanUp);
+    /// <summary>Removes what runs that died without cleaning up left behind: their grants, profiles and folders. Only
+    /// journals that can be this sandbox's are acted on (see <see cref="IsOwn"/>), so a planted journal cannot make it
+    /// delete another folder or profile.</summary>
+    public void SweepOrphans() => GrantJournal.Sweep(journalFolder, IsOwn, CleanUp);
+
+    /// <summary>Whether <paramref name="entry"/> is one this sandbox wrote: a profile with its prefix, the SID Windows
+    /// derives from that name, and a temporary folder of its own directly in the temporary folder.</summary>
+    private bool IsOwn(JournalEntry entry)
+    {
+        if (!entry.IsOwnedBy(profilePrefix, Path.GetTempPath()))
+            return false;
+        try
+        {
+            return AppContainerProfile.SidOf(entry.ProfileName).Value == entry.Sid;
+        }
+        catch (Win32Exception)
+        {
+            return false;
+        }
+    }
 
     protected override ISandboxedProcess StartSupported(SandboxStartInfo startInfo, SandboxPolicy policy)
     {
         SweepOrphans();
         var program = ResolveProgram(startInfo);
         var workingDirectory = Path.GetFullPath(startInfo.WorkingDirectory ?? Environment.CurrentDirectory);
-        var temporaryFolder = Directory.CreateTempSubdirectory("invoklet-sandbox-").FullName;
+        var temporaryFolder = Directory.CreateTempSubdirectory(JournalEntry.TemporaryFolderPrefix).FullName;
         AppContainerProfile? profile = null;
         GrantJournal? journal = null;
         JournalEntry? entry = null;
         try
         {
-            profile = AppContainerProfile.Create(AppContainerProfile.NewName(profilePrefix));
+            // The journal comes first, with the SID the name will get, so a crash at any later point leaves a record.
+            var name = AppContainerProfile.NewName(profilePrefix);
             var grants = WindowsGrants.For(policy, program, workingDirectory, temporaryFolder);
-            entry = new JournalEntry(profile.Name, profile.Sid.Value, temporaryFolder, [.. grants.Select(grant => grant.Path)]);
+            entry = new JournalEntry(name, AppContainerProfile.SidOf(name).Value, temporaryFolder,
+                [.. grants.Select(grant => grant.Path)]);
             journal = GrantJournal.Open(journalFolder, entry);
+            profile = AppContainerProfile.Create(name);
             foreach (var grant in grants)
                 Grant(grant, profile);
 
@@ -79,16 +100,14 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
         }
         catch
         {
-            if (entry is not null && profile is not null && journal is not null)
+            if (entry is not null && journal is not null)
+            {
                 new Run(entry, profile, journal).Finish();
+            }
             else
             {
-                DeleteFolder(temporaryFolder);
-                if (profile is not null)
-                {
-                    AppContainerProfile.Delete(profile.Name);
-                    profile.Dispose();
-                }
+                DeleteFolderQuietly(temporaryFolder);
+                profile?.Dispose();
             }
             throw;
         }
@@ -96,7 +115,7 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
 
     /// <summary>What a run leaves to clean up once its processes have gone. If the cleanup fails, the journal is kept
     /// for a later run to finish it.</summary>
-    private sealed class Run(JournalEntry entry, AppContainerProfile profile, GrantJournal journal)
+    private sealed class Run(JournalEntry entry, AppContainerProfile? profile, GrantJournal journal)
     {
         public void Finish()
         {
@@ -112,7 +131,7 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
             }
             finally
             {
-                profile.Dispose();
+                profile?.Dispose();
             }
         }
     }
@@ -136,9 +155,11 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
         string program, string commandLine, string environment, string workingDirectory, SandboxStartInfo startInfo,
         SandboxPolicy policy, AppContainerProfile profile, Action cleanUp)
     {
-        var input = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
-        var output = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
-        var error = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+        // Not inheritable: CreateSuspended lets the child's ends be inherited only for the CreateProcess call, so a
+        // process the host starts meanwhile cannot inherit them and keep the run's pipes open.
+        var input = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.None);
+        var output = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.None);
+        var error = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.None);
         var limits = WindowsJobLimits.For(policy);
         JobObject? job = null;
         var information = default(NativeMethods.ProcessInformation);
@@ -147,15 +168,15 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
             job = JobObject.Create(limits);
             information = CreateSuspended(program, commandLine, environment, workingDirectory, startInfo, policy,
                 profile, limits, input, output, error);
+            input.DisposeLocalCopyOfClientHandle();
+            output.DisposeLocalCopyOfClientHandle();
+            error.DisposeLocalCopyOfClientHandle();
             job.Assign(information.Process);
             if (NativeMethods.ResumeThread(information.Thread) == uint.MaxValue)
                 throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows could not start the sandboxed process.");
             NativeMethods.CloseHandle(information.Thread);
             information.Thread = 0;
 
-            input.DisposeLocalCopyOfClientHandle();
-            output.DisposeLocalCopyOfClientHandle();
-            error.DisposeLocalCopyOfClientHandle();
             var process = new SafeProcessHandle(information.Process, ownsHandle: true);
             return new WindowsSandboxedProcess(process, information.ProcessId, job, input, output, error, startInfo,
                 policy.TimeLimit, cleanUp);
@@ -247,15 +268,23 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
 
             var line = (commandLine + "\0").ToCharArray();
             var information = default(NativeMethods.ProcessInformation);
-            fixed (char* linePointer = line)
-            fixed (char* environmentPointer = environment)
+            SetInheritable(handles, true);
+            try
             {
-                if (!NativeMethods.CreateProcess(program, linePointer, 0, 0, true, flags, environmentPointer,
-                        workingDirectory, &startup, &information))
+                fixed (char* linePointer = line)
+                fixed (char* environmentPointer = environment)
                 {
-                    var code = Marshal.GetLastPInvokeError();
-                    throw new Win32Exception(code, $"Windows could not start {program} in the sandbox: {new Win32Exception(code).Message}");
+                    if (!NativeMethods.CreateProcess(program, linePointer, 0, 0, true, flags, environmentPointer,
+                            workingDirectory, &startup, &information))
+                    {
+                        var code = Marshal.GetLastPInvokeError();
+                        throw new Win32Exception(code, $"Windows could not start {program} in the sandbox: {new Win32Exception(code).Message}");
+                    }
                 }
+            }
+            finally
+            {
+                SetInheritable(handles, false);
             }
             return information;
         }
@@ -275,6 +304,20 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
             NativeMemory.Free(securityCapabilities);
             NativeMemory.Free(handles);
             NativeMemory.Free(childPolicy);
+        }
+    }
+
+    /// <summary>Makes the child's three pipe ends inheritable, or not. The handle list keeps CreateProcess from
+    /// handing the sandboxed process anything else.</summary>
+    private static void SetInheritable(nint* handles, bool inheritable)
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            if (!NativeMethods.SetHandleInformation(handles[i], NativeMethods.HandleFlagInherit,
+                    inheritable ? NativeMethods.HandleFlagInherit : 0) && inheritable)
+            {
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows could not hand the pipes to the sandboxed process.");
+            }
         }
     }
 
@@ -319,10 +362,12 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
         foreach (var path in entry.Paths)
             WindowsAcl.Revoke(path, sid);
         AppContainerProfile.Delete(entry.ProfileName);
-        DeleteFolder(entry.TemporaryFolder);
+        // Throws when the folder stays, so the journal is kept and a later sweep tries again.
+        if (Directory.Exists(entry.TemporaryFolder))
+            Directory.Delete(entry.TemporaryFolder, recursive: true);
     }
 
-    private static void DeleteFolder(string folder)
+    private static void DeleteFolderQuietly(string folder)
     {
         try
         {

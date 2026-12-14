@@ -37,6 +37,23 @@ internal sealed class AppContainerProfile : IDisposable
     /// <summary>A name for a new run: the prefix, a dot and 32 hexadecimal digits.</summary>
     public static string NewName(string prefix) => $"{prefix}.{Guid.NewGuid():N}";
 
+    /// <summary>The SID Windows gives the AppContainer <paramref name="name"/>, whether or not its profile exists: it
+    /// follows from the name alone.</summary>
+    public static SecurityIdentifier SidOf(string name)
+    {
+        var result = NativeMethods.DeriveAppContainerSidFromAppContainerName(name, out var sid);
+        if (result < 0)
+            throw new Win32Exception(result, $"Windows could not derive the SID of the AppContainer {name} (0x{result:X8}).");
+        try
+        {
+            return new SecurityIdentifier(sid);
+        }
+        finally
+        {
+            NativeMethods.FreeSid(sid);
+        }
+    }
+
     public static AppContainerProfile Create(string name)
     {
         var result = NativeMethods.CreateAppContainerProfile(

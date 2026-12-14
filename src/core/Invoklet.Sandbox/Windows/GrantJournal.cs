@@ -47,8 +47,9 @@ internal sealed class GrantJournal : IDisposable
     }
 
     /// <summary>Cleans up after every run whose journal no process holds any more. A journal whose cleanup fails stays
-    /// for the next try.</summary>
-    public static void Sweep(string folder, Action<JournalEntry> cleanUp)
+    /// for the next try. A journal that is not named for its profile, or that <paramref name="isOwn"/> rejects, is left
+    /// alone and nothing it names is touched.</summary>
+    public static void Sweep(string folder, Func<JournalEntry, bool> isOwn, Action<JournalEntry> cleanUp)
     {
         if (!Directory.Exists(folder))
             return;
@@ -72,6 +73,11 @@ internal sealed class GrantJournal : IDisposable
 
             if (entry is not null)
             {
+                if (!string.Equals(Path.GetFileName(file), entry.ProfileName + Extension, StringComparison.OrdinalIgnoreCase)
+                    || !isOwn(entry))
+                {
+                    continue;
+                }
                 try
                 {
                     cleanUp(entry);
@@ -115,6 +121,31 @@ internal sealed class GrantJournal : IDisposable
 /// every path it may have been granted.</summary>
 internal sealed record JournalEntry(string ProfileName, string Sid, string TemporaryFolder, IReadOnlyList<string> Paths)
 {
+    /// <summary>How the name of every run's temporary folder starts.</summary>
+    public const string TemporaryFolderPrefix = "invoklet-sandbox-";
+
+    /// <summary>Whether the entry has the shape a run of the sandbox with <paramref name="profilePrefix"/> writes: the
+    /// profile name is the prefix, a dot and 32 hexadecimal digits, and the temporary folder is a folder named
+    /// <see cref="TemporaryFolderPrefix"/>… directly in <paramref name="temporaryRoot"/>. The SID is checked by the
+    /// caller, which can derive it.</summary>
+    public bool IsOwnedBy(string profilePrefix, string temporaryRoot)
+    {
+        var suffix = ProfileName.StartsWith(profilePrefix + ".", StringComparison.Ordinal)
+            ? ProfileName[(profilePrefix.Length + 1)..]
+            : string.Empty;
+        if (suffix.Length != 32 || !suffix.All(char.IsAsciiHexDigitLower))
+            return false;
+        if (!Path.IsPathFullyQualified(TemporaryFolder))
+            return false;
+        var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(TemporaryFolder));
+        var parent = Path.GetDirectoryName(folder);
+        return parent is not null
+               && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(temporaryRoot)), parent,
+                   StringComparison.OrdinalIgnoreCase)
+               && Path.GetFileName(folder).StartsWith(TemporaryFolderPrefix, StringComparison.OrdinalIgnoreCase)
+               && Path.GetFileName(folder).Length > TemporaryFolderPrefix.Length;
+    }
+
     public string ToText() =>
         string.Join('\n', new[] { ProfileName, Sid, TemporaryFolder }.Concat(Paths)) + "\n";
 

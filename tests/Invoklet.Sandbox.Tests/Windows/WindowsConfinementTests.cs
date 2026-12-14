@@ -52,10 +52,11 @@ public sealed class WindowsConfinementTests : ConfinementTests
         var journals = Directory.CreateTempSubdirectory("invoklet-sandbox-journals-").FullName;
         var before = AccessList(fixture.Granted);
         var name = AppContainerProfile.NewName("Invoklet.Sandbox.Test");
+        var runFolder = Directory.CreateTempSubdirectory(JournalEntry.TemporaryFolderPrefix).FullName;
         using (var profile = AppContainerProfile.Create(name))
         {
             WindowsAcl.Grant(new WindowsGrant(fixture.Granted, WindowsAccess.Modify), profile.Sid);
-            var entry = new JournalEntry(name, profile.Sid.Value, Path.Combine(fixture.Root, "gone"), [fixture.Granted]);
+            var entry = new JournalEntry(name, profile.Sid.Value, runFolder, [fixture.Granted]);
             GrantJournal.Open(journals, entry).Abandon();
         }
         var sut = new WindowsSandbox(new WindowsSystem(), "Invoklet.Sandbox.Test", journals);
@@ -65,8 +66,56 @@ public sealed class WindowsConfinementTests : ConfinementTests
 
         // Assert
         Assert.Equal(before, AccessList(fixture.Granted));
+        Assert.False(Directory.Exists(runFolder));
         Assert.Empty(Directory.GetFiles(journals));
         Directory.Delete(journals);
+    }
+
+    [Fact]
+    public void SweepOrphans_JournalNamingAFolderOfAnotherKind_LeavesEverythingAlone()
+    {
+        // Arrange
+        CreateSandbox();
+        using var fixture = new ConfinementFixture();
+        var journals = Directory.CreateTempSubdirectory("invoklet-sandbox-journals-").FullName;
+        var name = AppContainerProfile.NewName("Invoklet.Sandbox.Test");
+        using (var profile = AppContainerProfile.Create(name))
+        {
+            var entry = new JournalEntry(name, profile.Sid.Value, fixture.Other, []);
+            GrantJournal.Open(journals, entry).Abandon();
+        }
+        var sut = new WindowsSandbox(new WindowsSystem(), "Invoklet.Sandbox.Test", journals);
+
+        // Act
+        sut.SweepOrphans();
+
+        // Assert
+        Assert.True(File.Exists(fixture.OtherFile));
+        Assert.Single(Directory.GetFiles(journals));
+        AppContainerProfile.Delete(name);
+        Directory.Delete(journals, recursive: true);
+    }
+
+    [Fact]
+    public void SweepOrphans_JournalWithAnotherSid_LeavesEverythingAlone()
+    {
+        // Arrange
+        CreateSandbox();
+        var journals = Directory.CreateTempSubdirectory("invoklet-sandbox-journals-").FullName;
+        var runFolder = Directory.CreateTempSubdirectory(JournalEntry.TemporaryFolderPrefix).FullName;
+        var name = AppContainerProfile.NewName("Invoklet.Sandbox.Test");
+        var other = AppContainerProfile.SidOf(AppContainerProfile.NewName("Invoklet.Sandbox.Test"));
+        GrantJournal.Open(journals, new JournalEntry(name, other.Value, runFolder, [])).Abandon();
+        var sut = new WindowsSandbox(new WindowsSystem(), "Invoklet.Sandbox.Test", journals);
+
+        // Act
+        sut.SweepOrphans();
+
+        // Assert
+        Assert.True(Directory.Exists(runFolder));
+        Assert.Single(Directory.GetFiles(journals));
+        Directory.Delete(runFolder);
+        Directory.Delete(journals, recursive: true);
     }
 
     [Fact]
