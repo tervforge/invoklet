@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using Invoklet.Sandbox.Probe;
@@ -36,7 +37,20 @@ static async Task<int> RunAsync(string[] args)
             break;
         case (ProbeProtocol.Connect, 3):
             using (var client = new TcpClient())
-                await client.ConnectAsync(args[1], int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture));
+            {
+                try
+                {
+                    await client.ConnectAsync(args[1], int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture));
+                }
+                catch (SocketException exception) when (exception.SocketErrorCode is SocketError.TimedOut
+                                                         && IPAddress.TryParse(args[1], out var address)
+                                                         && IPAddress.IsLoopback(address))
+                {
+                    // Nothing on this machine leaves a loopback connection unanswered while the test listens, so a
+                    // timeout there is the sandbox dropping it: an AppContainer gets no refusal, its packets just go.
+                    throw new UnauthorizedAccessException("The connection to the loopback address was dropped.", exception);
+                }
+            }
             break;
         case (ProbeProtocol.Alloc, 2):
             Alloc(int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture));
@@ -148,7 +162,8 @@ static bool IsDenial(Exception exception) => exception switch
 {
     UnauthorizedAccessException or OutOfMemoryException => true,
     SocketException socket => socket.SocketErrorCode is SocketError.AccessDenied or SocketError.NetworkUnreachable,
-    Win32Exception win32 => win32.NativeErrorCode is 1 or 5 or 13, // EPERM, ERROR_ACCESS_DENIED, EACCES
+    // EPERM, ERROR_ACCESS_DENIED, EACCES, and ERROR_CHILD_PROCESS_BLOCKED on Windows when the job blocks children.
+    Win32Exception win32 => win32.NativeErrorCode is 1 or 5 or 13 or 367,
     IOException io => (io.HResult & 0xFFFF) is 1 or 5 or 13,
     _ => exception.InnerException is { } inner && IsDenial(inner),
 };
