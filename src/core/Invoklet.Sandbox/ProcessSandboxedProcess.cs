@@ -3,9 +3,22 @@ using System.Diagnostics;
 
 namespace Invoklet.Sandbox;
 
-/// <summary>A started <see cref="Process"/> seen as an <see cref="ISandboxedProcess"/>.</summary>
-internal sealed class ProcessSandboxedProcess(Process process) : ISandboxedProcess
+/// <summary>A started <see cref="Process"/> seen as an <see cref="ISandboxedProcess"/>. With a time limit it kills the
+/// process and its children when the limit runs out; <paramref name="cleanUp"/> runs once the process is disposed.</summary>
+internal sealed class ProcessSandboxedProcess : ISandboxedProcess
 {
+    private readonly Process process;
+    private readonly Timer? deadline;
+    private readonly Action? cleanUp;
+
+    public ProcessSandboxedProcess(Process process, TimeSpan? timeLimit = null, Action? cleanUp = null)
+    {
+        this.process = process;
+        this.cleanUp = cleanUp;
+        if (timeLimit is { } limit)
+            deadline = new Timer(_ => Kill(), null, limit, Timeout.InfiniteTimeSpan);
+    }
+
     public int Id => process.Id;
 
     public StreamWriter StandardInput => process.StandardInput;
@@ -47,6 +60,8 @@ internal sealed class ProcessSandboxedProcess(Process process) : ISandboxedProce
 
     public async ValueTask DisposeAsync()
     {
+        if (deadline is not null)
+            await deadline.DisposeAsync().ConfigureAwait(false);
         Kill();
         try
         {
@@ -56,5 +71,6 @@ internal sealed class ProcessSandboxedProcess(Process process) : ISandboxedProce
         {
         }
         process.Dispose();
+        cleanUp?.Invoke();
     }
 }

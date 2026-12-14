@@ -7,6 +7,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Invoklet.Sandbox</RootNamespace>
     <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The format of the policy the Linux and macOS launcher reads; one source file, so both sides always agree. -->
+    <Compile Include="..\Invoklet.Sandbox.Launcher\Protocol\LauncherPolicy.cs" Link="Launching\LauncherPolicy.cs" />
+  </ItemGroup>
 
 </Project>

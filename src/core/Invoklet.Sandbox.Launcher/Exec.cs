@@ -5,12 +5,6 @@ namespace Invoklet.Sandbox.Launcher;
 /// <summary>Turns the launcher's process into another program with <c>execv</c>.</summary>
 internal static partial class Exec
 {
-    /// <summary>The exit code of wrong arguments or an unsupported operating system.</summary>
-    public const int UsageExitCode = 126;
-
-    /// <summary>The exit code when the program could not be started, as a shell reports it.</summary>
-    public const int FailedExitCode = 127;
-
     /// <summary>Runs <paramref name="program"/> in place of this process with <paramref name="argv"/> as its argument
     /// vector (its first item is the program's own name). Returns errno only if that failed.</summary>
     public static unsafe int Replace(string program, IReadOnlyList<string> argv)

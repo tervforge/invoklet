@@ -31,6 +31,22 @@ public static class ProbeProtocol
     /// <summary><c>cwd</c>: prints the working folder.</summary>
     public const string Cwd = "cwd";
 
+    /// <summary><c>rename &lt;from&gt; &lt;to&gt;</c>: moves a file.</summary>
+    public const string Rename = "rename";
+
+    /// <summary><c>truncate &lt;path&gt;</c>: cuts a file to nothing by its path, with the truncate system call (Linux).</summary>
+    public const string Truncate = "truncate";
+
+    /// <summary><c>signal &lt;pid&gt;</c>: sends SIGCONT, which changes nothing for a running process, to another process
+    /// (Linux and macOS).</summary>
+    public const string Signal = "signal";
+
+    /// <summary><c>threads</c>: runs work on many threads at once with Parallel.For.</summary>
+    public const string Threads = "threads";
+
+    /// <summary><c>x32</c>: makes a system call in the x32 ABI's numbers (Linux on x64).</summary>
+    public const string X32 = "x32";
+
     /// <summary>Printed by <see cref="GetEnv"/> for a variable that is not set.</summary>
     public const string Unset = "<unset>";
 

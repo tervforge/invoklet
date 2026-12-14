@@ -47,7 +47,8 @@ runs:
           --filter "Category!=RealBuild&Platform!=Independent"
 
     # The sandbox launcher is NativeAOT: check that it publishes on this runner as it is, with no extra tools, and that
-    # the published binary starts a program. Linux and macOS only; Windows does not use it.
+    # the published binary runs (called without arguments it prints its usage and exits with 126). On Linux the sandbox
+    # tests also publish it and start programs through it. Linux and macOS only; Windows does not use it.
     - name: Sandbox launcher (Linux and macOS)
       if: runner.os != 'Windows'
       shell: bash
@@ -62,8 +63,10 @@ runs:
         esac
         out="$RUNNER_TEMP/sandbox-launcher"
         dotnet publish src/core/Invoklet.Sandbox.Launcher -c Release -r "$rid" -o "$out"
-        "$out/Invoklet.Sandbox.Launcher" "$(command -v dotnet)" --info > "$out/info.txt"
-        grep -q "Host" "$out/info.txt"
+        status=0
+        "$out/Invoklet.Sandbox.Launcher" 2> "$out/usage.txt" || status=$?
+        test "$status" -eq 126
+        grep -q "usage" "$out/usage.txt"
 
     # Both classes cover Windows cleanup of binaries that were just loaded.
     - name: Test (RealBuild cleanup, Windows)

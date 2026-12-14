@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using Invoklet.Sandbox.Probe;
 
 try
@@ -21,7 +22,7 @@ catch (Exception exception)
 static async Task<int> RunAsync(string[] args)
 {
     if (args.Length == 0)
-        throw new ArgumentException("No command; give read, write, exec, connect, alloc, spawn, wait, getenv or cwd.");
+        throw new ArgumentException("No command; see ProbeProtocol for the list.");
     switch (args[0], args.Length)
     {
         case (ProbeProtocol.Read, 2):
@@ -52,6 +53,22 @@ static async Task<int> RunAsync(string[] args)
         case (ProbeProtocol.Cwd, 1):
             Console.WriteLine(Environment.CurrentDirectory);
             break;
+        case (ProbeProtocol.Rename, 3):
+            File.Move(args[1], args[2]);
+            break;
+        case (ProbeProtocol.Truncate, 2):
+            Native.Check(Native.Truncate(args[1], 0), "truncate");
+            break;
+        case (ProbeProtocol.Signal, 2):
+            Native.Check(Native.Kill(int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture), 18), "kill");
+            break;
+        case (ProbeProtocol.Threads, 1):
+            Threads();
+            break;
+        case (ProbeProtocol.X32, 1):
+            // getpid (39) with the x32 bit set.
+            Native.Check((int)Native.Syscall(0x40000000 + 39), "x32 getpid");
+            break;
         default:
             throw new ArgumentException($"Unknown command or wrong number of arguments: {string.Join(' ', args)}");
     }
@@ -69,6 +86,18 @@ static async Task ExecAsync(string program, string[] arguments)
     await process.WaitForExitAsync();
     if (process.ExitCode != 0)
         throw new InvalidOperationException($"{program} exited with {process.ExitCode}.");
+}
+
+static void Threads()
+{
+    var seen = new System.Collections.Concurrent.ConcurrentDictionary<int, bool>();
+    Parallel.For(0, 256, new ParallelOptions { MaxDegreeOfParallelism = 16 }, _ =>
+    {
+        seen[Environment.CurrentManagedThreadId] = true;
+        Thread.Sleep(5);
+    });
+    if (seen.Count < 2)
+        throw new InvalidOperationException("Parallel.For ran on one thread only.");
 }
 
 static void Alloc(int megabytes)
@@ -123,3 +152,23 @@ static bool IsDenial(Exception exception) => exception switch
     IOException io => (io.HResult & 0xFFFF) is 1 or 5 or 13,
     _ => exception.InnerException is { } inner && IsDenial(inner),
 };
+
+/// <summary>The few system calls the probe makes directly, on Linux and macOS.</summary>
+internal static partial class Native
+{
+    [LibraryImport("libc", EntryPoint = "truncate", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    public static partial int Truncate(string path, long length);
+
+    [LibraryImport("libc", EntryPoint = "kill", SetLastError = true)]
+    public static partial int Kill(int pid, int signal);
+
+    [LibraryImport("libc", EntryPoint = "syscall", SetLastError = true)]
+    public static partial long Syscall(long number);
+
+    /// <summary>Turns a failed call into the exception .NET would throw, so a refusal counts as denied.</summary>
+    public static void Check(int result, string call)
+    {
+        if (result < 0)
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), $"{call} failed");
+    }
+}

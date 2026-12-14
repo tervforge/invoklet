@@ -1,0 +1,154 @@
+using Xunit;
+
+namespace Invoklet.Sandbox.Tests.Linux;
+
+[Trait("Platform", "Independent")]
+public sealed class LinuxProbeTests
+{
+    [Fact]
+    public void Probe_KernelWithEverything_IsSupported()
+    {
+        // Arrange
+        var fixture = new LinuxProbeFixture();
+        var sut = fixture.CreateSut();
+
+        // Act
+        var support = sut.Probe(SandboxPolicy.DenyAll, LinuxProbeFixture.LauncherPath);
+
+        // Assert
+        Assert.True(support.IsSupported);
+    }
+
+    [Fact]
+    public void Probe_NoLandlock_ReportsIsolationGapNamingLandlock()
+    {
+        // Arrange
+        var fixture = new LinuxProbeFixture();
+        fixture.Kernel.Setup(kernel => kernel.LandlockAbi()).Returns(0);
+        var sut = fixture.CreateSut();
+
+        // Act
+        var support = sut.Probe(SandboxPolicy.DenyAll, LinuxProbeFixture.LauncherPath);
+
+        // Assert
+        var gap = Assert.Single(support.Gaps);
+        Assert.Equal(SandboxCapability.Isolation, gap.Capability);
+        Assert.Contains("Landlock", gap.Reason, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Probe_OldLandlock_IsSupported(int abi)
+    {
+        // Arrange
+        var fixture = new LinuxProbeFixture();
+        fixture.Kernel.Setup(kernel => kernel.LandlockAbi()).Returns(abi);
+        var sut = fixture.CreateSut();
+
+        // Act
+        var support = sut.Probe(SandboxPolicy.DenyAll, LinuxProbeFixture.LauncherPath);
+
+        // Assert
+        Assert.True(support.IsSupported);
+    }
+
+    [Fact]
+    public void Probe_NoSeccomp_ReportsIsolationGap()
+    {
+        // Arrange
+        var fixture = new LinuxProbeFixture();
+        fixture.Kernel.Setup(kernel => kernel.HasSeccompFilter()).Returns(false);
+        var sut = fixture.CreateSut();
+
+        // Act
+        var support = sut.Probe(SandboxPolicy.DenyAll, LinuxProbeFixture.LauncherPath);
+
+        // Assert
+        var gap = Assert.Single(support.Gaps);
+        Assert.Equal(SandboxCapability.Isolation, gap.Capability);
+        Assert.Contains("seccomp", gap.Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Probe_UnknownArchitecture_ReportsIsolationGap()
+    {
+        // Arrange
+        var fixture = new LinuxProbeFixture();
+        fixture.Kernel.SetupGet(kernel => kernel.Architecture).Returns(System.Runtime.InteropServices.Architecture.RiscV64);
+        var sut = fixture.CreateSut();
+
+        // Act
+        var support = sut.Probe(SandboxPolicy.DenyAll, LinuxProbeFixture.LauncherPath);
+
+        // Assert
+        var gap = Assert.Single(support.Gaps);
+        Assert.Contains("RiscV64", gap.Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Probe_LauncherMissing_ReportsIsolationGapWithItsPath()
+    {
+        // Arrange
+        var fixture = new LinuxProbeFixture { LauncherExists = false };
+        var sut = fixture.CreateSut();
+
+        // Act
+        var support = sut.Probe(SandboxPolicy.DenyAll, LinuxProbeFixture.LauncherPath);
+
+        // Assert
+        var gap = Assert.Single(support.Gaps);
+        Assert.Equal(SandboxCapability.Isolation, gap.Capability);
+        Assert.Contains(LinuxProbeFixture.LauncherPath, gap.Reason, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(ProcessAccess.Listed)]
+    [InlineData(ProcessAccess.Any)]
+    public void Probe_ProcessLimitWithProcessesAllowed_ReportsProcessLimitGap(ProcessAccess processAccess)
+    {
+        // Arrange
+        var sut = new LinuxProbeFixture().CreateSut();
+        var policy = LinuxProbeFixture.Policy(processAccess, processLimit: 4);
+
+        // Act
+        var support = sut.Probe(policy, LinuxProbeFixture.LauncherPath);
+
+        // Assert
+        var gap = Assert.Single(support.Gaps);
+        Assert.Equal(SandboxCapability.ProcessLimit, gap.Capability);
+    }
+
+    [Fact]
+    public void Probe_ProcessLimitWithNoProcesses_IsSupported()
+    {
+        // Arrange
+        var sut = new LinuxProbeFixture().CreateSut();
+        var policy = LinuxProbeFixture.Policy(ProcessAccess.None, processLimit: 4);
+
+        // Act
+        var support = sut.Probe(policy, LinuxProbeFixture.LauncherPath);
+
+        // Assert
+        Assert.True(support.IsSupported);
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(3, 3)]
+    [InlineData(6, 6)]
+    [InlineData(7, 6)]
+    public void UsableAbi_KernelAbi_IsCappedAtNewestKnown(int kernelAbi, int expected)
+    {
+        // Arrange
+        var fixture = new LinuxProbeFixture();
+        fixture.Kernel.Setup(kernel => kernel.LandlockAbi()).Returns(kernelAbi);
+        var sut = fixture.CreateSut();
+
+        // Act
+        var abi = sut.UsableAbi();
+
+        // Assert
+        Assert.Equal(expected, abi);
+    }
+}

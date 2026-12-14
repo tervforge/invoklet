@@ -1,0 +1,53 @@
+using System.Runtime.InteropServices;
+
+namespace Invoklet.Sandbox.Launcher.Linux;
+
+/// <summary>The libc calls the Linux launcher needs. The kernel interfaces with no libc wrapper (Landlock) go through
+/// <c>syscall</c>; its numbers are the same on x64 and arm64.</summary>
+internal static partial class LibC
+{
+    public const long LandlockCreateRuleset = 444;
+    public const long LandlockAddRule = 445;
+    public const long LandlockRestrictSelf = 446;
+
+    public const int PrSetSeccomp = 22;
+    public const int PrSetNoNewPrivs = 38;
+
+    public const int OPath = 0x200000;
+    public const int OCloexec = 0x80000;
+
+    public const int RlimitData = 2;
+    public const int RlimitCore = 4;
+
+    [LibraryImport("libc", EntryPoint = "syscall", SetLastError = true)]
+    public static partial long Syscall(long number, nint first, nint second, nint third);
+
+    [LibraryImport("libc", EntryPoint = "syscall", SetLastError = true)]
+    public static partial long Syscall(long number, nint first, nint second, nint third, nint fourth);
+
+    [LibraryImport("libc", EntryPoint = "prctl", SetLastError = true)]
+    public static partial int Prctl(int option, nuint second, nuint third, nuint fourth, nuint fifth);
+
+    [LibraryImport("libc", EntryPoint = "open", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    public static partial int Open(string path, int flags);
+
+    [LibraryImport("libc", EntryPoint = "close", SetLastError = true)]
+    public static partial int Close(int fd);
+
+    [LibraryImport("libc", EntryPoint = "getpid")]
+    public static partial int GetPid();
+
+    [LibraryImport("libc", EntryPoint = "setrlimit", SetLastError = true)]
+    public static partial int SetRlimit(int resource, in Rlimit limit);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rlimit
+    {
+        public ulong Current;
+        public ulong Maximum;
+    }
+
+    /// <summary>The error of the last call as text, for the line the launcher prints.</summary>
+    public static string LastError() =>
+        $"{Marshal.GetPInvokeErrorMessage(Marshal.GetLastPInvokeError())} (errno {Marshal.GetLastPInvokeError()})";
+}

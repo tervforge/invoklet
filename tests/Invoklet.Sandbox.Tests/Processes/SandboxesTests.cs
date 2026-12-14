@@ -20,9 +20,24 @@ public sealed class SandboxesTests
     }
 
     [Fact]
-    public void ForCurrentOs_BeforeAnyOsIsBuilt_RefusesWithReason()
+    public void ForCurrentOs_OnLinux_IsTheLinuxSandbox()
     {
         // Arrange
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Linux only.");
+
+        // Act
+        var sut = Sandboxes.ForCurrentOs();
+
+        // Assert
+        Assert.Equal("linux", sut.Name);
+        Assert.True(sut.Isolates);
+    }
+
+    [Fact]
+    public void ForCurrentOs_OnOsNotBuiltYet_RefusesWithReason()
+    {
+        // Arrange
+        Assert.SkipWhen(OperatingSystem.IsLinux(), "The Linux sandbox is built.");
         var sut = Sandboxes.ForCurrentOs();
 
         // Act

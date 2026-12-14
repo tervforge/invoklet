@@ -1,4 +1,5 @@
 using Invoklet.Sandbox.Probe;
+using Xunit;
 
 namespace Invoklet.Sandbox.Tests.Infrastructure;
 
@@ -31,9 +32,14 @@ internal static class ProbeRunner
         return startInfo;
     }
 
+    /// <summary>Runs the probe, or skips the test when the sandbox cannot enforce the policy on this machine, as for
+    /// a process limit on Linux: the contract is about what a sandbox enforces, and its probe says what that is.</summary>
     public static async Task<ProbeResult> RunAsync(
         ISandbox sandbox, SandboxPolicy policy, SandboxStartInfo startInfo, CancellationToken cancellationToken)
     {
+        var support = sandbox.Probe(policy);
+        if (!support.IsSupported)
+            Assert.Skip($"{sandbox.Name} cannot enforce this policy here: {string.Join(" ", support.Gaps.Select(gap => gap.Reason))}");
         await using var process = sandbox.Start(startInfo, policy);
         process.StandardInput.Close();
         var output = process.StandardOutput.ReadToEndAsync(cancellationToken);

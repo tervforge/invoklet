@@ -21,4 +21,24 @@
     <!-- The rule-breaker the contract tests start; referenced for its protocol constants and so its build lands here. -->
     <ProjectReference Include="..\fixtures\sandbox\Invoklet.Sandbox.Probe\Invoklet.Sandbox.Probe.csproj" />
   </ItemGroup>
+
+  <!-- On Linux the sandbox starts every program through its NativeAOT launcher, which it looks for beside its own
+       assembly. Publish it for this machine into its own artifacts folder, so it does not share obj with the
+       solution's build of the same project, and copy the binary next to Invoklet.Sandbox.dll in the test output. -->
+  <PropertyGroup>
+    <SandboxLauncherProject>$(MSBuildThisFileDirectory)../../src/core/Invoklet.Sandbox.Launcher/Invoklet.Sandbox.Launcher.csproj</SandboxLauncherProject>
+    <SandboxLauncherArtifacts>$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath)sandbox-launcher</SandboxLauncherArtifacts>
+    <SandboxLauncherPublished>$(SandboxLauncherArtifacts)/out/Invoklet.Sandbox.Launcher</SandboxLauncherPublished>
+  </PropertyGroup>
+  <Target Name="PublishSandboxLauncher" AfterTargets="Build" Condition="$([MSBuild]::IsOSPlatform('Linux'))"
+          Inputs="@(SandboxLauncherSource)" Outputs="$(SandboxLauncherPublished)">
+    <Exec Command="dotnet publish &quot;$(SandboxLauncherProject)&quot; -c $(Configuration) -r $(NETCoreSdkPortableRuntimeIdentifier) --artifacts-path &quot;$(SandboxLauncherArtifacts)&quot; -o &quot;$(SandboxLauncherArtifacts)/out&quot; -nologo -v quiet" />
+  </Target>
+  <Target Name="CopySandboxLauncher" AfterTargets="PublishSandboxLauncher" Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+    <Copy SourceFiles="$(SandboxLauncherPublished)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+  <ItemGroup>
+    <SandboxLauncherSource Include="$(MSBuildThisFileDirectory)../../src/core/Invoklet.Sandbox.Launcher/**/*.cs;$(SandboxLauncherProject)"
+                           Exclude="$(MSBuildThisFileDirectory)../../src/core/Invoklet.Sandbox.Launcher/obj/**;$(MSBuildThisFileDirectory)../../src/core/Invoklet.Sandbox.Launcher/bin/**" />
+  </ItemGroup>
 </Project>
