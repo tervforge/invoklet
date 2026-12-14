@@ -4,9 +4,9 @@ using Invoklet.Sandbox.Launching;
 namespace Invoklet.Sandbox.MacOS;
 
 /// <summary>
-/// The macOS sandbox: starts the program through the launcher, which applies a Seatbelt profile to its own process with
-/// <c>sandbox_init_with_parameters</c> and then becomes the program with execv. The process the caller sees is the
-/// program itself, with the launcher's process id.
+/// The macOS sandbox: starts the program through the launcher, whose confined copy applies a Seatbelt profile to its own
+/// process with <c>sandbox_init_with_parameters</c> and then becomes the program with execve. The process the caller
+/// sees is the outer launcher, which supervises the program's process group and exits with the program's exit code.
 /// </summary>
 [SupportedOSPlatform("macos")]
 internal sealed class MacSandbox : SandboxBase

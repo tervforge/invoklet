@@ -55,14 +55,22 @@ internal sealed class LauncherFixture : IDisposable
     public static async Task<(int ExitCode, string Errors)> RunLauncherAsync(
         CancellationToken cancellationToken, params string[] arguments)
     {
+        var (exitCode, _, errors) = await RunLauncherWithOutputAsync(cancellationToken, arguments);
+        return (exitCode, errors);
+    }
+
+    /// <summary>Runs the launcher and returns its exit code, standard output and standard error.</summary>
+    public static async Task<(int ExitCode, string Output, string Errors)> RunLauncherWithOutputAsync(
+        CancellationToken cancellationToken, params string[] arguments)
+    {
         var startInfo = new ProcessStartInfo(LauncherPath) { RedirectStandardError = true, RedirectStandardOutput = true };
         foreach (var argument in arguments)
             startInfo.ArgumentList.Add(argument);
         using var process = Process.Start(startInfo)!;
         var errors = process.StandardError.ReadToEndAsync(cancellationToken);
-        _ = process.StandardOutput.ReadToEndAsync(cancellationToken);
+        var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
         await process.WaitForExitAsync(cancellationToken);
-        return (process.ExitCode, await errors);
+        return (process.ExitCode, await output, await errors);
     }
 
     public void Dispose()

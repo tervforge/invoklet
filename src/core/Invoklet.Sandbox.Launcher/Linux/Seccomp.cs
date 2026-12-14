@@ -4,7 +4,8 @@ using Invoklet.Sandbox.Launching;
 namespace Invoklet.Sandbox.Launcher.Linux;
 
 /// <summary>
-/// Closes what Landlock does not cover with a seccomp filter: new processes, sockets, signals to other processes and
+/// Closes what Landlock does not cover with a seccomp filter: new processes, sockets, signals to other processes,
+/// changes to a file's mode, owner, times and extended attributes, and
 /// the calls a script never needs (debugging other processes, mounts, namespaces, kernel keys, io_uring). A denied call
 /// returns an error instead of killing the process, so the script sees an ordinary .NET exception. A call made with
 /// another architecture's numbers is refused outright.
@@ -65,6 +66,11 @@ internal static unsafe class Seccomp
         }
 
         foreach (var number in table.AlwaysDenied)
+            Deny(filter, number, Eperm);
+
+        // Landlock cannot tell these apart by folder, so they are refused everywhere, the writable folders included.
+        // EPERM is what a file system that cannot store a mode answers, and .NET's File.Copy accepts it.
+        foreach (var number in table.ChangeMetadata)
             Deny(filter, number, Eperm);
 
         // glibc tries clone3 first and falls back to clone, whose flags a filter can read.

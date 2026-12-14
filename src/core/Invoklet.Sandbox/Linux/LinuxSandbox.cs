@@ -4,9 +4,9 @@ using Invoklet.Sandbox.Launching;
 namespace Invoklet.Sandbox.Linux;
 
 /// <summary>
-/// The Linux sandbox: starts the program through the launcher, which confines its own process with Landlock and
-/// seccomp and then becomes the program with execv. The process the caller sees is the program itself, with the
-/// launcher's process id.
+/// The Linux sandbox: starts the program through the launcher, whose confined copy confines its own process with
+/// Landlock and seccomp and then becomes the program with execve. The process the caller sees is the outer launcher,
+/// which supervises the program's process group and exits with the program's exit code.
 /// </summary>
 [SupportedOSPlatform("linux")]
 internal sealed class LinuxSandbox : SandboxBase

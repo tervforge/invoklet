@@ -119,6 +119,37 @@ public sealed class LinuxProbeTests
         Assert.Equal(SandboxCapability.ProcessLimit, gap.Capability);
     }
 
+    [Theory]
+    [InlineData(ProcessAccess.Listed)]
+    [InlineData(ProcessAccess.Any)]
+    public void Probe_MemoryLimitWithProcessesAllowed_ReportsMemoryLimitGap(ProcessAccess processAccess)
+    {
+        // Arrange
+        var sut = new LinuxProbeFixture().CreateSut();
+        var policy = LinuxProbeFixture.Policy(processAccess, memoryLimit: 64L * 1024 * 1024);
+
+        // Act
+        var support = sut.Probe(policy, LinuxProbeFixture.LauncherPath);
+
+        // Assert
+        var gap = Assert.Single(support.Gaps);
+        Assert.Equal(SandboxCapability.MemoryLimit, gap.Capability);
+    }
+
+    [Fact]
+    public void Probe_MemoryLimitWithNoProcesses_IsSupported()
+    {
+        // Arrange
+        var sut = new LinuxProbeFixture().CreateSut();
+        var policy = LinuxProbeFixture.Policy(ProcessAccess.None, memoryLimit: 64L * 1024 * 1024);
+
+        // Act
+        var support = sut.Probe(policy, LinuxProbeFixture.LauncherPath);
+
+        // Assert
+        Assert.True(support.IsSupported);
+    }
+
     [Fact]
     public void Probe_ProcessLimitWithNoProcesses_IsSupported()
     {

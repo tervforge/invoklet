@@ -37,6 +37,15 @@ public static class ProbeProtocol
     /// <summary><c>truncate &lt;path&gt;</c>: cuts a file to nothing by its path, with the truncate system call (Linux).</summary>
     public const string Truncate = "truncate";
 
+    /// <summary><c>chmod &lt;path&gt;</c>: lets everyone write the file, by its path (Linux and macOS).</summary>
+    public const string ChangeMode = "chmod";
+
+    /// <summary><c>touch &lt;path&gt;</c>: sets the file's last write time to 2000-01-01, by its path.</summary>
+    public const string Touch = "touch";
+
+    /// <summary><c>copy &lt;from&gt; &lt;to&gt;</c>: copies a file with File.Copy, which also copies its mode.</summary>
+    public const string Copy = "copy";
+
     /// <summary><c>signal &lt;pid&gt;</c>: sends SIGCONT, which changes nothing for a running process, to another process
     /// (Linux and macOS).</summary>
     public const string Signal = "signal";

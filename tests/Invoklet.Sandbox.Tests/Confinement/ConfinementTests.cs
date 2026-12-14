@@ -20,6 +20,19 @@ public abstract class ConfinementTests
     /// <summary>Whether the probe can make the POSIX calls truncate and kill here; false on Windows.</summary>
     protected virtual bool HasPosixCalls => true;
 
+    /// <summary>Whether the sandbox kills what the program leaves running as soon as the program exits, as the Linux and
+    /// macOS launcher does; elsewhere that waits for dispose.</summary>
+    protected virtual bool StopsTheRunWhenTheProgramExits => false;
+
+    /// <summary>Waits up to ten seconds for <paramref name="id"/> to be gone.</summary>
+    private static async Task<bool> IsGoneSoonAsync(int id)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (IsRunning(id) && DateTime.UtcNow < deadline)
+            await Task.Delay(100, Token);
+        return !IsRunning(id);
+    }
+
     /// <summary>Whether <paramref name="id"/> is a live process; a zombie waiting for its new parent counts as gone.</summary>
     private static bool IsRunning(int id)
     {
@@ -49,6 +62,10 @@ public abstract class ConfinementTests
             return false;
         }
     }
+
+    /// <summary>The file's Unix mode; none on Windows, where the tests that read it skip.</summary>
+    private static UnixFileMode ModeOf(string path) =>
+        OperatingSystem.IsWindows() ? UnixFileMode.None : File.GetUnixFileMode(path);
 
     protected static string TestProcessId => Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
@@ -158,6 +175,61 @@ public abstract class ConfinementTests
     }
 
     [Fact]
+    public async Task ChangeMode_ReadOnlyFile_IsDenied()
+    {
+        // Arrange
+        Assert.SkipUnless(HasPosixCalls, "Unix file modes do not exist on this system.");
+        using var fixture = new ConfinementFixture();
+        var sut = CreateSandbox();
+        var policy = ProbeRunner.MinimalPolicy().AllowRead(fixture.Other).Build();
+        var before = ModeOf(fixture.OtherFile);
+
+        // Act
+        var result = await ProbeRunner.RunAsync(sut, policy, fixture.Granted, Token,
+            ProbeProtocol.ChangeMode, fixture.OtherFile);
+
+        // Assert
+        Assert.True(result.WasDenied, result.Output);
+        Assert.Equal(before, ModeOf(fixture.OtherFile));
+    }
+
+    [Fact]
+    public async Task Touch_ReadOnlyFile_IsDenied()
+    {
+        // Arrange
+        using var fixture = new ConfinementFixture();
+        var sut = CreateSandbox();
+        var policy = ProbeRunner.MinimalPolicy().AllowRead(fixture.Other).Build();
+        var before = File.GetLastWriteTimeUtc(fixture.OtherFile);
+
+        // Act
+        var result = await ProbeRunner.RunAsync(sut, policy, fixture.Granted, Token,
+            ProbeProtocol.Touch, fixture.OtherFile);
+
+        // Assert
+        Assert.True(result.WasDenied, result.Output);
+        Assert.Equal(before, File.GetLastWriteTimeUtc(fixture.OtherFile));
+    }
+
+    [Fact]
+    public async Task Copy_IntoTheWritableFolder_Works()
+    {
+        // Arrange
+        using var fixture = new ConfinementFixture();
+        var sut = CreateSandbox();
+        var policy = ProbeRunner.MinimalPolicy().AllowWrite(fixture.Granted).Build();
+        var copy = Path.Combine(fixture.Granted, "copy.txt");
+
+        // Act
+        var result = await ProbeRunner.RunAsync(sut, policy, fixture.Granted, Token,
+            ProbeProtocol.Copy, fixture.GrantedFile, copy);
+
+        // Assert
+        Assert.True(result.Worked, result.Output);
+        Assert.Equal("granted", await File.ReadAllTextAsync(copy, Token));
+    }
+
+    [Fact]
     public async Task Signal_ProcessOutsideTheSandbox_IsDenied()
     {
         // Arrange
@@ -191,14 +263,32 @@ public abstract class ConfinementTests
             await process.WaitForExitAsync(Token);
             Assert.Equal(0, process.ExitCode);
             child = int.Parse(output.Split('\n')[0].Trim(), System.Globalization.CultureInfo.InvariantCulture);
-            Assert.True(IsRunning(child), $"The child {child} should still run once the program has exited.");
         }
 
         // Assert
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (IsRunning(child) && DateTime.UtcNow < deadline)
-            await Task.Delay(100, Token);
-        Assert.False(IsRunning(child), $"The child {child} still runs after the sandboxed process was disposed.");
+        Assert.True(await IsGoneSoonAsync(child), $"The child {child} still runs after the sandboxed process was disposed.");
+    }
+
+    [Fact]
+    public async Task Exit_ProgramLeavesAChildRunning_KillsTheChildBeforeDispose()
+    {
+        // Arrange
+        Assert.SkipUnless(StopsTheRunWhenTheProgramExits, "This sandbox stops what the program leaves running on dispose.");
+        using var fixture = new ConfinementFixture();
+        var sut = CreateSandbox();
+        var policy = ProbeRunner.MinimalPolicy().AllowAnyProcess().Build();
+        var startInfo = ProbeRunner.StartInfo(fixture.Granted, ProbeProtocol.Orphan);
+        await using var process = sut.Start(startInfo, policy);
+        process.StandardInput.Close();
+
+        // Act
+        var output = await process.StandardOutput.ReadToEndAsync(Token);
+        await process.WaitForExitAsync(Token);
+
+        // Assert
+        Assert.Equal(0, process.ExitCode);
+        var child = int.Parse(output.Split('\n')[0].Trim(), System.Globalization.CultureInfo.InvariantCulture);
+        Assert.True(await IsGoneSoonAsync(child), $"The child {child} still runs after the program exited.");
     }
 
     [Fact]

@@ -18,6 +18,8 @@ public sealed class MacConfinementTests : ConfinementTests
         return new MacSandbox(new MacSystem(), LauncherFixture.LauncherPath);
     }
 
+    protected override bool StopsTheRunWhenTheProgramExits => true;
+
     [Fact]
     public async Task Signal_ProcessesGranted_ProcessOutsideIsStillDenied()
     {

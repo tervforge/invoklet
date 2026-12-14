@@ -4,7 +4,8 @@ namespace Invoklet.Sandbox;
 /// and everything it started, if they still run.</summary>
 public interface ISandboxedProcess : IAsyncDisposable
 {
-    /// <summary>The process id.</summary>
+    /// <summary>The id of the process the sandbox started: the program itself, or on Linux and macOS the launcher that
+    /// supervises it.</summary>
     int Id { get; }
 
     /// <summary>stdin as a text writer.</summary>

@@ -58,9 +58,12 @@ whole tree, `WaitForExitAsync`, `ExitCode`), so the launch of a script can switc
 
 The Linux sandbox starts `Invoklet.Sandbox.Launcher`, a small NativeAOT program that must sit beside
 `Invoklet.Sandbox.dll`. The module writes the policy, already turned into paths and switches, to a file only the user
-can read; the launcher reads and deletes it, starts a process group of its own, confines its own process and then
-becomes the program with `execve`. So the process the caller gets is the program itself, and everything it starts is
-confined the same way. The launcher itself starts with an empty environment, so nothing the script's environment sets
+can read. The launcher starts a copy of itself as the leader of a new process group and stays its parent. The copy
+reads and deletes the policy file, marks every inherited file descriptor but stdin, stdout and stderr close-on-exec,
+confines its own process and then becomes the program with `execve`, so everything the program starts is confined the
+same way. The process the caller gets is the outer launcher: it exits with the program's exit code (or 128 plus the
+signal that ended it), and when the program exits it kills whatever the program left running. So on Linux and macOS
+a run ends with its program, while on Windows what the program left running stops on dispose. The launcher itself starts with an empty environment, so nothing the script's environment sets
 (`LD_PRELOAD`, `DYLD_*`, `DOTNET_*`) acts on it before the policy is applied; the program's environment travels in the
 policy file and the launcher hands it over with `execve`. If the launcher
 cannot apply the policy, nothing of the program runs: it exits with `Sandboxes.SetupFailedExitCode` (125) and one line
@@ -74,8 +77,8 @@ whichever is missing. Only x64 has been run so far; the arm64 system call number
 | Read, write | Landlock rules on the granted paths. Writing covers creating, deleting, renaming and truncating. |
 | Run programs | Landlock's execute right on the program, the listed programs (or, for any process, everything it may read) and the dynamic loader; seccomp refuses `fork`, `vfork` and `clone` of a new process when no program is granted. Threads always work. |
 | Network | Without the grant seccomp refuses every socket. With it, TCP and UDP work, while Unix sockets stay refused, so the process cannot reach local services such as the Docker socket. |
-| Memory | Exact for .NET programs: the managed heap gets `DOTNET_GCHeapHardLimit`. Approximate for everything: `RLIMIT_DATA` is the limit plus 256 MB for the runtime's own memory. |
-| Time | When the time is up, or the run is disposed, the host kills the launcher's whole process group, which still reaches the children once the program itself has exited. Seccomp refuses `setpgid` and `setsid`, so no process of the run can leave the group. |
+| Memory | Exact for .NET programs: the managed heap gets `DOTNET_GCHeapHardLimit`. Approximate for everything: `RLIMIT_DATA` is the limit plus 256 MB for the runtime's own memory. It does not count shared memory (`memfd_create`, `/dev/shm`), which the .NET runtime itself needs, so a determined program can go past it. `RLIMIT_DATA` holds per process, so with programs granted a memory limit is a gap and `Start` refuses. |
+| Time | When the time is up, or the run is disposed, the host sends the launcher SIGTERM and the launcher kills the program's whole process group, which also reaches children whose parent has gone. The launcher keeps the program's exited process unreaped until that kill is done, so the group id cannot have gone to another group. Seccomp refuses `setpgid` and `setsid`, so no process of the run can leave the group. |
 | Process count | Not enforceable yet: it needs cgroups. With programs granted, a process limit is a gap and `Start` refuses. |
 
 Every confined process may also read what a program needs to start, and no user data: the shared library folders,
@@ -83,7 +86,10 @@ time zones, `/dev/urandom`, `/proc`, the cgroup limits and the processor list (a
 files and trusted certificates). It may write `/dev/null`. The full list, with a reason per line, is in
 `Linux/LinuxBaseProfile.cs`. Seccomp also refuses, whatever the policy: `ptrace` and reading other processes' memory,
 `mount` and new namespaces, `bpf`, kernel keys, `io_uring`, kernel modules, `userfaultfd`, the x32 system calls and
-system calls of another architecture.
+system calls of another architecture. It refuses changing a file's mode, owner, times or extended attributes (`chmod`,
+`chown`, `utimensat`, `setxattr` and their other forms) on every file, the writable folders included, because Landlock
+does not cover them and could otherwise not stop them on a file the process may only read. `File.Copy` still works: it
+ignores the refused mode, as it does on file systems that keep no modes.
 
 What depends on the kernel and the user:
 
@@ -113,7 +119,7 @@ without `sandbox_init_with_parameters`, and a missing launcher.
 | Run programs | `process-exec` on the program and the listed programs (or, for any process, `/bin`, `/usr/bin`, `/usr/libexec` and everything it may read); `process-fork` only when programs are granted. |
 | Network | Without the grant no socket can be made. With it, IP connections in and out work, and of the Unix sockets only mDNSResponder, which answers name lookups. |
 | Memory | Not enforceable: macOS does not enforce `RLIMIT_DATA`, and capping only the .NET heap would leave native memory and child processes unlimited, so a memory limit is a gap and `Start` refuses. |
-| Time | When the time is up, or the run is disposed, the host kills the launcher's whole process group, which still reaches the children once the program itself has exited. Seatbelt cannot stop a process from leaving the group with `setsid`, so a child that does so on purpose is not stopped. |
+| Time | As on Linux: the launcher kills the program's whole process group when the time is up, the run is disposed or the program exits. Seatbelt cannot stop a process from leaving the group with `setsid`, so a child that does so on purpose is not stopped. |
 | Process count | Not enforceable: macOS counts processes per user, not per sandbox. With programs granted, a process limit is a gap and `Start` refuses. |
 
 Every confined process may also read the system's libraries and frameworks, the dyld cache, ICU data, time zones and

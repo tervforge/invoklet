@@ -49,7 +49,7 @@ internal static class LauncherProcess
             }
             try
             {
-                return new ProcessSandboxedProcess(process, policy.TimeLimit, () => DeleteFolder(folder), processGroup: true);
+                return new ProcessSandboxedProcess(process, policy.TimeLimit, () => DeleteFolder(folder), launcher: true);
             }
             catch
             {

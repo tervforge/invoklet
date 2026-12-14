@@ -40,6 +40,12 @@ internal sealed class LinuxProbe(ILinuxKernel kernel, Func<string, bool> fileExi
             gaps.Add(new SandboxGap(SandboxCapability.ProcessLimit,
                 "Linux cannot limit how many processes a sandbox starts without cgroups, which the sandbox does not use yet."));
         }
+        if (policy.MemoryLimitBytes is not null && policy.ProcessAccess != ProcessAccess.None)
+        {
+            gaps.Add(new SandboxGap(SandboxCapability.MemoryLimit,
+                "Linux limits memory per process without cgroups (RLIMIT_DATA), so each started program gets the whole "
+                + "limit again; the sandbox does not use cgroups yet."));
+        }
         return gaps.Count == 0 ? SandboxSupport.Supported : SandboxSupport.Unsupported(gaps);
     }
 }

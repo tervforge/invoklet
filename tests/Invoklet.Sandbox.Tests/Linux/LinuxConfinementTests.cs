@@ -87,6 +87,25 @@ public sealed class LinuxConfinementTests : ConfinementTests
     }
 
     [Fact]
+    public async Task ChangeMode_WritableFolder_IsDeniedToo()
+    {
+        // Arrange
+        // Landlock does not cover a file's mode, owner, times or attributes, so seccomp refuses them everywhere.
+        var sut = CreateSandbox();
+        using var fixture = new ConfinementFixture();
+        var policy = ProbeRunner.MinimalPolicy().AllowWrite(fixture.Granted).Build();
+        var before = File.GetUnixFileMode(fixture.GrantedFile);
+
+        // Act
+        var result = await ProbeRunner.RunAsync(sut, policy, fixture.Granted, Token,
+            ProbeProtocol.ChangeMode, fixture.GrantedFile);
+
+        // Assert
+        Assert.True(result.WasDenied, result.Output);
+        Assert.Equal(before, File.GetUnixFileMode(fixture.GrantedFile));
+    }
+
+    [Fact]
     public async Task Truncate_WritableFolder_Works()
     {
         // Arrange
@@ -119,6 +138,8 @@ public sealed class LinuxConfinementTests : ConfinementTests
         // Assert
         Assert.True(result.WasDenied, result.Output);
     }
+
+    protected override bool StopsTheRunWhenTheProgramExits => true;
 
     [Fact]
     public async Task Signal_ProcessesGranted_ProcessOutsideIsStillDenied()

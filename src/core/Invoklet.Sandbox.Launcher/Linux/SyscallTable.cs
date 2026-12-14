@@ -12,9 +12,13 @@ internal sealed class SyscallTable
     public bool HasX32 { get; init; }
 
     /// <summary>Calls a script never needs: tracing and reading other processes, mounts, namespaces, BPF, kernel keys,
-    /// io_uring (which runs file and socket work past seccomp), kernel modules, file handles; and leaving the launcher's
-    /// process group (setpgid, setsid), so the host can always stop every process of the run at once.</summary>
+    /// io_uring (which runs file and socket work past seccomp), kernel modules, file handles; and leaving the process
+    /// group the launcher starts the program in (setpgid, setsid), so every process of the run can be stopped at once.</summary>
     public required uint[] AlwaysDenied { get; init; }
+
+    /// <summary>Calls that change a file's mode, owner, times or extended attributes, by path or by descriptor. Landlock
+    /// does not cover them at all, so without this a script could change them on any file it can see.</summary>
+    public required uint[] ChangeMetadata { get; init; }
 
     public required uint Clone { get; init; }
 
@@ -56,6 +60,9 @@ internal sealed class SyscallTable
         // setpgid, setsid.
         AlwaysDenied = [101, 310, 311, 165, 166, 155, 161, 272, 308, 321, 298, 250, 248, 249, 425, 426, 427, 246, 175,
             313, 176, 303, 304, 323, 109, 112],
+        // chmod, fchmod, chown, fchown, lchown, utime, utimes, futimesat, fchownat, fchmodat, utimensat, fchmodat2,
+        // setxattr, lsetxattr, fsetxattr, removexattr, lremovexattr, fremovexattr, setxattrat, removexattrat.
+        ChangeMetadata = [90, 91, 92, 93, 94, 132, 235, 261, 260, 268, 280, 452, 188, 189, 190, 197, 198, 199, 463, 466],
         Clone = 56,
         Clone3 = 435,
         Fork = [57, 58],
@@ -75,6 +82,9 @@ internal sealed class SyscallTable
         // The same calls as on x64, in arm64 numbers.
         AlwaysDenied = [117, 270, 271, 40, 39, 41, 51, 97, 268, 280, 241, 219, 217, 218, 425, 426, 427, 104, 105, 273,
             106, 264, 265, 282, 154, 157],
+        // fchmod, fchmodat, fchownat, fchown, utimensat, fchmodat2, setxattr, lsetxattr, fsetxattr, removexattr,
+        // lremovexattr, fremovexattr, setxattrat, removexattrat; arm64 has no older forms of these.
+        ChangeMetadata = [52, 53, 54, 55, 88, 452, 5, 6, 7, 14, 15, 16, 463, 466],
         Clone = 220,
         Clone3 = 435,
         Fork = [],

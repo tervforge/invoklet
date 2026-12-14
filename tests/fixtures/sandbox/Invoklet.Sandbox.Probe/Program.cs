@@ -73,6 +73,15 @@ static async Task<int> RunAsync(string[] args)
         case (ProbeProtocol.Truncate, 2):
             Native.Check(Native.Truncate(args[1], 0), "truncate");
             break;
+        case (ProbeProtocol.ChangeMode, 2) when !OperatingSystem.IsWindows():
+            File.SetUnixFileMode(args[1], File.GetUnixFileMode(args[1]) | UnixFileMode.OtherWrite);
+            break;
+        case (ProbeProtocol.Touch, 2):
+            File.SetLastWriteTimeUtc(args[1], new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            break;
+        case (ProbeProtocol.Copy, 3):
+            File.Copy(args[1], args[2]);
+            break;
         case (ProbeProtocol.Signal, 2):
             Native.Check(Native.Kill(int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture), 18), "kill");
             break;

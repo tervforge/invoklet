@@ -124,6 +124,93 @@ public sealed class LauncherTests
     }
 
     [Fact]
+    public async Task InheritedFileDescriptor_IsClosedBeforeTheProgramRuns()
+    {
+        // Arrange
+        // The shell opens a file the policy does not grant on descriptor 3 and then becomes the launcher, as a host that
+        // leaks a descriptor would. Reading through it would get past every file rule.
+        using var fixture = new LauncherFixture();
+        var secret = Path.Combine(fixture.Root, "secret.txt");
+        await File.WriteAllTextAsync(secret, "inherited secret\n", Token);
+        const string shell = "/bin/sh";
+        var policyFile = fixture.WritePolicy(LauncherFixture.PolicyFor(shell));
+        var startInfo = new System.Diagnostics.ProcessStartInfo(shell)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (var argument in new[]
+                 {
+                     "-c", "exec 3<\"$1\"; exec \"$2\" \"$3\" /bin/sh -c 'read line <&3; echo \"read: $line\"'", "sh",
+                     secret, LauncherFixture.LauncherPath, policyFile,
+                 })
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        // Act
+        using var process = System.Diagnostics.Process.Start(startInfo)!;
+        var errors = process.StandardError.ReadToEndAsync(Token);
+        var output = await process.StandardOutput.ReadToEndAsync(Token);
+        await process.WaitForExitAsync(Token);
+
+        // Assert
+        Assert.Contains("read:", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("inherited secret", output, StringComparison.Ordinal);
+        _ = await errors;
+    }
+
+    [Fact]
+    public async Task ExitCode_IsTheProgramsOwn()
+    {
+        // Arrange
+        using var fixture = new LauncherFixture();
+        const string shell = "/bin/sh";
+        var policyFile = fixture.WritePolicy(LauncherFixture.PolicyFor(shell));
+
+        // Act
+        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, policyFile, shell, "-c", "exit 42");
+
+        // Assert
+        Assert.True(exitCode == 42, errors);
+    }
+
+    [Fact]
+    public async Task SignalledProgram_ExitsWith128PlusTheSignal()
+    {
+        // Arrange
+        using var fixture = new LauncherFixture();
+        const string shell = "/bin/sh";
+        var policyFile = fixture.WritePolicy(LauncherFixture.PolicyFor(shell));
+
+        // Act
+        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, policyFile, shell, "-c", "kill -9 $$");
+
+        // Assert
+        Assert.True(exitCode == 128 + 9, errors);
+    }
+
+    [Fact]
+    public async Task Program_GetsSigpipeAtItsDefault()
+    {
+        // Arrange
+        // The launcher's own runtime ignores SIGPIPE; the program must get it back at its default.
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "The program reads its signal dispositions from /proc, which Linux has.");
+        using var fixture = new LauncherFixture();
+        const string shell = "/bin/sh";
+        var policyFile = fixture.WritePolicy(LauncherFixture.PolicyFor(shell));
+
+        // Act
+        var (exitCode, output, errors) = await LauncherFixture.RunLauncherWithOutputAsync(Token, policyFile, shell, "-c",
+            "while read -r name value; do if [ \"$name\" = SigIgn: ]; then echo \"$value\"; fi; done </proc/self/status");
+
+        // Assert
+        Assert.True(exitCode == 0, errors);
+        var ignored = Convert.ToUInt64(output.Trim(), 16);
+        Assert.Equal(0UL, ignored & (1UL << (13 - 1)));
+    }
+
+    [Fact]
     public async Task ProgramMissing_ExitsWithExecFailed()
     {
         // Arrange
