@@ -873,4 +873,45 @@ public class CodeTextEditorCompletionIntegrationTests
         // Assert
         Assert.Equal("var a = new System.Collections.Generic.List<string>();\na.", editor.Document.Text);
     }
+
+    // "items.ToDictionary(x=> x)" then "." after the lambda's "x" replaced it with another name starting with
+    // "x" ("xml" here): the names were looked up right after "x", where the lambda that ends there is already
+    // out of scope, so its parameter was missing from the list.
+    [AvaloniaFact]
+    [Trait("Category", "Integration")]
+    [Trait("Category", "Roslyn")]
+    public async Task TypingDot_Should_KeepTheLambdaParameter_WhenTheLambdaEndsAtTheCaret()
+    {
+        var referenceService = new CSharpReferenceService();
+        var refs = referenceService.GetDefault().Append(referenceService.GetExtensionReference());
+        using var intelliSense = new CSharpIntelliSenseService(refs, NullLogger<CSharpIntelliSenseService>.Instance);
+
+        var editor = new CodeTextEditor();
+        editor.CompletionTriggers.Add('.');
+        editor.IdentifierChars.Add('_');
+        editor.Document = new TextDocument("var xml = 1;\nvar items = new[] { \"a\" };\nvar d = items.ToDictionary(x=> );\n");
+        editor.AsyncCompletionProvider = async e =>
+        {
+            var trigger = e.IsExplicitInvoke ? CompletionTrigger.Invoked : CompletionTrigger.Insertion(e.Trigger);
+            var list = await intelliSense.GetCompletionsAsync(editor.Text, e.CaretOffset, trigger, e.CancellationToken);
+            if (list is null) { e.SuppressSnippets = true; return; }
+            foreach (var item in list.Items)
+                e.Items.Add(new EditorCompletionData(item.DisplayText, () => item.DisplayText, item.Priority));
+        };
+
+        var window = new Window { Content = editor };
+        window.Show();
+        editor.TextArea.Focus();
+        editor.TextArea.Caret.Offset = editor.Document.Text.IndexOf(");", StringComparison.Ordinal);
+
+        window.KeyTextInput("x");
+        await TestWait.WhileAsync(() => !editor.IsCompletionWindowOpen);
+        Assert.True(editor.IsCompletionWindowOpen);
+
+        window.KeyTextInput(".");
+        await editor.CompletionTask;
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal("var xml = 1;\nvar items = new[] { \"a\" };\nvar d = items.ToDictionary(x=> x.);\n", editor.Document.Text);
+    }
 }

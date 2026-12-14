@@ -20,8 +20,11 @@ internal sealed class IdentifierProvider(ScriptContext context) : ICompletionPro
         var expected = request.ExpectedType;
         var isTypeArgumentPosition = IsInsideTypeArgumentList(root, pos);
 
+        // Looked up where the typed name starts: right after it is outside a lambda that ends there (`x => x|)`),
+        // whose parameter would be missing.
+        var prefix = GetIdentifierPrefix(request.Code, request.Position);
         // Namespaces stay in a type argument so `List<Sys` can descend into System.
-        IEnumerable<ISymbol> symbols = model.LookupSymbols(pos);
+        IEnumerable<ISymbol> symbols = model.LookupSymbols(pos - prefix.Length);
         if (isTypeArgumentPosition)
         {
             symbols = symbols.Where(s => s is INamedTypeSymbol or ITypeParameterSymbol or INamespaceSymbol);
@@ -44,7 +47,6 @@ internal sealed class IdentifierProvider(ScriptContext context) : ICompletionPro
 
         // Types from the references not in scope yet, prefix-matched; accepting one adds its using
         // (UsingsToAdd).
-        var prefix = GetIdentifierPrefix(request.Code, request.Position);
         var alreadyVisible = new HashSet<string>(visible.Select(i => i.DisplayText), StringComparer.Ordinal);
         var importable = FindImportableTypes(context, model.Compilation, prefix, alreadyVisible)
             .Where(t => expected is not { AfterNew: true } || (IsCreatable(t, model, pos)

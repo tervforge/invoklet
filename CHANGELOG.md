@@ -17,6 +17,8 @@ Notable changes in each Invoklet release. Downloads are on the
 
 ### Fixed
 
+- Typing `.` after a lambda parameter that is the whole lambda body, as in `ToDictionary(x => x)`, keeps `x`
+  instead of replacing it with another name from the completion list.
 - Typing `<` after a generic type, as in `new List<`, offers the types to pass again, next to the list of its
   type parameters.
 - Tab reaches the headers of the open tabs again after the tab it last stopped on was closed: it used to stay
