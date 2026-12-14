@@ -173,9 +173,16 @@ public sealed class WindowsConfinementTests : ConfinementTests
         Assert.False(result.Worked, result.Output);
     }
 
-    private static string AccessList(string path) =>
-        new DirectoryInfo(path).GetAccessControl(AccessControlSections.Access).GetSecurityDescriptorSddlForm(
+    /// <summary>The folder's access entries as SDDL, without the auto-inherited mark (AI) on the list: Windows sets it
+    /// whenever a list is written back, so it says that the list was written, not who may do what.</summary>
+    private static string AccessList(string path)
+    {
+        var sddl = new DirectoryInfo(path).GetAccessControl(AccessControlSections.Access).GetSecurityDescriptorSddlForm(
             AccessControlSections.Access);
+        var aces = sddl.IndexOf('(', StringComparison.Ordinal);
+        var header = aces < 0 ? sddl : sddl[..aces];
+        return header.Replace("AI", "", StringComparison.Ordinal) + (aces < 0 ? "" : sddl[aces..]);
+    }
 
     private static async Task<bool> HasInternetAsync()
     {

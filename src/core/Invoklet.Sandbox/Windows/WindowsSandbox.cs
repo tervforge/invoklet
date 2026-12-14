@@ -239,8 +239,11 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
 
             var flags = NativeMethods.ExtendedStartupInfoPresent | NativeMethods.CreateSuspended
                         | NativeMethods.CreateUnicodeEnvironment;
+            // No console at all rather than a hidden one: the standard handles are pipes, and a console of its own
+            // needs a conhost.exe, which Windows starts in the process's job. With no processes granted the job holds
+            // one process and blocks children, so conhost cannot start and the program dies before its first line.
             if (startInfo.CreateNoWindow)
-                flags |= NativeMethods.CreateNoWindow;
+                flags |= NativeMethods.DetachedProcess;
 
             var line = (commandLine + "\0").ToCharArray();
             var information = default(NativeMethods.ProcessInformation);

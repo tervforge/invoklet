@@ -136,11 +136,14 @@ without `CreateAppContainerProfile`.
 | Network | Without the grant the AppContainer has no network capability and no connection works, loopback included. With it, the internetClient, internetClientServer and privateNetworkClientServer capabilities: the internet and the local network in both directions, but still not loopback, which only an administrator can open to an AppContainer. |
 | Memory | The job's memory limit, at the policy's limit plus 256 MB for the runtime itself, over every process of the job; the managed heap of .NET programs gets the policy's limit exactly through `DOTNET_GCHeapHardLimit`. |
 | Time | The host kills the job when the time is up. |
-| Process count | The job's limit on active processes. |
+| Process count | The job's limit on active processes. A console program that starts without a console of its own gets a conhost.exe in the job, which counts too. |
 
 The job also kills a process on an unhandled exception instead of showing a dialog, and keeps every process in it off
 the clipboard, other processes' windows and handles, global atoms, system settings, desktops and logging off. `TEMP`
 and `TMP` point to a folder of the run's own, which it may write and which is deleted after it.
+
+With `CreateNoWindow` (the default) the process starts with no console at all, only the pipes of its standard
+handles: a console of its own needs a conhost.exe in the job, which a run with no processes granted cannot start.
 
 Before any grant is made, the run writes the profile, its SID and every path it may grant to a journal under
 `%LOCALAPPDATA%\Invoklet.Sandbox\runs`, and holds the file open until it has cleaned up. If the host dies first,

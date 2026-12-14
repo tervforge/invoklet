@@ -10,6 +10,7 @@ internal static unsafe partial class NativeMethods
 {
     public const uint ExtendedStartupInfoPresent = 0x00080000;
     public const uint CreateSuspended = 0x00000004;
+    public const uint DetachedProcess = 0x00000008;
     public const uint CreateUnicodeEnvironment = 0x00000400;
     public const uint CreateNoWindow = 0x08000000;
     public const int StartfUseStdHandles = 0x00000100;

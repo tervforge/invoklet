@@ -45,7 +45,10 @@ internal static class ProbeRunner
         var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var errors = process.StandardError.ReadToEndAsync(cancellationToken);
         await process.WaitForExitAsync(cancellationToken);
-        return new ProbeResult(process.ExitCode, (await output).Trim() + (await errors).Trim());
+        var text = (await output).Trim() + (await errors).Trim();
+        // A probe that died before its first line says nothing, so a failed test shows at least how it ended.
+        return new ProbeResult(process.ExitCode,
+            text.Length == 0 ? $"(no output; exit code {process.ExitCode} = 0x{process.ExitCode:X8})" : text);
     }
 
     public static Task<ProbeResult> RunAsync(
