@@ -9,6 +9,7 @@ Notable changes in each Invoklet release. Downloads are on the
 
 - The `invoklet` command-line runner is on the releases page: `Invoklet-Cli-<platform>.zip` for Windows, Linux and
   macOS. It needs the .NET 11 SDK.
+- After `break` or `continue`, completion offers the labels of the loops around the caret (C# 15).
 
 ### Changed
 
