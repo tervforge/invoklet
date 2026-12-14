@@ -67,8 +67,14 @@ internal static class WindowsAcl
         return new FileSystemAccessRule(sid, Rights(access), inheritance, PropagationFlags.None, AccessControlType.Allow);
     }
 
-    private static bool OpenToAllApplicationPackages(FileSystemSecurity security, bool folder)
+    /// <summary>Whether every AppContainer may already read <paramref name="security"/>'s item and, for a folder,
+    /// everything under it. Program Files and its folders split this over two entries: one for the folder itself
+    /// (read and execute) and one that only passes down to what is under it (generic read and execute), so the two
+    /// halves are looked for separately.</summary>
+    internal static bool OpenToAllApplicationPackages(FileSystemSecurity security, bool folder)
     {
+        var itself = false;
+        var under = !folder;
         foreach (FileSystemAccessRule rule in security.GetAccessRules(true, true, typeof(SecurityIdentifier)))
         {
             if (rule.AccessControlType != AccessControlType.Allow || !rule.IdentityReference.Equals(AllApplicationPackages))
@@ -76,12 +82,15 @@ internal static class WindowsAcl
             var mask = (int)rule.FileSystemRights;
             var reads = (mask & (int)FileSystemRights.ReadAndExecute) == (int)FileSystemRights.ReadAndExecute
                         || ((mask & GenericRead) != 0 && (mask & GenericExecute) != 0);
-            var reachesEverything = !folder
-                || rule.InheritanceFlags == (InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit);
-            if (reads && reachesEverything && (rule.PropagationFlags & PropagationFlags.InheritOnly) == 0)
-                return true;
+            if (!reads)
+                continue;
+            if ((rule.PropagationFlags & PropagationFlags.InheritOnly) == 0)
+                itself = true;
+            if (rule.InheritanceFlags == (InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit)
+                && (rule.PropagationFlags & PropagationFlags.NoPropagateInherit) == 0)
+                under = true;
         }
-        return false;
+        return itself && under;
     }
 
     private static FileSystemInfo? Item(string path) =>
