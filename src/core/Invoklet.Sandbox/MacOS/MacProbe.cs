@@ -28,6 +28,12 @@ internal sealed class MacProbe(IMacSystem system, Func<string, bool> fileExists)
             gaps.Add(new SandboxGap(SandboxCapability.ProcessLimit,
                 "macOS cannot limit how many processes one sandbox starts: its process limit counts every process of the user."));
         }
+        if (policy.TimeLimit is not null && policy.ProcessAccess != ProcessAccess.None)
+        {
+            gaps.Add(new SandboxGap(SandboxCapability.TimeLimit,
+                "macOS cannot stop every process of a run when its time is up: a child can leave the run's process group "
+                + "with setsid, which Seatbelt cannot refuse, and keep running."));
+        }
         if (policy.MemoryLimitBytes is not null)
         {
             gaps.Add(new SandboxGap(SandboxCapability.MemoryLimit,

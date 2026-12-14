@@ -211,6 +211,40 @@ public sealed class LauncherTests
     }
 
     [Fact]
+    public async Task ProgramClosesItsOutput_ReaderSeesEndOfFileWhileItRuns()
+    {
+        // Arrange
+        // The program closes stdout and stderr, then waits for input; nothing else may keep the pipes open.
+        using var fixture = new LauncherFixture();
+        const string shell = "/bin/sh";
+        var policyFile = fixture.WritePolicy(LauncherFixture.PolicyFor(shell));
+        var startInfo = new System.Diagnostics.ProcessStartInfo(LauncherFixture.LauncherPath)
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (var argument in new[] { policyFile, shell, "-c", "exec 1>&- 2>&-; read -r line" })
+            startInfo.ArgumentList.Add(argument);
+        using var process = System.Diagnostics.Process.Start(startInfo)!;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+
+        // Act
+        var output = await process.StandardOutput.ReadToEndAsync(timeout.Token);
+        var errors = await process.StandardError.ReadToEndAsync(timeout.Token);
+        var runningAfterEndOfFile = !process.HasExited;
+        await process.StandardInput.WriteLineAsync("done");
+        process.StandardInput.Close();
+        await process.WaitForExitAsync(Token);
+
+        // Assert
+        Assert.Equal("", output);
+        Assert.True(runningAfterEndOfFile, errors);
+        Assert.True(process.ExitCode == 0, errors);
+    }
+
+    [Fact]
     public async Task ProgramMissing_ExitsWithExecFailed()
     {
         // Arrange

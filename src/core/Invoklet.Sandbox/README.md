@@ -119,7 +119,7 @@ without `sandbox_init_with_parameters`, and a missing launcher.
 | Run programs | `process-exec` on the program and the listed programs (or, for any process, `/bin`, `/usr/bin`, `/usr/libexec` and everything it may read); `process-fork` only when programs are granted. |
 | Network | Without the grant no socket can be made. With it, IP connections in and out work, and of the Unix sockets only mDNSResponder, which answers name lookups. |
 | Memory | Not enforceable: macOS does not enforce `RLIMIT_DATA`, and capping only the .NET heap would leave native memory and child processes unlimited, so a memory limit is a gap and `Start` refuses. |
-| Time | As on Linux: the launcher kills the program's whole process group when the time is up, the run is disposed or the program exits. Seatbelt cannot stop a process from leaving the group with `setsid`, so a child that does so on purpose is not stopped. |
+| Time | As on Linux: the launcher kills the program's whole process group when the time is up, the run is disposed or the program exits. Seatbelt cannot stop a process from leaving the group with `setsid`, so with programs granted a time limit is a gap and `Start` refuses; without programs the program is the only process and is always stopped. |
 | Process count | Not enforceable: macOS counts processes per user, not per sandbox. With programs granted, a process limit is a gap and `Start` refuses. |
 
 Every confined process may also read the system's libraries and frameworks, the dyld cache, ICU data, time zones and
@@ -134,8 +134,10 @@ Windows needs no launcher: the module itself creates the process, through kernel
 gets an AppContainer profile of its own, named `Invoklet.Sandbox.` and a random number, so two scripts running at
 once never share a grant. The files and folders of the policy are granted to that profile's SID in their access
 lists, the program is created suspended inside the AppContainer with only its three standard streams inherited, put
-in a job object, and only then let run. The three pipe ends are inheritable only for the moment of `CreateProcess`,
-so a process the host starts at the same time does not get them. When the run is disposed the job is closed, which
+in a job object, and only then let run. The three pipe ends are never inheritable in the host: they are copied into a
+suspended placeholder process that never runs, the program is created with the placeholder as its parent and inherits
+them from there, and the placeholder is then ended. So no process the host starts, from any thread, can get them and
+keep a run's output open. When the run is disposed the job is closed, which
 kills every process in it; once the job's last process has gone (dispose waits up to 10 seconds for it), the grants are
 removed and the profile is deleted. Creating a profile and changing the access list of a folder the
 user owns needs no administrator rights. `Probe` reports a Windows older than 10 1809 (build 17763) and a Windows
@@ -159,7 +161,7 @@ handles: a console of its own needs a conhost.exe in the job, which a run with n
 
 Before the profile is created and any grant is made, the run writes the profile's name, its SID and every path it may
 grant to a journal under `%LOCALAPPDATA%\Invoklet.Sandbox\runs`, and holds the file open until it has cleaned up. If
-the host dies first, or the run's folder could not be deleted, the next start of the sandbox finds the journal no
+the host dies first, or the profile or the run's folder could not be deleted, the next start of the sandbox finds the journal no
 process holds, removes the grants, deletes the profile and the run's folder, and then the journal. It acts only on a
 journal named for its profile whose profile has the sandbox's prefix, whose SID is the one Windows derives from that
 name, and whose folder is an `invoklet-sandbox-` folder directly in the temporary folder; any other is left alone.

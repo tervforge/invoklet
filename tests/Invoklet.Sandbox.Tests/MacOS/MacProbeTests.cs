@@ -68,6 +68,35 @@ public sealed class MacProbeTests
     }
 
     [Fact]
+    public void Probe_TimeLimitWithProcessesAllowed_ReportsTimeLimitGap()
+    {
+        // Arrange
+        var sut = new MacProbeFixture().CreateSut();
+        var policy = new SandboxPolicyBuilder().AllowAnyProcess().LimitTime(TimeSpan.FromMinutes(1)).Build();
+
+        // Act
+        var support = sut.Probe(policy, MacProbeFixture.LauncherPath);
+
+        // Assert
+        var gap = Assert.Single(support.Gaps);
+        Assert.Equal(SandboxCapability.TimeLimit, gap.Capability);
+    }
+
+    [Fact]
+    public void Probe_TimeLimitWithNoProcesses_IsSupported()
+    {
+        // Arrange
+        var sut = new MacProbeFixture().CreateSut();
+        var policy = new SandboxPolicyBuilder().LimitTime(TimeSpan.FromMinutes(1)).Build();
+
+        // Act
+        var support = sut.Probe(policy, MacProbeFixture.LauncherPath);
+
+        // Assert
+        Assert.True(support.IsSupported);
+    }
+
+    [Fact]
     public void Probe_MemoryLimit_ReportsMemoryLimitGap()
     {
         // Arrange

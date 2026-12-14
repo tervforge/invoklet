@@ -65,9 +65,14 @@ internal sealed class AppContainerProfile : IDisposable
         return new AppContainerProfile(name, sid);
     }
 
-    /// <summary>Deletes the profile with <paramref name="name"/>, if there is one. Never throws: a profile left
-    /// behind is cleared on a later run.</summary>
-    public static void Delete(string name) => _ = NativeMethods.DeleteAppContainerProfile(name);
+    /// <summary>Deletes the profile with <paramref name="name"/>, if there is one. Throws <see cref="IOException"/>
+    /// when Windows could not delete it, so that the run's journal stays and a later sweep tries again.</summary>
+    public static void Delete(string name)
+    {
+        var result = NativeMethods.DeleteAppContainerProfile(name);
+        if (!ProfileDeletion.IsGone(result))
+            throw new IOException($"Windows could not delete the AppContainer profile {name} (0x{result:X8}).", result);
+    }
 
     public void Dispose()
     {

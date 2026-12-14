@@ -15,6 +15,7 @@ internal static unsafe partial class NativeMethods
     public const uint CreateNoWindow = 0x08000000;
     public const int StartfUseStdHandles = 0x00000100;
 
+    public const nuint ProcThreadAttributeParentProcess = 0x00020000;
     public const nuint ProcThreadAttributeHandleList = 0x00020002;
     public const nuint ProcThreadAttributeSecurityCapabilities = 0x00020009;
     public const nuint ProcThreadAttributeChildProcessPolicy = 0x0002000E;
@@ -23,7 +24,8 @@ internal static unsafe partial class NativeMethods
     public const uint SeGroupEnabled = 0x00000004;
     public const int HResultAlreadyExists = unchecked((int)0x800700B7);
 
-    public const uint HandleFlagInherit = 0x00000001;
+    public const uint DuplicateSameAccess = 0x00000002;
+    public static readonly nint CurrentProcess = -1;
 
     public const int JobObjectBasicAccountingInformation = 1;
     public const int JobObjectBasicUiRestrictions = 4;
@@ -212,7 +214,8 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool SetHandleInformation(nint handle, uint mask, uint flags);
+    public static partial bool DuplicateHandle(nint sourceProcess, nint source, nint targetProcess, out nint target,
+        uint desiredAccess, [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, uint options);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

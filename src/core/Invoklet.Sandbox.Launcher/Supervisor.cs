@@ -51,6 +51,7 @@ internal static unsafe partial class Supervisor
                 if (stopping)
                     _ = Kill(-child, Sigkill);
             }
+            ReleaseStandardStreams();
 
             WaitWithoutReaping(started);
             int status;
@@ -115,6 +116,18 @@ internal static unsafe partial class Supervisor
                 Marshal.FreeCoTaskMem(item);
             Marshal.FreeCoTaskMem(path);
         }
+    }
+
+    /// <summary>Points stdin, stdout and stderr at /dev/null once the program has its own copies, so the host's reader
+    /// sees end of file as soon as the program closes its end, not only when the launcher exits. The program is already
+    /// running, so this never fails the run: without /dev/null the streams are simply closed.</summary>
+    private static void ReleaseStandardStreams()
+    {
+        var empty = Open("/dev/null", 2 /* O_RDWR */);
+        for (var stream = 0; stream < 3; stream++)
+            _ = empty < 0 ? Close(stream) : Dup2(empty, stream);
+        if (empty > 2)
+            _ = Close(empty);
     }
 
     /// <summary>Waits until <paramref name="pid"/> has exited and leaves it a zombie, so its id stays taken.</summary>
@@ -187,4 +200,13 @@ internal static unsafe partial class Supervisor
 
     [LibraryImport("libc", EntryPoint = "kill", SetLastError = true)]
     private static partial int Kill(int pid, int signal);
+
+    [LibraryImport("libc", EntryPoint = "open", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int Open(string path, int flags);
+
+    [LibraryImport("libc", EntryPoint = "dup2", SetLastError = true)]
+    private static partial int Dup2(int from, int to);
+
+    [LibraryImport("libc", EntryPoint = "close", SetLastError = true)]
+    private static partial int Close(int descriptor);
 }

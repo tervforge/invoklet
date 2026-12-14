@@ -155,8 +155,8 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
         string program, string commandLine, string environment, string workingDirectory, SandboxStartInfo startInfo,
         SandboxPolicy policy, AppContainerProfile profile, Action cleanUp)
     {
-        // Not inheritable: CreateSuspended lets the child's ends be inherited only for the CreateProcess call, so a
-        // process the host starts meanwhile cannot inherit them and keep the run's pipes open.
+        // Never inheritable in the host: CreateSuspended hands the child's ends over through a placeholder process, so
+        // a process the host starts at any time cannot inherit them and keep the run's pipes open.
         var input = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.None);
         var output = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.None);
         var error = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.None);
@@ -212,7 +212,9 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
             (nuint)sizeof(NativeMethods.SecurityCapabilities));
         var handles = (nint*)NativeMemory.Alloc(3, (nuint)sizeof(nint));
         var childPolicy = (uint*)NativeMemory.Alloc((nuint)sizeof(uint));
+        var parent = (nint*)NativeMemory.AllocZeroed((nuint)sizeof(nint));
         nint attributeList = 0;
+        var placeholder = default(NativeMethods.ProcessInformation);
         try
         {
             for (var i = 0; i < capabilities.Count; i++)
@@ -229,12 +231,14 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
             securityCapabilities->Capabilities = capabilities.Count == 0 ? null : capabilityList;
             securityCapabilities->CapabilityCount = (uint)capabilities.Count;
 
-            handles[0] = input.ClientSafePipeHandle.DangerousGetHandle();
-            handles[1] = output.ClientSafePipeHandle.DangerousGetHandle();
-            handles[2] = error.ClientSafePipeHandle.DangerousGetHandle();
+            placeholder = StartPlaceholder(startInfo.CreateNoWindow);
+            *parent = placeholder.Process;
+            handles[0] = CopyInto(placeholder.Process, input.ClientSafePipeHandle);
+            handles[1] = CopyInto(placeholder.Process, output.ClientSafePipeHandle);
+            handles[2] = CopyInto(placeholder.Process, error.ClientSafePipeHandle);
             *childPolicy = NativeMethods.ProcessCreationChildProcessRestricted;
 
-            var attributeCount = limits.ChildProcessesBlocked ? 3 : 2;
+            var attributeCount = limits.ChildProcessesBlocked ? 4 : 3;
             nuint size = 0;
             NativeMethods.InitializeProcThreadAttributeList(0, attributeCount, 0, ref size);
             attributeList = (nint)NativeMemory.Alloc(size);
@@ -246,6 +250,8 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
             }
             Update(attributeList, NativeMethods.ProcThreadAttributeSecurityCapabilities, securityCapabilities,
                 (nuint)sizeof(NativeMethods.SecurityCapabilities));
+            Update(attributeList, NativeMethods.ProcThreadAttributeParentProcess, parent, (nuint)sizeof(nint));
+            // Handle values in the placeholder, which the child inherits as they are; nothing else is inherited.
             Update(attributeList, NativeMethods.ProcThreadAttributeHandleList, handles, (nuint)(3 * sizeof(nint)));
             if (limits.ChildProcessesBlocked)
                 Update(attributeList, NativeMethods.ProcThreadAttributeChildProcessPolicy, childPolicy, sizeof(uint));
@@ -268,28 +274,29 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
 
             var line = (commandLine + "\0").ToCharArray();
             var information = default(NativeMethods.ProcessInformation);
-            SetInheritable(handles, true);
-            try
+            fixed (char* linePointer = line)
+            fixed (char* environmentPointer = environment)
             {
-                fixed (char* linePointer = line)
-                fixed (char* environmentPointer = environment)
+                if (!NativeMethods.CreateProcess(program, linePointer, 0, 0, true, flags, environmentPointer,
+                        workingDirectory, &startup, &information))
                 {
-                    if (!NativeMethods.CreateProcess(program, linePointer, 0, 0, true, flags, environmentPointer,
-                            workingDirectory, &startup, &information))
-                    {
-                        var code = Marshal.GetLastPInvokeError();
-                        throw new Win32Exception(code, $"Windows could not start {program} in the sandbox: {new Win32Exception(code).Message}");
-                    }
+                    var code = Marshal.GetLastPInvokeError();
+                    throw new Win32Exception(code, $"Windows could not start {program} in the sandbox: {new Win32Exception(code).Message}");
                 }
-            }
-            finally
-            {
-                SetInheritable(handles, false);
             }
             return information;
         }
         finally
         {
+            // The placeholder's copies of the pipe ends go with it; the child keeps its own.
+            if (placeholder.Process != 0)
+            {
+                NativeMethods.TerminateProcess(placeholder.Process, 0);
+                NativeMethods.CloseHandle(placeholder.Process);
+            }
+            if (placeholder.Thread != 0)
+                NativeMethods.CloseHandle(placeholder.Thread);
+            NativeMemory.Free(parent);
             if (attributeList != 0)
             {
                 NativeMethods.DeleteProcThreadAttributeList(attributeList);
@@ -307,18 +314,39 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
         }
     }
 
-    /// <summary>Makes the child's three pipe ends inheritable, or not. The handle list keeps CreateProcess from
-    /// handing the sandboxed process anything else.</summary>
-    private static void SetInheritable(nint* handles, bool inheritable)
+    /// <summary>
+    /// Starts a copy of the host's own program suspended, inheriting nothing. It never runs: it only holds inheritable
+    /// copies of the child's pipe ends while the child is created with it as its parent. A handle the host made
+    /// inheritable, even for a moment, could be inherited by any process another thread of the host starts then;
+    /// inheritable handles that live only in the placeholder cannot.
+    /// </summary>
+    private static NativeMethods.ProcessInformation StartPlaceholder(bool noConsole)
     {
-        for (var i = 0; i < 3; i++)
+        var image = Environment.ProcessPath ?? Path.Combine(Environment.SystemDirectory, "cmd.exe");
+        var line = ("\"" + image + "\"\0").ToCharArray();
+        var startup = default(NativeMethods.StartupInfoEx);
+        startup.StartupInfo.Cb = sizeof(NativeMethods.StartupInfo);
+        // The child takes its console from its parent, so the placeholder has the console the child should have.
+        var flags = NativeMethods.CreateSuspended | (noConsole ? NativeMethods.DetachedProcess : 0);
+        var information = default(NativeMethods.ProcessInformation);
+        fixed (char* linePointer = line)
         {
-            if (!NativeMethods.SetHandleInformation(handles[i], NativeMethods.HandleFlagInherit,
-                    inheritable ? NativeMethods.HandleFlagInherit : 0) && inheritable)
-            {
-                throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows could not hand the pipes to the sandboxed process.");
-            }
+            if (!NativeMethods.CreateProcess(image, linePointer, 0, 0, false, flags, null, null, &startup, &information))
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows could not prepare the sandboxed process's pipes.");
         }
+        return information;
+    }
+
+    /// <summary>Copies <paramref name="handle"/> into <paramref name="process"/> as an inheritable handle there and
+    /// returns its value in that process.</summary>
+    private static nint CopyInto(nint process, SafeHandle handle)
+    {
+        if (!NativeMethods.DuplicateHandle(NativeMethods.CurrentProcess, handle.DangerousGetHandle(), process,
+                out var copy, 0, inheritHandle: true, NativeMethods.DuplicateSameAccess))
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows could not hand the pipes to the sandboxed process.");
+        }
+        return copy;
     }
 
     private static void Update(nint list, nuint attribute, void* value, nuint size)
