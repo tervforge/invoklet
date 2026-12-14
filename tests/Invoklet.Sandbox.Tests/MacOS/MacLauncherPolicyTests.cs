@@ -24,6 +24,20 @@ public sealed class MacLauncherPolicyTests
     }
 
     [Fact]
+    public void Create_WorkingFolder_IsListedButNotRead()
+    {
+        // Arrange
+        const string folder = "/private/var/folders/xy/scripts";
+
+        // Act
+        var result = MacLauncherPolicy.Create(SandboxPolicy.DenyAll, Program, folder);
+
+        // Assert
+        Assert.Equal([folder], result.List);
+        Assert.DoesNotContain(folder, result.Read);
+    }
+
+    [Fact]
     public void Create_MemoryLimit_SetsNoDataLimit()
     {
         // Arrange

@@ -34,8 +34,10 @@ internal sealed class MacSandbox : SandboxBase
     protected override ISandboxedProcess StartSupported(SandboxStartInfo startInfo, SandboxPolicy policy)
     {
         // Seatbelt checks the real path of what runs, so a program reached through a link is granted where it lives.
-        var program = new FileSystemLinkResolver().Resolve(LauncherProcess.ResolveProgram(startInfo));
-        var launcherPolicy = MacLauncherPolicy.Create(policy, program);
+        var resolver = new FileSystemLinkResolver();
+        var program = resolver.Resolve(LauncherProcess.ResolveProgram(startInfo));
+        var workingFolder = resolver.Resolve(Path.GetFullPath(startInfo.WorkingDirectory ?? Environment.CurrentDirectory));
+        var launcherPolicy = MacLauncherPolicy.Create(policy, program, workingFolder);
         return LauncherProcess.Start(launcherPath, program, launcherPolicy, startInfo, policy,
             LauncherProcess.MemoryEnvironment(policy));
     }

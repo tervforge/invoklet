@@ -28,6 +28,11 @@ internal sealed class LauncherPolicy
     [JsonPropertyName("write")]
     public string[] Write { get; set; } = [];
 
+    /// <summary>Folders whose names alone the process may list, not what is under them. macOS only: getcwd opens the
+    /// working folder there, so the working folder is listed here.</summary>
+    [JsonPropertyName("list")]
+    public string[] List { get; set; } = [];
+
     /// <summary>Files the process may run, and folders under which it may run anything.</summary>
     [JsonPropertyName("execute")]
     public string[] Execute { get; set; } = [];
