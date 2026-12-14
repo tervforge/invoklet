@@ -101,16 +101,6 @@ jobs:
         with:
           rid: win-x64
 
-      # The archive the release would ship, kept for a week to try; the artifact storage quota may be
-      # exhausted, and that must not fail the check.
-      - name: Keep CLI archive (win-x64)
-        uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          name: Invoklet-Cli-win-x64
-          path: Invoklet-Cli-win-x64.zip
-          retention-days: 7
-
   check-linux:
     name: Build & Test (ubuntu-latest)
     needs: check-windows
@@ -127,16 +117,6 @@ jobs:
         with:
           rid: linux-x64
 
-      # The archive the release would ship, kept for a week to try; the artifact storage quota may be
-      # exhausted, and that must not fail the check.
-      - name: Keep CLI archive (linux-x64)
-        uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          name: Invoklet-Cli-linux-x64
-          path: Invoklet-Cli-linux-x64.zip
-          retention-days: 7
-
   check-macos:
     name: Build & Test (macos-latest)
     needs: check-linux
@@ -152,16 +132,6 @@ jobs:
       - uses: ./.github/actions/package-cli
         with:
           rid: osx-arm64
-
-      # The archive the release would ship, kept for a week to try; the artifact storage quota may be
-      # exhausted, and that must not fail the check.
-      - name: Keep CLI archive (osx-arm64)
-        uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          name: Invoklet-Cli-osx-arm64
-          path: Invoklet-Cli-osx-arm64.zip
-          retention-days: 7
 
       - name: Verify signed macOS bundle
         shell: bash
