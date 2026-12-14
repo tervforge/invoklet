@@ -1,9 +1,9 @@
 using System.Runtime.Versioning;
 using Invoklet.Sandbox.MacOS;
 using Invoklet.Sandbox.Probe;
+using Invoklet.Sandbox.Tests.Confinement;
 using Invoklet.Sandbox.Tests.Infrastructure;
 using Invoklet.Sandbox.Tests.Launcher;
-using Invoklet.Sandbox.Tests.Unix;
 using Xunit;
 
 namespace Invoklet.Sandbox.Tests.MacOS;

@@ -2,12 +2,12 @@ using Invoklet.Sandbox.Probe;
 using Invoklet.Sandbox.Tests.Infrastructure;
 using Xunit;
 
-namespace Invoklet.Sandbox.Tests.Unix;
+namespace Invoklet.Sandbox.Tests.Confinement;
 
 /// <summary>
-/// What the Linux and macOS sandboxes, which both confine through the launcher, must also do beyond the contract: pass
-/// the environment and working folder through the launcher, keep threads working, and close the ways out of a folder or
-/// a process that a plain read and write rule would leave open. Each system derives one class from it.
+/// What every isolating sandbox must also do beyond the contract: pass the environment and working folder through, keep
+/// threads working, and close the ways out of a folder or a process that a plain read and write rule would leave open.
+/// Each system derives one class from it.
 /// </summary>
 [Trait("Category", "Integration")]
 public abstract class ConfinementTests
@@ -17,10 +17,13 @@ public abstract class ConfinementTests
     /// <summary>The sandbox under test; skips the test where it does not run.</summary>
     protected abstract ISandbox CreateSandbox();
 
+    /// <summary>Whether the probe can make the POSIX calls truncate and kill here; false on Windows.</summary>
+    protected virtual bool HasPosixCalls => true;
+
     protected static string TestProcessId => Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     [Fact]
-    public async Task Start_EnvironmentAndWorkingFolder_PassThroughTheLauncher()
+    public async Task Start_EnvironmentAndWorkingFolder_PassThrough()
     {
         // Arrange
         using var fixture = new ConfinementFixture();
@@ -110,6 +113,7 @@ public abstract class ConfinementTests
     public async Task Truncate_ReadOnlyFile_IsDenied()
     {
         // Arrange
+        Assert.SkipUnless(HasPosixCalls, "The probe truncates with the POSIX call, which this system does not have.");
         using var fixture = new ConfinementFixture();
         var sut = CreateSandbox();
         var policy = ProbeRunner.MinimalPolicy().AllowRead(fixture.Other).Build();
@@ -127,6 +131,7 @@ public abstract class ConfinementTests
     public async Task Signal_ProcessOutsideTheSandbox_IsDenied()
     {
         // Arrange
+        Assert.SkipUnless(HasPosixCalls, "The probe signals with the POSIX call, which this system does not have.");
         using var fixture = new ConfinementFixture();
         var sut = CreateSandbox();
         var policy = ProbeRunner.MinimalPolicy().Build();

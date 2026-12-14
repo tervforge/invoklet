@@ -118,17 +118,48 @@ Every confined process may also read the system's libraries and frameworks, the 
 certificate trust), read kernel settings, and see that any file exists and its size (`file-read-metadata`), but not
 what is in it. It may signal and inspect only itself, or with programs granted, the processes of its own sandbox.
 
+## Windows
+
+Windows needs no launcher: the module itself creates the process, through kernel32, userenv and advapi32. Each run
+gets an AppContainer profile of its own, named `Invoklet.Sandbox.` and a random number, so two scripts running at
+once never share a grant. The files and folders of the policy are granted to that profile's SID in their access
+lists, the program is created suspended inside the AppContainer with only its three standard streams inherited, put
+in a job object, and only then let run. When the run is disposed the job is closed, which kills every process in it,
+the grants are removed and the profile is deleted. Creating a profile and changing the access list of a folder the
+user owns needs no administrator rights. `Probe` reports a Windows older than 10 1809 (build 17763) and a Windows
+without `CreateAppContainerProfile`.
+
+| Grant | How it is enforced |
+| --- | --- |
+| Read, write | Allow entries for the profile's SID on the granted paths, inherited by everything under a folder. A folder every AppContainer may already read, such as Program Files or the Windows folder, is left as it is. The working folder gets an entry that lets the process pass through it, not read it. |
+| Run programs | None: the job allows one process and the process is created with the policy that stops it creating children. Any: whatever the process may read. A list of programs is not enforceable: Windows allows either none or any, so it is a gap and `Start` refuses. |
+| Network | Without the grant the AppContainer has no network capability and no connection works, loopback included. With it, the internetClient, internetClientServer and privateNetworkClientServer capabilities: the internet and the local network in both directions, but still not loopback, which only an administrator can open to an AppContainer. |
+| Memory | The job's memory limit, at the policy's limit plus 256 MB for the runtime itself, over every process of the job; the managed heap of .NET programs gets the policy's limit exactly through `DOTNET_GCHeapHardLimit`. |
+| Time | The host kills the job when the time is up. |
+| Process count | The job's limit on active processes. |
+
+The job also kills a process on an unhandled exception instead of showing a dialog, and keeps every process in it off
+the clipboard, other processes' windows and handles, global atoms, system settings, desktops and logging off. `TEMP`
+and `TMP` point to a folder of the run's own, which it may write and which is deleted after it.
+
+Before any grant is made, the run writes the profile, its SID and every path it may grant to a journal under
+`%LOCALAPPDATA%\Invoklet.Sandbox\runs`, and holds the file open until it has cleaned up. If the host dies first,
+the next start of the sandbox finds the journal no process holds, removes the grants, deletes the profile and the
+run's folder, and then the journal.
+
+Granting a large folder writes an entry on every file under it, which takes a while for a big tree, so a caller should
+grant the folders a script needs, such as the exact package folders it uses, and not a whole package cache.
+
 ## Status
 
-The API above is fixed. Linux and macOS are built. Windows comes next, behind `Sandboxes.ForCurrentOs()`; until it is
-built there, its `Probe` says so and `Start` refuses. Invoklet does not use the sandbox yet, and its builds do not
-ship the launcher.
+The API above is fixed. Linux, macOS and Windows are built. Invoklet does not use the sandbox yet, and its builds do
+not ship the launcher.
 
 ## Tests
 
 `tests/Invoklet.Sandbox.Tests` holds unit tests for the policy and its paths, and `SandboxContractTests`: one set of
 checks every sandbox must pass, run through the rule-breaker app in `tests/fixtures/sandbox/Invoklet.Sandbox.Probe`.
 A new sandbox runs the whole set by deriving one class from it; a case whose policy the sandbox cannot enforce on the
-machine is skipped. `Launcher/` checks the launcher itself, and `Unix/ConfinementTests` the ways out of a folder or a
-process that the Linux and macOS sandboxes both close; `Linux/` and `MacOS/` add what only one of them needs. On
-Linux and macOS the test build publishes the launcher and puts it beside the module.
+machine is skipped. `Launcher/` checks the launcher itself, and `Confinement/ConfinementTests` the ways out of a folder
+or a process that every sandbox closes; `Linux/`, `MacOS/` and `Windows/` add what only one of them needs. On Linux and
+macOS the test build publishes the launcher and puts it beside the module.

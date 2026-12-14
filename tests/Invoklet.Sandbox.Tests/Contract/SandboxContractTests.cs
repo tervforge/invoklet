@@ -19,6 +19,10 @@ public abstract class SandboxContractTests
 
     protected abstract ISandbox CreateSandbox();
 
+    /// <summary>Why a network grant does not reach the loopback address on this system, or null where it does. Windows
+    /// keeps every AppContainer off loopback unless an administrator exempts it.</summary>
+    protected virtual string? LoopbackClosedWithNetwork => null;
+
     [Fact]
     public async Task Read_GrantedFile_Works()
     {
@@ -121,6 +125,7 @@ public abstract class SandboxContractTests
     public async Task Connect_NetworkGranted_Works()
     {
         // Arrange
+        Assert.SkipWhen(LoopbackClosedWithNetwork is not null, LoopbackClosedWithNetwork ?? "");
         using var fixture = new SandboxContractFixture();
         using var listener = StartListener();
         var sut = CreateSandbox();

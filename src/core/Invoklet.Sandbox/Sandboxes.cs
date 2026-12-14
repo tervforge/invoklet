@@ -1,5 +1,6 @@
 using Invoklet.Sandbox.Linux;
 using Invoklet.Sandbox.MacOS;
+using Invoklet.Sandbox.Windows;
 
 namespace Invoklet.Sandbox;
 
@@ -19,6 +20,8 @@ public static class Sandboxes
             return new LinuxSandbox();
         if (OperatingSystem.IsMacOS())
             return new MacSandbox();
+        if (OperatingSystem.IsWindows())
+            return new WindowsSandbox();
         return new UnavailableSandbox($"The sandbox for {OperatingSystemName()} is not built yet.");
     }
 

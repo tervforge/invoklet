@@ -3,9 +3,9 @@ using System.Runtime.Versioning;
 using Invoklet.Sandbox.Launching;
 using Invoklet.Sandbox.Linux;
 using Invoklet.Sandbox.Probe;
+using Invoklet.Sandbox.Tests.Confinement;
 using Invoklet.Sandbox.Tests.Infrastructure;
 using Invoklet.Sandbox.Tests.Launcher;
-using Invoklet.Sandbox.Tests.Unix;
 using Moq;
 using Xunit;
 

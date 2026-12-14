@@ -1,4 +1,4 @@
-namespace Invoklet.Sandbox.Tests.Unix;
+namespace Invoklet.Sandbox.Tests.Confinement;
 
 /// <summary>Two temporary folders, one the tests grant and one they do not, each with one file, removed on dispose.
 /// The paths are real paths (on macOS <c>/private/var</c>), as the policy builder resolves them too.</summary>
