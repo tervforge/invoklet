@@ -7,7 +7,9 @@ internal static class MacLauncherPolicy
 {
     /// <param name="policy">What the caller granted.</param>
     /// <param name="program">The real path of the program to start, which may always run.</param>
-    public static LauncherPolicy Create(SandboxPolicy policy, string program)
+    /// <param name="workingFolder">The real path of the folder the program starts in, whose names it may list:
+    /// getcwd opens it on macOS. Null lists nothing.</param>
+    public static LauncherPolicy Create(SandboxPolicy policy, string program, string? workingFolder = null)
     {
         var network = policy.Network == NetworkAccess.All;
         var read = new List<string>(MacBaseProfile.Read);
@@ -33,6 +35,7 @@ internal static class MacLauncherPolicy
             Version = LauncherPolicy.CurrentVersion,
             Read = [.. read.Distinct(StringComparer.Ordinal)],
             Write = [.. MacBaseProfile.Write.Concat(policy.WritePaths).Distinct(StringComparer.Ordinal)],
+            List = workingFolder is null ? [] : [workingFolder],
             Execute = [.. execute.Distinct(StringComparer.Ordinal)],
             Processes = policy.ProcessAccess != ProcessAccess.None,
             Network = network,

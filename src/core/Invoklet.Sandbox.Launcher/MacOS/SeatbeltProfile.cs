@@ -52,6 +52,9 @@ internal static class SeatbeltProfile
         // Reading the granted paths, and mapping code from them: the runtime loads its libraries from a read path.
         Rule(text, parameters, "READ", policy.Read, "(allow file-read* file-map-executable {0})");
 
+        // Listing the working folder, and nothing under it: getcwd, and so Directory.GetCurrentDirectory, opens it.
+        Rule(text, parameters, "LIST", policy.List, "(allow file-read-data {0})", "literal");
+
         // Reading and changing the granted paths.
         Rule(text, parameters, "WRITE", policy.Write, "(allow file-read* file-write* {0})");
 
@@ -97,9 +100,11 @@ internal static class SeatbeltProfile
         return (text.ToString(), parameters);
     }
 
-    /// <summary>One rule over a list of paths, each a parameter: <c>(subpath (param "READ_0"))</c> and so on. An empty
-    /// list writes no rule.</summary>
-    private static void Rule(StringBuilder text, List<string> parameters, string prefix, IEnumerable<string> paths, string format)
+    /// <summary>One rule over a list of paths, each a parameter: <c>(subpath (param "READ_0"))</c> and so on, or
+    /// <c>literal</c> for the path itself without what is under it. An empty list writes no rule.</summary>
+    private static void Rule(
+        StringBuilder text, List<string> parameters, string prefix, IEnumerable<string> paths, string format,
+        string filter = "subpath")
     {
         var filters = new StringBuilder();
         var index = 0;
@@ -108,7 +113,7 @@ internal static class SeatbeltProfile
             var name = $"{prefix}_{index++}";
             parameters.Add(name);
             parameters.Add(path);
-            filters.Append(" (subpath (param \"").Append(name).Append("\"))");
+            filters.Append(" (").Append(filter).Append(" (param \"").Append(name).Append("\"))");
         }
         if (index > 0)
             text.AppendLine(string.Format(System.Globalization.CultureInfo.InvariantCulture, format, filters.ToString().TrimStart()));

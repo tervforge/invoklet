@@ -115,8 +115,9 @@ without `sandbox_init_with_parameters`, and a missing launcher.
 
 Every confined process may also read the system's libraries and frameworks, the dyld cache, ICU data, time zones and
 `/dev/urandom`, ask a few system daemons (user names, notifications, logging; with the network, name lookup and
-certificate trust), read kernel settings, list the names in the root folder `/` (dyld opens it to start any program),
-and see that any file exists and its size (`file-read-metadata`), but not what is in it. It may signal and inspect only itself, or with programs granted, the processes of its own sandbox.
+certificate trust), read kernel settings, list the names in the root folder `/` (dyld opens it to start any program)
+and in its working folder (getcwd opens it), and see that any file exists and its size (`file-read-metadata`), but not
+what is in it. It may signal and inspect only itself, or with programs granted, the processes of its own sandbox.
 
 ## Status
 

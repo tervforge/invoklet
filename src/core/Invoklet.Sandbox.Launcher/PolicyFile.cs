@@ -39,7 +39,7 @@ internal static class PolicyFile
             throw new LauncherException(
                 $"The policy file has format version {policy.Version}; this launcher reads version {LauncherPolicy.CurrentVersion}.");
         }
-        foreach (var item in policy.Read.Concat(policy.Write).Concat(policy.Execute))
+        foreach (var item in policy.Read.Concat(policy.Write).Concat(policy.List).Concat(policy.Execute))
         {
             if (!Path.IsPathFullyQualified(item))
                 throw new LauncherException($"The policy file names a path that is not absolute: {item}");
