@@ -55,6 +55,21 @@ public sealed class SeatbeltProfileTests
     }
 
     [Fact]
+    public void Build_ListedFolder_AllowsOnlyItsNames()
+    {
+        // Arrange
+        var policy = Policy();
+        policy.List = ["/Users/me/scripts"];
+
+        // Act
+        var (profile, parameters) = SeatbeltProfile.Build(policy);
+
+        // Assert
+        Assert.Contains("(allow file-read-data (literal (param \"LIST_0\")))", profile, StringComparison.Ordinal);
+        Assert.Equal(["LIST_0", "/Users/me/scripts"], parameters.Take(2));
+    }
+
+    [Fact]
     public void Build_EmptyList_WritesNoRuleForIt()
     {
         // Act
