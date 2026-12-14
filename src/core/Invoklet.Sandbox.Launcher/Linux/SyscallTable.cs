@@ -43,6 +43,23 @@ internal sealed class SyscallTable
 
     public required uint PidfdSendSignal { get; init; }
 
+    /// <summary>Calls that change another process's limits or scheduling and check only that it belongs to the same
+    /// user, which Landlock does not scope: prlimit64, sched_setparam, sched_setscheduler, sched_setaffinity and
+    /// sched_setattr, whose first argument is the target. The filter lets them act on the caller only.</summary>
+    public required uint[] TargetFirst { get; init; }
+
+    /// <summary>setpriority(which, who, ...): allowed only for the caller itself.</summary>
+    public required uint Setpriority { get; init; }
+
+    /// <summary>ioprio_set(which, who, ...): allowed only for the caller itself.</summary>
+    public required uint IoprioSet { get; init; }
+
+    public required uint Socketpair { get; init; }
+
+    /// <summary>inotify_add_watch, fanotify_init and fanotify_mark: a watch shows the names of files created or opened
+    /// in a folder that Landlock does not let the process read.</summary>
+    public required uint[] Watch { get; init; }
+
     public static SyscallTable ForCurrentArchitecture() => RuntimeInformation.ProcessArchitecture switch
     {
         Architecture.X64 => X64,
@@ -74,6 +91,13 @@ internal sealed class SyscallTable
         RtSigqueueinfo = 129,
         RtTgsigqueueinfo = 297,
         PidfdSendSignal = 424,
+        // prlimit64, sched_setparam, sched_setscheduler, sched_setaffinity, sched_setattr.
+        TargetFirst = [302, 142, 144, 203, 314],
+        Setpriority = 141,
+        IoprioSet = 251,
+        Socketpair = 53,
+        // inotify_add_watch, fanotify_init, fanotify_mark.
+        Watch = [254, 300, 301],
     };
 
     private static SyscallTable Arm64 { get; } = new()
@@ -96,5 +120,10 @@ internal sealed class SyscallTable
         RtSigqueueinfo = 138,
         RtTgsigqueueinfo = 240,
         PidfdSendSignal = 424,
+        TargetFirst = [261, 118, 119, 122, 274],
+        Setpriority = 140,
+        IoprioSet = 30,
+        Socketpair = 199,
+        Watch = [27, 262, 263],
     };
 }

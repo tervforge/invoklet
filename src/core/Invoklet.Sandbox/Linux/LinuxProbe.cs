@@ -40,11 +40,18 @@ internal sealed class LinuxProbe(ILinuxKernel kernel, Func<string, bool> fileExi
             gaps.Add(new SandboxGap(SandboxCapability.ProcessLimit,
                 "Linux cannot limit how many processes a sandbox starts without cgroups, which the sandbox does not use yet."));
         }
-        if (policy.MemoryLimitBytes is not null && policy.ProcessAccess != ProcessAccess.None)
+        if (policy.MemoryLimitBytes is not null)
         {
             gaps.Add(new SandboxGap(SandboxCapability.MemoryLimit,
-                "Linux limits memory per process without cgroups (RLIMIT_DATA), so each started program gets the whole "
-                + "limit again; the sandbox does not use cgroups yet."));
+                "Linux cannot hold a process to a memory limit without cgroups, which the sandbox does not use yet: "
+                + "RLIMIT_DATA does not count shared memory (mmap with MAP_SHARED, memfd, /dev/shm), and each started "
+                + "program gets the whole limit again."));
+        }
+        if (policy.ProcessAccess != ProcessAccess.None && kernel.LandlockAbi() is >= 1 and < 6)
+        {
+            gaps.Add(new SandboxGap(SandboxCapability.Processes,
+                "Before Landlock ABI 6 (Linux 6.12) a sandbox that may start programs can signal any process of the "
+                + "same user, the host included."));
         }
         return gaps.Count == 0 ? SandboxSupport.Supported : SandboxSupport.Unsupported(gaps);
     }

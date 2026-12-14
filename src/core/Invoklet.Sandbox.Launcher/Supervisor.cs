@@ -7,7 +7,10 @@ namespace Invoklet.Sandbox.Launcher;
 /// for it and, once the program has exited, kills whatever the program left running in that group before it exits with
 /// the program's exit code. It waits without reaping the program first, so the program's process id, which is also the
 /// group id, stays taken until the kill is done and the signal cannot reach another group. SIGTERM, SIGINT, SIGHUP and
-/// SIGQUIT kill the whole group at once; the host stops a run with SIGTERM. The outer process is not confined and runs
+/// SIGQUIT kill the whole group at once; the host stops a run with SIGTERM. So does the host's death: a thread checks
+/// four times a second that the host is still this process's parent, because the time limit is the host's timer and a
+/// run must not outlive it. The program is also killed by its own id, which the unreaped zombie keeps safe, in case it
+/// moved itself out of the group. The outer process is not confined and runs
 /// nothing of the script's. The confined processes cannot signal it: Landlock from ABI 6, seccomp or Seatbelt otherwise.
 /// The one exception is Landlock before ABI 6 with programs granted, where they can signal any process of the user.
 /// </summary>
@@ -27,14 +30,21 @@ internal static unsafe partial class Supervisor
     private const int SignalInfoSize = 128;
 
     private static readonly Lock Gate = new();
+    private static readonly TimeSpan HostCheckInterval = TimeSpan.FromMilliseconds(250);
+
     private static int child;
     private static bool stopping;
     private static bool reaped;
 
     /// <summary>Runs <paramref name="self"/> with <paramref name="arguments"/> and returns the exit code to exit with:
-    /// the program's, or 128 plus the signal that ended it.</summary>
-    public static int Run(string self, IReadOnlyList<string> arguments)
+    /// the program's, or 128 plus the signal that ended it. <paramref name="host"/> is the process id of the host that
+    /// started the launcher; the run is killed as soon as it is no longer the launcher's parent.</summary>
+    public static int Run(string self, int host, IReadOnlyList<string> arguments)
     {
+        if (GetParentPid() != host)
+            throw new LauncherException("The host that started the sandbox has already gone.");
+        var watcher = new Thread(() => WatchHost(host)) { IsBackground = true, Name = "host watch" };
+        watcher.Start();
         PosixSignalRegistration[] registrations =
         [
             PosixSignalRegistration.Create(PosixSignal.SIGTERM, Stop),
@@ -49,7 +59,7 @@ internal static unsafe partial class Supervisor
             {
                 child = started;
                 if (stopping)
-                    _ = Kill(-child, Sigkill);
+                    KillRun();
             }
             ReleaseStandardStreams();
 
@@ -73,11 +83,42 @@ internal static unsafe partial class Supervisor
     private static void Stop(PosixSignalContext context)
     {
         context.Cancel = true;
+        StopRun();
+    }
+
+    private static void StopRun()
+    {
         lock (Gate)
         {
             stopping = true;
             if (child > 0 && !reaped)
-                _ = Kill(-child, Sigkill);
+                KillRun();
+        }
+    }
+
+    /// <summary>Kills the program's group and the program itself. Called under the lock, before the program is reaped,
+    /// so its id cannot have been reused.</summary>
+    private static void KillRun()
+    {
+        _ = Kill(-child, Sigkill);
+        _ = Kill(child, Sigkill);
+    }
+
+    private static void WatchHost(int host)
+    {
+        while (true)
+        {
+            Thread.Sleep(HostCheckInterval);
+            lock (Gate)
+            {
+                if (reaped)
+                    return;
+            }
+            if (GetParentPid() != host)
+            {
+                StopRun();
+                return;
+            }
         }
     }
 
@@ -200,6 +241,9 @@ internal static unsafe partial class Supervisor
 
     [LibraryImport("libc", EntryPoint = "kill", SetLastError = true)]
     private static partial int Kill(int pid, int signal);
+
+    [LibraryImport("libc", EntryPoint = "getppid")]
+    private static partial int GetParentPid();
 
     [LibraryImport("libc", EntryPoint = "open", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
     private static partial int Open(string path, int flags);

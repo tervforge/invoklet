@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Invoklet.Sandbox.Launching;
 using Xunit;
 
@@ -14,48 +15,90 @@ public sealed class LauncherTests
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    private const string Shell = "/bin/sh";
+
+    private static byte[] ShellPolicy => LauncherFixture.Message(LauncherFixture.PolicyFor(Shell));
+
     [Fact]
-    public async Task PolicyFile_IsDeletedBeforeTheProgramRuns()
+    public async Task Policy_LeavesTheRestOfStandardInputToTheProgram()
     {
         // Arrange
-        using var fixture = new LauncherFixture();
-        var program = LauncherFixture.TrueProgram;
-        var policyFile = fixture.WritePolicy(LauncherFixture.PolicyFor(program));
+        byte[] input = [.. ShellPolicy, .. "hello\n"u8];
 
         // Act
-        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, policyFile, program);
+        var (exitCode, output, errors) = await LauncherFixture.RunLauncherWithOutputAsync(Token, input,
+            LauncherFixture.Arguments(Shell, "-c", "read -r line; echo \"got: $line\""));
 
         // Assert
         Assert.True(exitCode == 0, errors);
-        Assert.False(File.Exists(policyFile));
+        Assert.Equal("got: hello", output.Trim());
     }
 
     [Fact]
-    public async Task CorruptPolicy_RefusesToStartAndDeletesIt()
+    public async Task CorruptPolicy_RefusesToStart()
     {
-        // Arrange
-        using var fixture = new LauncherFixture();
-        var policyFile = fixture.WritePolicy("{ not json");
-
         // Act
-        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, policyFile, LauncherFixture.TrueProgram);
+        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, LauncherFixture.Message("{ not json"),
+            LauncherFixture.Arguments(LauncherFixture.TrueProgram));
 
         // Assert
         Assert.Equal(LauncherProtocol.SetupFailedExitCode, exitCode);
         Assert.StartsWith(LauncherProtocol.MessagePrefix, errors, StringComparison.Ordinal);
-        Assert.False(File.Exists(policyFile));
+    }
+
+    [Fact]
+    public async Task NoPolicyOnStandardInput_RefusesToStart()
+    {
+        // Act
+        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, [],
+            LauncherFixture.Arguments(LauncherFixture.TrueProgram));
+
+        // Assert
+        Assert.Equal(LauncherProtocol.SetupFailedExitCode, exitCode);
+        Assert.Contains("did not arrive", errors, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("99999999999\n{}")]
+    [InlineData("0\n")]
+    public async Task PolicyWithoutAValidLength_RefusesToStart(string input)
+    {
+        // Act
+        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, System.Text.Encoding.ASCII.GetBytes(input),
+            LauncherFixture.Arguments(LauncherFixture.TrueProgram));
+
+        // Assert
+        Assert.Equal(LauncherProtocol.SetupFailedExitCode, exitCode);
+        Assert.StartsWith(LauncherProtocol.MessagePrefix, errors, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task PolicyShorterThanItsLength_RefusesToStart()
+    {
+        // Arrange
+        var policy = LauncherFixture.PolicyFor(LauncherFixture.TrueProgram);
+        var input = System.Text.Encoding.UTF8.GetBytes($"{policy.Length + 10}\n{policy}");
+
+        // Act
+        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, input,
+            LauncherFixture.Arguments(LauncherFixture.TrueProgram));
+
+        // Assert
+        Assert.Equal(LauncherProtocol.SetupFailedExitCode, exitCode);
+        Assert.Contains("ended early", errors, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task UnknownField_RefusesToStart()
     {
         // Arrange
-        using var fixture = new LauncherFixture();
-        var policyFile = fixture.WritePolicy(LauncherFixture.PolicyFor(LauncherFixture.TrueProgram)
+        var input = LauncherFixture.Message(LauncherFixture.PolicyFor(LauncherFixture.TrueProgram)
             .Replace("{", "{\"sandbox\":false,", StringComparison.Ordinal));
 
         // Act
-        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, policyFile, LauncherFixture.TrueProgram);
+        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, input,
+            LauncherFixture.Arguments(LauncherFixture.TrueProgram));
 
         // Assert
         Assert.Equal(LauncherProtocol.SetupFailedExitCode, exitCode);
@@ -66,13 +109,13 @@ public sealed class LauncherTests
     public async Task OtherFormatVersion_RefusesToStart()
     {
         // Arrange
-        using var fixture = new LauncherFixture();
-        var policyFile = fixture.WritePolicy(LauncherFixture.PolicyFor(LauncherFixture.TrueProgram)
+        var input = LauncherFixture.Message(LauncherFixture.PolicyFor(LauncherFixture.TrueProgram)
             .Replace($"\"v\":{LauncherPolicy.CurrentVersion}", $"\"v\":{LauncherPolicy.CurrentVersion + 1}",
                 StringComparison.Ordinal));
 
         // Act
-        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, policyFile, LauncherFixture.TrueProgram);
+        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, input,
+            LauncherFixture.Arguments(LauncherFixture.TrueProgram));
 
         // Assert
         Assert.Equal(LauncherProtocol.SetupFailedExitCode, exitCode);
@@ -85,12 +128,12 @@ public sealed class LauncherTests
     public async Task EnvironmentEntryWithoutName_RefusesToStart(string entry)
     {
         // Arrange
-        using var fixture = new LauncherFixture();
-        var policyFile = fixture.WritePolicy(LauncherFixture.PolicyFor(LauncherFixture.TrueProgram)
+        var input = LauncherFixture.Message(LauncherFixture.PolicyFor(LauncherFixture.TrueProgram)
             .Replace("\"environment\":[]", $"\"environment\":[\"{entry}\"]", StringComparison.Ordinal));
 
         // Act
-        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, policyFile, LauncherFixture.TrueProgram);
+        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, input,
+            LauncherFixture.Arguments(LauncherFixture.TrueProgram));
 
         // Assert
         Assert.Equal(LauncherProtocol.SetupFailedExitCode, exitCode);
@@ -98,29 +141,75 @@ public sealed class LauncherTests
     }
 
     [Fact]
-    public async Task MissingPolicyFile_RefusesToStart()
-    {
-        // Arrange
-        using var fixture = new LauncherFixture();
-
-        // Act
-        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(
-            Token, Path.Combine(fixture.Root, "missing.json"), LauncherFixture.TrueProgram);
-
-        // Assert
-        Assert.Equal(LauncherProtocol.SetupFailedExitCode, exitCode);
-        Assert.Contains("missing.json", errors, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task RelativePaths_IsAUsageError()
+    public async Task RelativeProgram_IsAUsageError()
     {
         // Act
-        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, "policy.json", "true");
+        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, [], LauncherFixture.Arguments("true"));
 
         // Assert
         Assert.Equal(LauncherProtocol.UsageExitCode, exitCode);
         Assert.Contains("usage", errors, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task NoHost_IsAUsageError()
+    {
+        // Act
+        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, ShellPolicy, Shell, "-c", "true");
+
+        // Assert
+        Assert.Equal(LauncherProtocol.UsageExitCode, exitCode);
+        Assert.Contains("usage", errors, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task HostIsNotTheParent_RefusesToStart()
+    {
+        // Act
+        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, ShellPolicy,
+            "--host", "1", Shell, "-c", "true");
+
+        // Assert
+        Assert.Equal(LauncherProtocol.SetupFailedExitCode, exitCode);
+        Assert.Contains("already gone", errors, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task HostDies_TheProgramIsKilled()
+    {
+        // Arrange
+        // A shell is the host: it starts the launcher in the background with its own pid and exits. The program prints
+        // its pid and then spins; the launcher must notice that its host has gone and kill it.
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "The check reads /proc, which Linux has.");
+        using var fixture = new LauncherFixture();
+        var input = Path.Combine(fixture.Root, "input");
+        var output = Path.Combine(fixture.Root, "output");
+        await File.WriteAllBytesAsync(input, ShellPolicy, Token);
+        var startInfo = new ProcessStartInfo(Shell) { RedirectStandardError = true };
+        foreach (var argument in new[]
+                 {
+                     "-c", "\"$1\" --host $$ /bin/sh -c 'echo $$; while :; do :; done' <\"$2\" >\"$3\" 2>/dev/null & sleep 1",
+                     "sh", LauncherFixture.LauncherPath, input, output,
+                 })
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        // Act
+        using (var host = Process.Start(startInfo)!)
+            await host.WaitForExitAsync(Token);
+        var pid = (await File.ReadAllTextAsync(output, Token)).Trim();
+        var gone = false;
+        for (var i = 0; i < 50 && !gone; i++)
+        {
+            gone = !Directory.Exists($"/proc/{pid}");
+            if (!gone)
+                await Task.Delay(100, Token);
+        }
+
+        // Assert
+        Assert.NotEqual("", pid);
+        Assert.True(gone, $"The program {pid} still runs after its host exited.");
     }
 
     [Fact]
@@ -132,24 +221,25 @@ public sealed class LauncherTests
         using var fixture = new LauncherFixture();
         var secret = Path.Combine(fixture.Root, "secret.txt");
         await File.WriteAllTextAsync(secret, "inherited secret\n", Token);
-        const string shell = "/bin/sh";
-        var policyFile = fixture.WritePolicy(LauncherFixture.PolicyFor(shell));
-        var startInfo = new System.Diagnostics.ProcessStartInfo(shell)
+        var input = Path.Combine(fixture.Root, "input");
+        await File.WriteAllBytesAsync(input, ShellPolicy, Token);
+        var startInfo = new ProcessStartInfo(Shell)
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
         foreach (var argument in new[]
                  {
-                     "-c", "exec 3<\"$1\"; exec \"$2\" \"$3\" /bin/sh -c 'read line <&3; echo \"read: $line\"'", "sh",
-                     secret, LauncherFixture.LauncherPath, policyFile,
+                     "-c", "exec 3<\"$1\"; exec \"$2\" --host \"$4\" /bin/sh -c 'read line <&3; echo \"read: $line\"' <\"$3\"",
+                     "sh", secret, LauncherFixture.LauncherPath, input,
+                     Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                  })
         {
             startInfo.ArgumentList.Add(argument);
         }
 
         // Act
-        using var process = System.Diagnostics.Process.Start(startInfo)!;
+        using var process = Process.Start(startInfo)!;
         var errors = process.StandardError.ReadToEndAsync(Token);
         var output = await process.StandardOutput.ReadToEndAsync(Token);
         await process.WaitForExitAsync(Token);
@@ -163,13 +253,9 @@ public sealed class LauncherTests
     [Fact]
     public async Task ExitCode_IsTheProgramsOwn()
     {
-        // Arrange
-        using var fixture = new LauncherFixture();
-        const string shell = "/bin/sh";
-        var policyFile = fixture.WritePolicy(LauncherFixture.PolicyFor(shell));
-
         // Act
-        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, policyFile, shell, "-c", "exit 42");
+        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, ShellPolicy,
+            LauncherFixture.Arguments(Shell, "-c", "exit 42"));
 
         // Assert
         Assert.True(exitCode == 42, errors);
@@ -178,13 +264,9 @@ public sealed class LauncherTests
     [Fact]
     public async Task SignalledProgram_ExitsWith128PlusTheSignal()
     {
-        // Arrange
-        using var fixture = new LauncherFixture();
-        const string shell = "/bin/sh";
-        var policyFile = fixture.WritePolicy(LauncherFixture.PolicyFor(shell));
-
         // Act
-        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, policyFile, shell, "-c", "kill -9 $$");
+        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, ShellPolicy,
+            LauncherFixture.Arguments(Shell, "-c", "kill -9 $$"));
 
         // Assert
         Assert.True(exitCode == 128 + 9, errors);
@@ -196,13 +278,11 @@ public sealed class LauncherTests
         // Arrange
         // The launcher's own runtime ignores SIGPIPE; the program must get it back at its default.
         Assert.SkipUnless(OperatingSystem.IsLinux(), "The program reads its signal dispositions from /proc, which Linux has.");
-        using var fixture = new LauncherFixture();
-        const string shell = "/bin/sh";
-        var policyFile = fixture.WritePolicy(LauncherFixture.PolicyFor(shell));
 
         // Act
-        var (exitCode, output, errors) = await LauncherFixture.RunLauncherWithOutputAsync(Token, policyFile, shell, "-c",
-            "while read -r name value; do if [ \"$name\" = SigIgn: ]; then echo \"$value\"; fi; done </proc/self/status");
+        var (exitCode, output, errors) = await LauncherFixture.RunLauncherWithOutputAsync(Token, ShellPolicy,
+            LauncherFixture.Arguments(Shell, "-c",
+                "while read -r name value; do if [ \"$name\" = SigIgn: ]; then echo \"$value\"; fi; done </proc/self/status"));
 
         // Assert
         Assert.True(exitCode == 0, errors);
@@ -215,18 +295,17 @@ public sealed class LauncherTests
     {
         // Arrange
         // The program closes stdout and stderr, then waits for input; nothing else may keep the pipes open.
-        using var fixture = new LauncherFixture();
-        const string shell = "/bin/sh";
-        var policyFile = fixture.WritePolicy(LauncherFixture.PolicyFor(shell));
-        var startInfo = new System.Diagnostics.ProcessStartInfo(LauncherFixture.LauncherPath)
+        var startInfo = new ProcessStartInfo(LauncherFixture.LauncherPath)
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        foreach (var argument in new[] { policyFile, shell, "-c", "exec 1>&- 2>&-; read -r line" })
+        foreach (var argument in LauncherFixture.Arguments(Shell, "-c", "exec 1>&- 2>&-; read -r line"))
             startInfo.ArgumentList.Add(argument);
-        using var process = System.Diagnostics.Process.Start(startInfo)!;
+        using var process = Process.Start(startInfo)!;
+        await process.StandardInput.BaseStream.WriteAsync(ShellPolicy, Token);
+        await process.StandardInput.BaseStream.FlushAsync(Token);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
 
@@ -245,15 +324,40 @@ public sealed class LauncherTests
     }
 
     [Fact]
+    public async Task GrantedPathWithASymbolicLink_RefusesToStart()
+    {
+        // Arrange
+        // The host resolves links when the run starts; a link that is there when the launcher confines means the path
+        // was swapped, and Landlock would grant where it points.
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Landlock opens the granted paths on Linux only.");
+        using var fixture = new LauncherFixture();
+        var target = Directory.CreateDirectory(Path.Combine(fixture.Root, "target")).FullName;
+        var link = Path.Combine(fixture.Root, "link");
+        File.CreateSymbolicLink(link, target);
+        var parsed = System.Text.Json.JsonSerializer.Deserialize(LauncherFixture.PolicyFor(LauncherFixture.TrueProgram),
+            LauncherPolicyJson.Default.LauncherPolicy)!;
+        parsed.Read = [.. parsed.Read, link];
+        var policy = System.Text.Json.JsonSerializer.Serialize(parsed, LauncherPolicyJson.Default.LauncherPolicy);
+
+        // Act
+        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token,
+            LauncherFixture.Message(policy), LauncherFixture.Arguments(LauncherFixture.TrueProgram));
+
+        // Assert
+        Assert.Equal(LauncherProtocol.SetupFailedExitCode, exitCode);
+        Assert.Contains("symbolic link", errors, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ProgramMissing_ExitsWithExecFailed()
     {
         // Arrange
         using var fixture = new LauncherFixture();
         var missing = Path.Combine(fixture.Root, "no-such-program");
-        var policyFile = fixture.WritePolicy(LauncherFixture.PolicyFor(missing));
 
         // Act
-        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, policyFile, missing);
+        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token,
+            LauncherFixture.Message(LauncherFixture.PolicyFor(missing)), LauncherFixture.Arguments(missing));
 
         // Assert
         Assert.Equal(LauncherProtocol.ExecFailedExitCode, exitCode);

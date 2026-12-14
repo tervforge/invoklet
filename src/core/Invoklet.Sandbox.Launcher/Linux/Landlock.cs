@@ -101,18 +101,32 @@ internal static unsafe class Landlock
         return rights;
     }
 
+    /// <summary>Adds a rule for <paramref name="path"/>. The host resolved every link in it when it made the policy, so
+    /// the path is opened without following any: a link found now was put there since, for example by an earlier run
+    /// that could write the folder above it, and following it would grant whatever it points to.</summary>
     private static void AddRule(int ruleset, string path, ulong rights, ulong handled)
     {
-        // A path that does not exist grants nothing: there is nothing under it to reach.
-        if (!Directory.Exists(path) && !File.Exists(path))
-            return;
-        var fd = LibC.Open(path, LibC.OPath | LibC.OCloexec);
+        var isFolder = true;
+        var fd = OpenWithoutLinks(path, LibC.ODirectory);
+        if (fd < 0 && Marshal.GetLastPInvokeError() == LibC.Enotdir)
+        {
+            isFolder = false;
+            fd = OpenWithoutLinks(path, 0);
+        }
         if (fd < 0)
+        {
+            var errno = Marshal.GetLastPInvokeError();
+            // A path that does not exist grants nothing: there is nothing under it to reach.
+            if (errno == LibC.Enoent)
+                return;
+            if (errno == LibC.Eloop)
+                throw new LauncherException($"{path} has a symbolic link in it that was not there when the policy was made.");
             throw new LauncherException($"Could not open {path} for a Landlock rule: {LibC.LastError()}");
+        }
         try
         {
             var allowed = rights & handled;
-            if (!Directory.Exists(path))
+            if (!isFolder)
                 allowed &= FileRights;
             var rule = new PathBeneath { AllowedAccess = allowed, ParentFd = fd };
             if (LibC.Syscall(LibC.LandlockAddRule, ruleset, RulePathBeneath, (nint)(&rule), 0) < 0)
@@ -122,6 +136,34 @@ internal static unsafe class Landlock
         {
             _ = LibC.Close(fd);
         }
+    }
+
+    /// <summary>openat2 with RESOLVE_NO_SYMLINKS; -1 with errno set on failure.</summary>
+    private static int OpenWithoutLinks(string path, int flags)
+    {
+        var how = new OpenHow
+        {
+            Flags = (ulong)(LibC.OPath | LibC.OCloexec | flags),
+            Resolve = 0x04, // RESOLVE_NO_SYMLINKS
+        };
+        var name = Marshal.StringToCoTaskMemUTF8(path);
+        try
+        {
+            return (int)LibC.Syscall(LibC.Openat2, -100 /* AT_FDCWD */, name, (nint)(&how), sizeof(OpenHow));
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(name);
+        }
+    }
+
+    /// <summary>struct open_how.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct OpenHow
+    {
+        public ulong Flags;
+        public ulong Mode;
+        public ulong Resolve;
     }
 
     /// <summary>struct landlock_path_beneath_attr, which the kernel declares packed.</summary>

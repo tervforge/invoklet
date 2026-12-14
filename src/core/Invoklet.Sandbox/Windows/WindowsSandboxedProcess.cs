@@ -113,7 +113,10 @@ internal sealed class WindowsSandboxedProcess : ISandboxedProcess
         DisposeQuietly(StandardOutput);
         DisposeQuietly(StandardError);
         process.Dispose();
-        cleanUp();
+        // Taking the AppContainer's entries off the access lists can wait on another run's edit and rewrite a whole
+        // folder tree, so it runs on a thread of its own and does not hold up a pool thread or the caller's thread.
+        await Task.Factory.StartNew(
+            cleanUp, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).ConfigureAwait(false);
     }
 
     // The process has gone, so a stream may be on a broken pipe; closing it must not stop the cleanup.

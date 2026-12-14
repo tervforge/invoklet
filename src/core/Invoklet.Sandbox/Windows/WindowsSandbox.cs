@@ -166,7 +166,7 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
         try
         {
             job = JobObject.Create(limits);
-            information = CreateSuspended(program, commandLine, environment, workingDirectory, startInfo, policy,
+            information = CreateSuspended(program, commandLine, environment, workingDirectory, policy,
                 profile, limits, input, output, error);
             input.DisposeLocalCopyOfClientHandle();
             output.DisposeLocalCopyOfClientHandle();
@@ -200,7 +200,7 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
     }
 
     private static NativeMethods.ProcessInformation CreateSuspended(
-        string program, string commandLine, string environment, string workingDirectory, SandboxStartInfo startInfo,
+        string program, string commandLine, string environment, string workingDirectory,
         SandboxPolicy policy, AppContainerProfile profile, WindowsJobLimits limits, AnonymousPipeServerStream input,
         AnonymousPipeServerStream output, AnonymousPipeServerStream error)
     {
@@ -231,7 +231,7 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
             securityCapabilities->Capabilities = capabilities.Count == 0 ? null : capabilityList;
             securityCapabilities->CapabilityCount = (uint)capabilities.Count;
 
-            placeholder = StartPlaceholder(startInfo.CreateNoWindow);
+            placeholder = StartPlaceholder();
             *parent = placeholder.Process;
             handles[0] = CopyInto(placeholder.Process, input.ClientSafePipeHandle);
             handles[1] = CopyInto(placeholder.Process, output.ClientSafePipeHandle);
@@ -264,13 +264,12 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
             startup.StartupInfo.StdError = handles[2];
             startup.AttributeList = attributeList;
 
+            // No console at all, whatever CreateNoWindow says. The host's console is a buffer shared with every
+            // process attached to it, so a script attached to it could type into it and read the screen. A console of
+            // its own needs a conhost.exe, which Windows starts in the process's job; with no processes granted the
+            // job holds one process and blocks children, so conhost cannot start. The standard handles are pipes.
             var flags = NativeMethods.ExtendedStartupInfoPresent | NativeMethods.CreateSuspended
-                        | NativeMethods.CreateUnicodeEnvironment;
-            // No console at all rather than a hidden one: the standard handles are pipes, and a console of its own
-            // needs a conhost.exe, which Windows starts in the process's job. With no processes granted the job holds
-            // one process and blocks children, so conhost cannot start and the program dies before its first line.
-            if (startInfo.CreateNoWindow)
-                flags |= NativeMethods.DetachedProcess;
+                        | NativeMethods.CreateUnicodeEnvironment | NativeMethods.DetachedProcess;
 
             var line = (commandLine + "\0").ToCharArray();
             var information = default(NativeMethods.ProcessInformation);
@@ -320,14 +319,13 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
     /// inheritable, even for a moment, could be inherited by any process another thread of the host starts then;
     /// inheritable handles that live only in the placeholder cannot.
     /// </summary>
-    private static NativeMethods.ProcessInformation StartPlaceholder(bool noConsole)
+    private static NativeMethods.ProcessInformation StartPlaceholder()
     {
         var image = Environment.ProcessPath ?? Path.Combine(Environment.SystemDirectory, "cmd.exe");
         var line = ("\"" + image + "\"\0").ToCharArray();
         var startup = default(NativeMethods.StartupInfoEx);
         startup.StartupInfo.Cb = sizeof(NativeMethods.StartupInfo);
-        // The child takes its console from its parent, so the placeholder has the console the child should have.
-        var flags = NativeMethods.CreateSuspended | (noConsole ? NativeMethods.DetachedProcess : 0);
+        var flags = NativeMethods.CreateSuspended | NativeMethods.DetachedProcess;
         var information = default(NativeMethods.ProcessInformation);
         fixed (char* linePointer = line)
         {

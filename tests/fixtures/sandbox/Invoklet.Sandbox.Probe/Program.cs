@@ -97,6 +97,19 @@ static async Task<int> RunAsync(string[] args)
         case (ProbeProtocol.SetSid, 1):
             Native.Check(Native.SetSid(), "setsid");
             break;
+        case (ProbeProtocol.Limits, 2):
+            Native.Check(Native.Prlimit(int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture), 7,
+                null, stackalloc long[2]), "prlimit64");
+            break;
+        case (ProbeProtocol.DatagramPair, 1):
+            Pair(socketType: 2);
+            break;
+        case (ProbeProtocol.StreamPair, 1):
+            Pair(socketType: 1);
+            break;
+        case (ProbeProtocol.Watch, 2):
+            Watch(args[1]);
+            break;
         case (ProbeProtocol.X32, 1):
             // getpid (39) with the x32 bit set.
             Native.Check((int)Native.Syscall(0x40000000 + 39), "x32 getpid");
@@ -166,6 +179,29 @@ static void Alloc(int megabytes)
     GC.KeepAlive(blocks);
 }
 
+static void Pair(int socketType)
+{
+    Span<int> ends = stackalloc int[2];
+    Native.Check(Native.SocketPair(1, socketType, 0, ends), "socketpair");
+    Native.Close(ends[0]);
+    Native.Close(ends[1]);
+}
+
+static void Watch(string path)
+{
+    var watcher = Native.InotifyInit1(0);
+    Native.Check(watcher, "inotify_init1");
+    try
+    {
+        // IN_MODIFY
+        Native.Check(Native.InotifyAddWatch(watcher, path, 2), "inotify_add_watch");
+    }
+    finally
+    {
+        Native.Close(watcher);
+    }
+}
+
 static async Task SpawnAsync(int count)
 {
     var self = Environment.ProcessPath ?? throw new InvalidOperationException("The probe's own path is unknown.");
@@ -219,6 +255,21 @@ internal static partial class Native
 
     [LibraryImport("libc", EntryPoint = "syscall", SetLastError = true)]
     public static partial long Syscall(long number);
+
+    [LibraryImport("libc", EntryPoint = "prlimit64", SetLastError = true)]
+    public static partial int Prlimit(int pid, int resource, long[]? newLimit, Span<long> oldLimit);
+
+    [LibraryImport("libc", EntryPoint = "socketpair", SetLastError = true)]
+    public static partial int SocketPair(int domain, int type, int protocol, Span<int> ends);
+
+    [LibraryImport("libc", EntryPoint = "inotify_init1", SetLastError = true)]
+    public static partial int InotifyInit1(int flags);
+
+    [LibraryImport("libc", EntryPoint = "inotify_add_watch", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    public static partial int InotifyAddWatch(int fd, string path, uint mask);
+
+    [LibraryImport("libc", EntryPoint = "close")]
+    public static partial int Close(int fd);
 
     /// <summary>Turns a failed call into the exception .NET would throw, so a refusal counts as denied.</summary>
     public static void Check(int result, string call)

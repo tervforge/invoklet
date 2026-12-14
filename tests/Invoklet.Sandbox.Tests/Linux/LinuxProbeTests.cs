@@ -137,11 +137,48 @@ public sealed class LinuxProbeTests
     }
 
     [Fact]
-    public void Probe_MemoryLimitWithNoProcesses_IsSupported()
+    public void Probe_MemoryLimitWithNoProcesses_ReportsMemoryLimitGapNamingSharedMemory()
+    {
+        // Arrange
+        // RLIMIT_DATA does not count MAP_SHARED memory, so even one process can go past it.
+        var sut = new LinuxProbeFixture().CreateSut();
+        var policy = LinuxProbeFixture.Policy(ProcessAccess.None, memoryLimit: 64L * 1024 * 1024);
+
+        // Act
+        var support = sut.Probe(policy, LinuxProbeFixture.LauncherPath);
+
+        // Assert
+        var gap = Assert.Single(support.Gaps);
+        Assert.Equal(SandboxCapability.MemoryLimit, gap.Capability);
+        Assert.Contains("MAP_SHARED", gap.Reason, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(1, ProcessAccess.Listed)]
+    [InlineData(5, ProcessAccess.Any)]
+    public void Probe_ProcessesBeforeLandlockAbi6_ReportsProcessesGap(int abi, ProcessAccess processAccess)
+    {
+        // Arrange
+        // Before ABI 6 Landlock does not scope signals, so a started program could signal the host.
+        var fixture = new LinuxProbeFixture();
+        fixture.Kernel.Setup(kernel => kernel.LandlockAbi()).Returns(abi);
+        var sut = fixture.CreateSut();
+        var policy = LinuxProbeFixture.Policy(processAccess);
+
+        // Act
+        var support = sut.Probe(policy, LinuxProbeFixture.LauncherPath);
+
+        // Assert
+        var gap = Assert.Single(support.Gaps);
+        Assert.Equal(SandboxCapability.Processes, gap.Capability);
+    }
+
+    [Fact]
+    public void Probe_ProcessesFromLandlockAbi6_IsSupported()
     {
         // Arrange
         var sut = new LinuxProbeFixture().CreateSut();
-        var policy = LinuxProbeFixture.Policy(ProcessAccess.None, memoryLimit: 64L * 1024 * 1024);
+        var policy = LinuxProbeFixture.Policy(ProcessAccess.Any);
 
         // Act
         var support = sut.Probe(policy, LinuxProbeFixture.LauncherPath);

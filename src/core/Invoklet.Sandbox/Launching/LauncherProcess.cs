@@ -3,10 +3,9 @@ using System.Text.Json;
 namespace Invoklet.Sandbox.Launching;
 
 /// <summary>
-/// Starts a program through the native launcher of the Linux and macOS sandboxes: writes the launcher policy, with the
-/// program's environment, to a file only the user can read, in a folder of its own, and starts the launcher with that
-/// file and the program and an empty environment. The launcher deletes the file before it confines itself; the folder
-/// goes when the process is disposed.
+/// Starts a program through the native launcher of the Linux and macOS sandboxes: starts the launcher with the host's
+/// process id, the program and an empty environment, and writes the launcher policy, with the program's environment,
+/// first on the launcher's standard input. The policy never touches the disk, so no other process can read or swap it.
 /// </summary>
 internal static class LauncherProcess
 {
@@ -22,61 +21,64 @@ internal static class LauncherProcess
         string launcherPath, string program, LauncherPolicy launcherPolicy, SandboxStartInfo startInfo,
         SandboxPolicy policy, IEnumerable<KeyValuePair<string, string>> environment)
     {
-        var folder = Directory.CreateTempSubdirectory("invoklet-sandbox-").FullName;
+        var processStartInfo = CreateStartInfo(launcherPath, program, launcherPolicy, startInfo, environment);
+        var message = Message(launcherPolicy);
+        var process = new System.Diagnostics.Process { StartInfo = processStartInfo };
         try
         {
-            var policyFile = Path.Combine(folder, "policy.json");
-            var processStartInfo = CreateStartInfo(launcherPath, program, policyFile, launcherPolicy, startInfo, environment);
-            var options = new FileStreamOptions
-            {
-                Mode = FileMode.CreateNew,
-                Access = FileAccess.Write,
-            };
-            if (!OperatingSystem.IsWindows())
-                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-            using (var stream = new FileStream(policyFile, options))
-                JsonSerializer.Serialize(stream, launcherPolicy, LauncherPolicyJson.Default.LauncherPolicy);
-
-            var process = new System.Diagnostics.Process { StartInfo = processStartInfo };
-            try
-            {
-                process.Start();
-            }
-            catch
-            {
-                process.Dispose();
-                throw;
-            }
-            try
-            {
-                return new ProcessSandboxedProcess(process, policy.TimeLimit, () => DeleteFolder(folder), launcher: true);
-            }
-            catch
-            {
-                // Nothing may run on unwatched: the launcher is killed before its folder goes.
-                process.Kill(entireProcessTree: true);
-                process.Dispose();
-                throw;
-            }
+            process.Start();
         }
         catch
         {
-            DeleteFolder(folder);
+            process.Dispose();
+            throw;
+        }
+        try
+        {
+            try
+            {
+                var input = process.StandardInput.BaseStream;
+                input.Write(message);
+                input.Flush();
+            }
+            catch (IOException)
+            {
+                // The launcher exited before it read the policy, so it runs nothing; its exit code and its line on
+                // stderr say why.
+            }
+            return new ProcessSandboxedProcess(process, policy.TimeLimit, launcher: true);
+        }
+        catch
+        {
+            // Nothing may run on unwatched.
+            process.Kill(entireProcessTree: true);
+            process.Dispose();
             throw;
         }
     }
 
-    /// <summary>How the launcher itself is started: with the policy file and the program as its arguments and an empty
-    /// environment. The program's environment, <paramref name="startInfo"/>'s with <paramref name="environment"/> on top,
+    /// <summary>What the launcher reads first on standard input: the policy's length in decimal digits, a newline and
+    /// the policy as JSON.</summary>
+    internal static byte[] Message(LauncherPolicy launcherPolicy)
+    {
+        var json = JsonSerializer.SerializeToUtf8Bytes(launcherPolicy, LauncherPolicyJson.Default.LauncherPolicy);
+        var header = System.Text.Encoding.ASCII.GetBytes(
+            json.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n");
+        return [.. header, .. json];
+    }
+
+    /// <summary>How the launcher itself is started: with the host's process id and the program as its arguments and an
+    /// empty environment. The program's environment, <paramref name="startInfo"/>'s with <paramref name="environment"/> on top,
     /// goes into <paramref name="launcherPolicy"/>, and the launcher hands it on only after it has confined itself.</summary>
     internal static System.Diagnostics.ProcessStartInfo CreateStartInfo(
-        string launcherPath, string program, string policyFile, LauncherPolicy launcherPolicy, SandboxStartInfo startInfo,
+        string launcherPath, string program, LauncherPolicy launcherPolicy, SandboxStartInfo startInfo,
         IEnumerable<KeyValuePair<string, string>> environment)
     {
         var processStartInfo = NoSandbox.ToProcessStartInfo(startInfo);
         processStartInfo.FileName = launcherPath;
-        processStartInfo.ArgumentList.Insert(0, policyFile);
-        processStartInfo.ArgumentList.Insert(1, program);
+        processStartInfo.ArgumentList.Insert(0, "--host");
+        processStartInfo.ArgumentList.Insert(1, Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        processStartInfo.ArgumentList.Insert(2, program);
         foreach (var (name, value) in environment)
             processStartInfo.Environment[name] = value;
         launcherPolicy.Environment = [.. processStartInfo.Environment
@@ -109,19 +111,5 @@ internal static class LauncherProcess
     {
         if (policy.MemoryLimitBytes is { } limit)
             yield return new("DOTNET_GCHeapHardLimit", limit.ToString("X", System.Globalization.CultureInfo.InvariantCulture));
-    }
-
-    private static void DeleteFolder(string folder)
-    {
-        try
-        {
-            Directory.Delete(folder, recursive: true);
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
     }
 }

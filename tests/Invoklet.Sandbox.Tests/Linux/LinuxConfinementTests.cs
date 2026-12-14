@@ -142,6 +142,84 @@ public sealed class LinuxConfinementTests : ConfinementTests
     protected override bool StopsTheRunWhenTheProgramExits => true;
 
     [Fact]
+    public async Task Limits_OfAProcessOutsideTheSandbox_IsDenied()
+    {
+        // Arrange
+        // prlimit64 checks only the user, so it could read or set the host's limits.
+        var sut = CreateSandbox();
+        using var fixture = new ConfinementFixture();
+        var policy = ProbeRunner.MinimalPolicy().Build();
+
+        // Act
+        var result = await ProbeRunner.RunAsync(sut, policy, fixture.Granted, Token, ProbeProtocol.Limits, TestProcessId);
+
+        // Assert
+        Assert.True(result.WasDenied, result.Output);
+    }
+
+    [Fact]
+    public async Task Limits_OfItself_Works()
+    {
+        // Arrange
+        var sut = CreateSandbox();
+        using var fixture = new ConfinementFixture();
+        var policy = ProbeRunner.MinimalPolicy().Build();
+
+        // Act
+        var result = await ProbeRunner.RunAsync(sut, policy, fixture.Granted, Token, ProbeProtocol.Limits, "0");
+
+        // Assert
+        Assert.True(result.Worked, result.Output);
+    }
+
+    [Fact]
+    public async Task DatagramPair_IsDenied()
+    {
+        // Arrange
+        // An unconnected datagram socket could send to any Unix socket by path.
+        var sut = CreateSandbox();
+        using var fixture = new ConfinementFixture();
+        var policy = ProbeRunner.MinimalPolicy().AllowNetwork().Build();
+
+        // Act
+        var result = await ProbeRunner.RunAsync(sut, policy, fixture.Granted, Token, ProbeProtocol.DatagramPair);
+
+        // Assert
+        Assert.True(result.WasDenied, result.Output);
+    }
+
+    [Fact]
+    public async Task StreamPair_Works()
+    {
+        // Arrange
+        var sut = CreateSandbox();
+        using var fixture = new ConfinementFixture();
+        var policy = ProbeRunner.MinimalPolicy().Build();
+
+        // Act
+        var result = await ProbeRunner.RunAsync(sut, policy, fixture.Granted, Token, ProbeProtocol.StreamPair);
+
+        // Assert
+        Assert.True(result.Worked, result.Output);
+    }
+
+    [Fact]
+    public async Task Watch_ReadableFolder_IsDenied()
+    {
+        // Arrange
+        // inotify needs only read access to the path, and fanotify can watch a whole mount.
+        var sut = CreateSandbox();
+        using var fixture = new ConfinementFixture();
+        var policy = ProbeRunner.MinimalPolicy().AllowRead(fixture.Granted).Build();
+
+        // Act
+        var result = await ProbeRunner.RunAsync(sut, policy, fixture.Granted, Token, ProbeProtocol.Watch, fixture.Granted);
+
+        // Assert
+        Assert.True(result.WasDenied, result.Output);
+    }
+
+    [Fact]
     public async Task Signal_ProcessesGranted_ProcessOutsideIsStillDenied()
     {
         // Arrange

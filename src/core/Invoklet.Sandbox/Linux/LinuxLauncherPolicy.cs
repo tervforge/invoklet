@@ -46,4 +46,19 @@ internal static class LinuxLauncherPolicy
             DataLimitBytes = policy.MemoryLimitBytes + RuntimeHeadroomBytes,
         };
     }
+
+    /// <summary>Replaces each path in <paramref name="launcherPolicy"/> with the one <paramref name="links"/> resolves it
+    /// to. The launcher opens every path without following links and refuses to start if it meets one, so that a link
+    /// planted after the policy was made cannot widen a grant; the links that are there now are followed here, once.</summary>
+    public static LauncherPolicy ResolveLinks(LauncherPolicy launcherPolicy, ILinkResolver links)
+    {
+        launcherPolicy.Read = Resolved(launcherPolicy.Read, links);
+        launcherPolicy.Write = Resolved(launcherPolicy.Write, links);
+        launcherPolicy.List = Resolved(launcherPolicy.List, links);
+        launcherPolicy.Execute = Resolved(launcherPolicy.Execute, links);
+        return launcherPolicy;
+    }
+
+    private static string[] Resolved(IEnumerable<string> paths, ILinkResolver links) =>
+        [.. paths.Select(links.Resolve).Distinct(StringComparer.Ordinal)];
 }

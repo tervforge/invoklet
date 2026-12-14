@@ -9,12 +9,20 @@ internal static partial class LibC
     public const long LandlockCreateRuleset = 444;
     public const long LandlockAddRule = 445;
     public const long LandlockRestrictSelf = 446;
+    public const long Openat2 = 437;
 
     public const int PrSetSeccomp = 22;
     public const int PrSetNoNewPrivs = 38;
 
     public const int OPath = 0x200000;
     public const int OCloexec = 0x80000;
+
+    /// <summary>O_DIRECTORY, which differs between x64 and arm64.</summary>
+    public static int ODirectory => RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 0x4000 : 0x10000;
+
+    public const int Enoent = 2;
+    public const int Enotdir = 20;
+    public const int Eloop = 40;
 
     public const int RlimitData = 2;
     public const int RlimitCore = 4;

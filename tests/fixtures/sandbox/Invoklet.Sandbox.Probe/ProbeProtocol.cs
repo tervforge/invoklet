@@ -66,6 +66,18 @@ public static class ProbeProtocol
     /// <summary><c>setsid</c>: tries to leave its process group by starting a session of its own (Linux and macOS).</summary>
     public const string SetSid = "setsid";
 
+    /// <summary><c>limits &lt;pid&gt;</c>: reads the open-file limit of a process with prlimit64, 0 being itself (Linux).</summary>
+    public const string Limits = "limits";
+
+    /// <summary><c>dgram-pair</c>: makes a connected pair of Unix datagram sockets (Linux).</summary>
+    public const string DatagramPair = "dgram-pair";
+
+    /// <summary><c>stream-pair</c>: makes a connected pair of Unix stream sockets (Linux).</summary>
+    public const string StreamPair = "stream-pair";
+
+    /// <summary><c>watch &lt;path&gt;</c>: watches a file or folder for changes with inotify (Linux).</summary>
+    public const string Watch = "watch";
+
     /// <summary>Printed by <see cref="GetEnv"/> for a variable that is not set.</summary>
     public const string Unset = "<unset>";
 

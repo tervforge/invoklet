@@ -34,7 +34,8 @@ internal sealed class LinuxSandbox : SandboxBase
     protected override ISandboxedProcess StartSupported(SandboxStartInfo startInfo, SandboxPolicy policy)
     {
         var program = LauncherProcess.ResolveProgram(startInfo);
-        var launcherPolicy = LinuxLauncherPolicy.Create(policy, program, probe.UsableAbi(), FindLoaders());
+        var launcherPolicy = LinuxLauncherPolicy.ResolveLinks(
+            LinuxLauncherPolicy.Create(policy, program, probe.UsableAbi(), FindLoaders()), new FileSystemLinkResolver());
         return LauncherProcess.Start(launcherPath, program, launcherPolicy, startInfo, policy,
             LauncherProcess.MemoryEnvironment(policy));
     }

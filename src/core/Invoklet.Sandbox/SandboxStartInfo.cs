@@ -40,6 +40,7 @@ public sealed class SandboxStartInfo
     /// <summary>The encoding of stderr, or null for the platform's default.</summary>
     public Encoding? StandardErrorEncoding { get; set; }
 
-    /// <summary>Whether to start the process without a console window (Windows only).</summary>
+    /// <summary>Whether to start the process without a console window (Windows only). The Windows sandbox always starts
+    /// it without a console, whatever this says, so that a script cannot use the host's.</summary>
     public bool CreateNoWindow { get; set; } = true;
 }

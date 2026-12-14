@@ -13,6 +13,11 @@ namespace Invoklet.Sandbox.Windows;
 internal static class WindowsAcl
 {
     private const string MutexName = @"Local\Invoklet.Sandbox.Acl";
+
+    /// <summary>How long an edit waits for another run's edit. Windows rewrites the entries of everything under a
+    /// folder when its list changes, so a large tree can take a while, but a run never waits forever: past this the
+    /// edit fails as an <see cref="IOException"/>, which refuses the start or leaves the cleanup to a later sweep.</summary>
+    internal static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(30);
     private const int GenericRead = unchecked((int)0x80000000);
     private const int GenericExecute = 0x20000000;
 
@@ -123,7 +128,8 @@ internal static class WindowsAcl
         using var mutex = new Mutex(false, MutexName);
         try
         {
-            mutex.WaitOne();
+            if (!mutex.WaitOne(LockTimeout))
+                throw new IOException("Another sandbox run kept the access lists locked for more than 30 seconds.");
         }
         catch (AbandonedMutexException)
         {
