@@ -217,6 +217,35 @@ public sealed class SandboxPolicyBuilderTests
     }
 
     [Fact]
+    public void LimitTime_LongerThanATimerCanWait_Throws()
+    {
+        // Arrange
+        var fixture = new SandboxPolicyBuilderFixture();
+        var sut = fixture.CreateSut();
+
+        // Act
+        var exception = Record.Exception(() => sut.LimitTime(SandboxPolicyBuilder.MaxTimeLimit + TimeSpan.FromMilliseconds(1)));
+
+        // Assert
+        Assert.IsType<SandboxPolicyException>(exception);
+    }
+
+    [Fact]
+    public void LimitTime_TheLongestATimerCanWait_IsKept()
+    {
+        // Arrange
+        var fixture = new SandboxPolicyBuilderFixture();
+        var sut = fixture.CreateSut();
+
+        // Act
+        var policy = sut.LimitTime(SandboxPolicyBuilder.MaxTimeLimit).Build();
+
+        // Assert
+        Assert.Equal(SandboxPolicyBuilder.MaxTimeLimit, policy.TimeLimit);
+        using var timer = new Timer(_ => { }, null, SandboxPolicyBuilder.MaxTimeLimit, Timeout.InfiniteTimeSpan);
+    }
+
+    [Fact]
     public void Build_GrantAfterFirstBuild_LeavesFirstPolicyUnchanged()
     {
         // Arrange

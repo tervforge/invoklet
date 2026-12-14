@@ -47,6 +47,16 @@ public static class ProbeProtocol
     /// <summary><c>x32</c>: makes a system call in the x32 ABI's numbers (Linux on x64).</summary>
     public const string X32 = "x32";
 
+    /// <summary><c>sleep</c>: waits for ever, reading nothing, so only a kill ends it.</summary>
+    public const string Sleep = "sleep";
+
+    /// <summary><c>orphan</c>: starts a copy of itself that runs <see cref="Sleep"/>, prints the copy's process id on a
+    /// line of its own and exits, leaving the copy running without its parent.</summary>
+    public const string Orphan = "orphan";
+
+    /// <summary><c>setsid</c>: tries to leave its process group by starting a session of its own (Linux and macOS).</summary>
+    public const string SetSid = "setsid";
+
     /// <summary>Printed by <see cref="GetEnv"/> for a variable that is not set.</summary>
     public const string Unset = "<unset>";
 

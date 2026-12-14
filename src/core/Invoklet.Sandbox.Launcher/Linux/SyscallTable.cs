@@ -12,7 +12,8 @@ internal sealed class SyscallTable
     public bool HasX32 { get; init; }
 
     /// <summary>Calls a script never needs: tracing and reading other processes, mounts, namespaces, BPF, kernel keys,
-    /// io_uring (which runs file and socket work past seccomp), kernel modules, file handles.</summary>
+    /// io_uring (which runs file and socket work past seccomp), kernel modules, file handles; and leaving the launcher's
+    /// process group (setpgid, setsid), so the host can always stop every process of the run at once.</summary>
     public required uint[] AlwaysDenied { get; init; }
 
     public required uint Clone { get; init; }
@@ -51,9 +52,10 @@ internal sealed class SyscallTable
         HasX32 = true,
         // ptrace, process_vm_readv, process_vm_writev, mount, umount2, pivot_root, chroot, unshare, setns, bpf,
         // perf_event_open, keyctl, add_key, request_key, io_uring_setup, io_uring_enter, io_uring_register,
-        // kexec_load, init_module, finit_module, delete_module, name_to_handle_at, open_by_handle_at, userfaultfd.
+        // kexec_load, init_module, finit_module, delete_module, name_to_handle_at, open_by_handle_at, userfaultfd,
+        // setpgid, setsid.
         AlwaysDenied = [101, 310, 311, 165, 166, 155, 161, 272, 308, 321, 298, 250, 248, 249, 425, 426, 427, 246, 175,
-            313, 176, 303, 304, 323],
+            313, 176, 303, 304, 323, 109, 112],
         Clone = 56,
         Clone3 = 435,
         Fork = [57, 58],
@@ -72,7 +74,7 @@ internal sealed class SyscallTable
         AuditArchitecture = 0xC00000B7,
         // The same calls as on x64, in arm64 numbers.
         AlwaysDenied = [117, 270, 271, 40, 39, 41, 51, 97, 268, 280, 241, 219, 217, 218, 425, 426, 427, 104, 105, 273,
-            106, 264, 265, 282],
+            106, 264, 265, 282, 154, 157],
         Clone = 220,
         Clone3 = 435,
         Fork = [],

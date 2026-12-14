@@ -68,14 +68,33 @@ public sealed class LauncherTests
         // Arrange
         using var fixture = new LauncherFixture();
         var policyFile = fixture.WritePolicy(LauncherFixture.PolicyFor(LauncherFixture.TrueProgram)
-            .Replace("\"v\":1", "\"v\":2", StringComparison.Ordinal));
+            .Replace($"\"v\":{LauncherPolicy.CurrentVersion}", $"\"v\":{LauncherPolicy.CurrentVersion + 1}",
+                StringComparison.Ordinal));
 
         // Act
         var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, policyFile, LauncherFixture.TrueProgram);
 
         // Assert
         Assert.Equal(LauncherProtocol.SetupFailedExitCode, exitCode);
-        Assert.Contains("version 2", errors, StringComparison.Ordinal);
+        Assert.Contains($"version {LauncherPolicy.CurrentVersion + 1}", errors, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("NOVALUE")]
+    [InlineData("=value")]
+    public async Task EnvironmentEntryWithoutName_RefusesToStart(string entry)
+    {
+        // Arrange
+        using var fixture = new LauncherFixture();
+        var policyFile = fixture.WritePolicy(LauncherFixture.PolicyFor(LauncherFixture.TrueProgram)
+            .Replace("\"environment\":[]", $"\"environment\":[\"{entry}\"]", StringComparison.Ordinal));
+
+        // Act
+        var (exitCode, errors) = await LauncherFixture.RunLauncherAsync(Token, policyFile, LauncherFixture.TrueProgram);
+
+        // Assert
+        Assert.Equal(LauncherProtocol.SetupFailedExitCode, exitCode);
+        Assert.Contains(entry, errors, StringComparison.Ordinal);
     }
 
     [Fact]

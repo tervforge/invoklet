@@ -38,6 +38,21 @@ public sealed class LinuxConfinementTests : ConfinementTests
     }
 
     [Fact]
+    public async Task SetSid_LeavingTheProcessGroup_IsDenied()
+    {
+        // Arrange
+        var sut = CreateSandbox();
+        using var fixture = new ConfinementFixture();
+        var policy = ProbeRunner.MinimalPolicy().Build();
+
+        // Act
+        var result = await ProbeRunner.RunAsync(sut, policy, fixture.Granted, Token, ProbeProtocol.SetSid);
+
+        // Assert
+        Assert.True(result.WasDenied, result.Output);
+    }
+
+    [Fact]
     public async Task X32SystemCall_IsDenied()
     {
         // Arrange

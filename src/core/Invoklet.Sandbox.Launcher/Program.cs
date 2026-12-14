@@ -5,8 +5,9 @@ using Invoklet.Sandbox.Launcher.MacOS;
 using Invoklet.Sandbox.Launching;
 
 // Invoklet.Sandbox.Launcher <policy file> <program> [arguments...]
-// Reads and deletes the policy file, confines its own process to it and then becomes <program> with execv, so the
-// program and everything it starts stay confined. Both paths must be full paths; the environment passes on unchanged.
+// Reads and deletes the policy file, starts a process group of its own, confines its own process to the policy and then
+// becomes <program> with execve, so the program and everything it starts stay confined and in that group. Both paths
+// must be full paths. The launcher runs with an empty environment; the program gets the one the policy file holds.
 // Exit codes: 125 the sandbox could not be set up, 126 wrong arguments, 127 the program could not be started.
 if (args.Length < 2 || !Path.IsPathFullyQualified(args[0]) || !Path.IsPathFullyQualified(args[1]))
 {
@@ -15,9 +16,11 @@ if (args.Length < 2 || !Path.IsPathFullyQualified(args[0]) || !Path.IsPathFullyQ
     return LauncherProtocol.UsageExitCode;
 }
 
+LauncherPolicy policy;
 try
 {
-    var policy = PolicyFile.ReadAndDelete(args[0]);
+    policy = PolicyFile.ReadAndDelete(args[0]);
+    Exec.StartProcessGroup();
     if (OperatingSystem.IsLinux())
         LinuxConfinement.Apply(policy);
     else if (OperatingSystem.IsMacOS())
@@ -31,8 +34,8 @@ catch (LauncherException exception)
     return LauncherProtocol.SetupFailedExitCode;
 }
 
-// Only returns when execv failed.
-var errno = Exec.Replace(args[1], args[1..]);
+// Only returns when execve failed.
+var errno = Exec.Replace(args[1], args[1..], policy.Environment);
 Console.Error.WriteLine(
     $"{LauncherProtocol.MessagePrefix}could not start {args[1]}: {Marshal.GetPInvokeErrorMessage(errno)} (errno {errno}).");
 return LauncherProtocol.ExecFailedExitCode;

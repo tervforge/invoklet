@@ -88,12 +88,17 @@ public sealed class SandboxPolicyBuilder
         return this;
     }
 
-    /// <summary>Limits how long the process may run.</summary>
-    /// <exception cref="SandboxPolicyException">The limit is not positive.</exception>
+    /// <summary>The longest time limit: the most a timer can wait, just under 50 days.</summary>
+    internal static TimeSpan MaxTimeLimit { get; } = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+
+    /// <summary>Limits how long the process may run, at most just under 50 days.</summary>
+    /// <exception cref="SandboxPolicyException">The limit is not positive, or longer than a timer can wait.</exception>
     public SandboxPolicyBuilder LimitTime(TimeSpan time)
     {
         if (time <= TimeSpan.Zero)
             throw new SandboxPolicyException($"The time limit must be positive; it is {time}.");
+        if (time > MaxTimeLimit)
+            throw new SandboxPolicyException($"The time limit can be at most {MaxTimeLimit}; it is {time}.");
         _timeLimit = time;
         return this;
     }

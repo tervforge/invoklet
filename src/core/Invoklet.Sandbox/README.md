@@ -18,7 +18,7 @@ A `SandboxPolicy` lists what the process may do. Everything else is denied.
 | Network, loopback included | `AllowNetwork()` | none |
 | Memory limit | `LimitMemory(bytes)` | no limit |
 | Process limit | `LimitProcesses(count)` | no limit |
-| Time limit | `LimitTime(time)` | no limit |
+| Time limit, at most just under 50 days | `LimitTime(time)` | no limit |
 
 Paths are normalized as they are added: they must be absolute, `..` is collapsed, links are resolved where they
 exist (on macOS `/var` becomes `/private/var`), and the Windows `\\?\` prefix is dropped. An empty path, a relative
@@ -58,8 +58,11 @@ whole tree, `WaitForExitAsync`, `ExitCode`), so the launch of a script can switc
 
 The Linux sandbox starts `Invoklet.Sandbox.Launcher`, a small NativeAOT program that must sit beside
 `Invoklet.Sandbox.dll`. The module writes the policy, already turned into paths and switches, to a file only the user
-can read; the launcher reads and deletes it, confines its own process and then becomes the program with `execv`. So the
-process the caller gets is the program itself, and everything it starts is confined the same way. If the launcher
+can read; the launcher reads and deletes it, starts a process group of its own, confines its own process and then
+becomes the program with `execve`. So the process the caller gets is the program itself, and everything it starts is
+confined the same way. The launcher itself starts with an empty environment, so nothing the script's environment sets
+(`LD_PRELOAD`, `DYLD_*`, `DOTNET_*`) acts on it before the policy is applied; the program's environment travels in the
+policy file and the launcher hands it over with `execve`. If the launcher
 cannot apply the policy, nothing of the program runs: it exits with `Sandboxes.SetupFailedExitCode` (125) and one line
 on standard error that starts with `invoklet-sandbox:`.
 
@@ -72,7 +75,7 @@ whichever is missing. Only x64 has been run so far; the arm64 system call number
 | Run programs | Landlock's execute right on the program, the listed programs (or, for any process, everything it may read) and the dynamic loader; seccomp refuses `fork`, `vfork` and `clone` of a new process when no program is granted. Threads always work. |
 | Network | Without the grant seccomp refuses every socket. With it, TCP and UDP work, while Unix sockets stay refused, so the process cannot reach local services such as the Docker socket. |
 | Memory | Exact for .NET programs: the managed heap gets `DOTNET_GCHeapHardLimit`. Approximate for everything: `RLIMIT_DATA` is the limit plus 256 MB for the runtime's own memory. |
-| Time | The host kills the process tree when the time is up. |
+| Time | When the time is up, or the run is disposed, the host kills the launcher's whole process group, which still reaches the children once the program itself has exited. Seccomp refuses `setpgid` and `setsid`, so no process of the run can leave the group. |
 | Process count | Not enforceable yet: it needs cgroups. With programs granted, a process limit is a gap and `Start` refuses. |
 
 Every confined process may also read what a program needs to start, and no user data: the shared library folders,
@@ -109,8 +112,8 @@ without `sandbox_init_with_parameters`, and a missing launcher.
 | Read, write | Seatbelt rules on the granted paths, matched by their real path (`/private/var`, not `/var`). |
 | Run programs | `process-exec` on the program and the listed programs (or, for any process, `/bin`, `/usr/bin`, `/usr/libexec` and everything it may read); `process-fork` only when programs are granted. |
 | Network | Without the grant no socket can be made. With it, IP connections in and out work, and of the Unix sockets only mDNSResponder, which answers name lookups. |
-| Memory | Only the managed heap of .NET programs, through `DOTNET_GCHeapHardLimit`: macOS does not enforce `RLIMIT_DATA`, so other programs have no memory limit. |
-| Time | The host kills the process tree when the time is up. |
+| Memory | Not enforceable: macOS does not enforce `RLIMIT_DATA`, and capping only the .NET heap would leave native memory and child processes unlimited, so a memory limit is a gap and `Start` refuses. |
+| Time | When the time is up, or the run is disposed, the host kills the launcher's whole process group, which still reaches the children once the program itself has exited. Seatbelt cannot stop a process from leaving the group with `setsid`, so a child that does so on purpose is not stopped. |
 | Process count | Not enforceable: macOS counts processes per user, not per sandbox. With programs granted, a process limit is a gap and `Start` refuses. |
 
 Every confined process may also read the system's libraries and frameworks, the dyld cache, ICU data, time zones and

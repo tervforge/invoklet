@@ -79,6 +79,15 @@ static async Task<int> RunAsync(string[] args)
         case (ProbeProtocol.Threads, 1):
             Threads();
             break;
+        case (ProbeProtocol.Sleep, 1):
+            await Task.Delay(Timeout.Infinite);
+            break;
+        case (ProbeProtocol.Orphan, 1):
+            Orphan();
+            break;
+        case (ProbeProtocol.SetSid, 1):
+            Native.Check(Native.SetSid(), "setsid");
+            break;
         case (ProbeProtocol.X32, 1):
             // getpid (39) with the x32 bit set.
             Native.Check((int)Native.Syscall(0x40000000 + 39), "x32 getpid");
@@ -100,6 +109,25 @@ static async Task ExecAsync(string program, string[] arguments)
     await process.WaitForExitAsync();
     if (process.ExitCode != 0)
         throw new InvalidOperationException($"{program} exited with {process.ExitCode}.");
+}
+
+static void Orphan()
+{
+    var self = Environment.ProcessPath ?? throw new InvalidOperationException("The probe's own path is unknown.");
+    // Every stream redirected and left alone: the copy never reads or writes, so it outlives this process unharmed, and
+    // the host's pipes close as soon as this process exits.
+    var startInfo = new ProcessStartInfo(self)
+    {
+        UseShellExecute = false,
+        RedirectStandardInput = true,
+        RedirectStandardOutput = true,
+        RedirectStandardError = true,
+    };
+    if (Path.GetFileNameWithoutExtension(self).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        startInfo.ArgumentList.Add(typeof(ProbeProtocol).Assembly.Location);
+    startInfo.ArgumentList.Add(ProbeProtocol.Sleep);
+    using var child = Process.Start(startInfo) ?? throw new InvalidOperationException("The copy did not start.");
+    Console.WriteLine(child.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
 }
 
 static void Threads()
@@ -176,6 +204,9 @@ internal static partial class Native
 
     [LibraryImport("libc", EntryPoint = "kill", SetLastError = true)]
     public static partial int Kill(int pid, int signal);
+
+    [LibraryImport("libc", EntryPoint = "setsid", SetLastError = true)]
+    public static partial int SetSid();
 
     [LibraryImport("libc", EntryPoint = "syscall", SetLastError = true)]
     public static partial long Syscall(long number);

@@ -28,6 +28,12 @@ internal sealed class MacProbe(IMacSystem system, Func<string, bool> fileExists)
             gaps.Add(new SandboxGap(SandboxCapability.ProcessLimit,
                 "macOS cannot limit how many processes one sandbox starts: its process limit counts every process of the user."));
         }
+        if (policy.MemoryLimitBytes is not null)
+        {
+            gaps.Add(new SandboxGap(SandboxCapability.MemoryLimit,
+                "macOS cannot limit a process's memory: it does not enforce RLIMIT_DATA, and capping the .NET heap alone "
+                + "would leave native memory and child processes unlimited."));
+        }
         return gaps.Count == 0 ? SandboxSupport.Supported : SandboxSupport.Unsupported(gaps);
     }
 }

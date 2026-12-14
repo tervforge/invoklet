@@ -20,6 +20,36 @@ public abstract class ConfinementTests
     /// <summary>Whether the probe can make the POSIX calls truncate and kill here; false on Windows.</summary>
     protected virtual bool HasPosixCalls => true;
 
+    /// <summary>Whether <paramref name="id"/> is a live process; a zombie waiting for its new parent counts as gone.</summary>
+    private static bool IsRunning(int id)
+    {
+        if (OperatingSystem.IsLinux())
+        {
+            try
+            {
+                var stat = File.ReadAllText($"/proc/{id}/stat");
+                return stat[(stat.LastIndexOf(')') + 2)..][0] != 'Z';
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+        }
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(id);
+            return !process.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
     protected static string TestProcessId => Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     [Fact]
@@ -141,6 +171,34 @@ public abstract class ConfinementTests
 
         // Assert
         Assert.True(result.WasDenied, result.Output);
+    }
+
+    [Fact]
+    public async Task Dispose_ProgramExitedBeforeItsChild_KillsTheChild()
+    {
+        // Arrange
+        using var fixture = new ConfinementFixture();
+        var sut = CreateSandbox();
+        var policy = ProbeRunner.MinimalPolicy().AllowAnyProcess().Build();
+        var startInfo = ProbeRunner.StartInfo(fixture.Granted, ProbeProtocol.Orphan);
+        int child;
+
+        // Act
+        await using (var process = sut.Start(startInfo, policy))
+        {
+            process.StandardInput.Close();
+            var output = await process.StandardOutput.ReadToEndAsync(Token);
+            await process.WaitForExitAsync(Token);
+            Assert.Equal(0, process.ExitCode);
+            child = int.Parse(output.Split('\n')[0].Trim(), System.Globalization.CultureInfo.InvariantCulture);
+            Assert.True(IsRunning(child), $"The child {child} should still run once the program has exited.");
+        }
+
+        // Assert
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (IsRunning(child) && DateTime.UtcNow < deadline)
+            await Task.Delay(100, Token);
+        Assert.False(IsRunning(child), $"The child {child} still runs after the sandboxed process was disposed.");
     }
 
     [Fact]

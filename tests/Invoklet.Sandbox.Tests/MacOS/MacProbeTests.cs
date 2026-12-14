@@ -67,6 +67,21 @@ public sealed class MacProbeTests
         Assert.Contains(MacProbeFixture.LauncherPath, gap.Reason, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Probe_MemoryLimit_ReportsMemoryLimitGap()
+    {
+        // Arrange
+        var sut = new MacProbeFixture().CreateSut();
+        var policy = new SandboxPolicyBuilder().LimitMemory(256L * 1024 * 1024).Build();
+
+        // Act
+        var support = sut.Probe(policy, MacProbeFixture.LauncherPath);
+
+        // Assert
+        var gap = Assert.Single(support.Gaps);
+        Assert.Equal(SandboxCapability.MemoryLimit, gap.Capability);
+    }
+
     [Theory]
     [InlineData(ProcessAccess.Listed)]
     [InlineData(ProcessAccess.Any)]

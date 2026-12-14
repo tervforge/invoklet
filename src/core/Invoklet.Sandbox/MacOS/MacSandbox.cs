@@ -38,7 +38,6 @@ internal sealed class MacSandbox : SandboxBase
         var program = resolver.Resolve(LauncherProcess.ResolveProgram(startInfo));
         var workingFolder = resolver.Resolve(Path.GetFullPath(startInfo.WorkingDirectory ?? Environment.CurrentDirectory));
         var launcherPolicy = MacLauncherPolicy.Create(policy, program, workingFolder);
-        return LauncherProcess.Start(launcherPath, program, launcherPolicy, startInfo, policy,
-            LauncherProcess.MemoryEnvironment(policy));
+        return LauncherProcess.Start(launcherPath, program, launcherPolicy, startInfo, policy, []);
     }
 }

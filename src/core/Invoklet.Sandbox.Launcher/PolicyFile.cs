@@ -44,6 +44,11 @@ internal static class PolicyFile
             if (!Path.IsPathFullyQualified(item))
                 throw new LauncherException($"The policy file names a path that is not absolute: {item}");
         }
+        foreach (var variable in policy.Environment)
+        {
+            if (variable.IndexOf('=', StringComparison.Ordinal) < 1 || variable.Contains('\0', StringComparison.Ordinal))
+                throw new LauncherException($"The policy file has an environment entry that is not NAME=value: {variable}");
+        }
         return policy;
     }
 

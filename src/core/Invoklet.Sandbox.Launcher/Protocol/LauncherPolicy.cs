@@ -10,7 +10,7 @@ namespace Invoklet.Sandbox.Launching;
 internal sealed class LauncherPolicy
 {
     /// <summary>The only format version this launcher understands; it refuses any other.</summary>
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 
     /// <summary>The format version.</summary>
     [JsonPropertyName("v")]
@@ -44,6 +44,12 @@ internal sealed class LauncherPolicy
     /// <summary>Whether the process may open network sockets.</summary>
     [JsonPropertyName("network")]
     public bool Network { get; set; }
+
+    /// <summary>The program's environment, as NAME=value entries. The launcher itself starts with an empty environment,
+    /// so nothing the script's environment sets (LD_PRELOAD, DYLD_*, DOTNET_*) acts on the launcher before it is
+    /// confined; it hands these to the program only when it becomes it with execve.</summary>
+    [JsonPropertyName("environment")]
+    public string[] Environment { get; set; } = [];
 
     /// <summary>The limit on the process's private writable memory (RLIMIT_DATA), or null for none.</summary>
     [JsonPropertyName("dataLimitBytes")]
