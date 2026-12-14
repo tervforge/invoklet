@@ -34,10 +34,24 @@ public sealed class SandboxesTests
     }
 
     [Fact]
+    public void ForCurrentOs_OnMacOs_IsTheMacOsSandbox()
+    {
+        // Arrange
+        Assert.SkipUnless(OperatingSystem.IsMacOS(), "macOS only.");
+
+        // Act
+        var sut = Sandboxes.ForCurrentOs();
+
+        // Assert
+        Assert.Equal("macos", sut.Name);
+        Assert.True(sut.Isolates);
+    }
+
+    [Fact]
     public void ForCurrentOs_OnOsNotBuiltYet_RefusesWithReason()
     {
         // Arrange
-        Assert.SkipWhen(OperatingSystem.IsLinux(), "The Linux sandbox is built.");
+        Assert.SkipWhen(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS(), "The sandbox for this OS is built.");
         var sut = Sandboxes.ForCurrentOs();
 
         // Act

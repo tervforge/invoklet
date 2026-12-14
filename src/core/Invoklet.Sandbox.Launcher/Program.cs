@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Invoklet.Sandbox.Launcher;
 using Invoklet.Sandbox.Launcher.Linux;
+using Invoklet.Sandbox.Launcher.MacOS;
 using Invoklet.Sandbox.Launching;
 
 // Invoklet.Sandbox.Launcher <policy file> <program> [arguments...]
@@ -19,8 +20,10 @@ try
     var policy = PolicyFile.ReadAndDelete(args[0]);
     if (OperatingSystem.IsLinux())
         LinuxConfinement.Apply(policy);
+    else if (OperatingSystem.IsMacOS())
+        MacConfinement.Apply(policy);
     else
-        throw new LauncherException("The sandbox launcher can only confine a process on Linux so far.");
+        throw new LauncherException("The sandbox launcher confines a process on Linux and macOS only.");
 }
 catch (LauncherException exception)
 {

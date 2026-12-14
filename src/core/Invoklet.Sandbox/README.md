@@ -95,16 +95,40 @@ What depends on the kernel and the user:
 
 Gap reasons and launcher messages are in English.
 
+## macOS
+
+The macOS sandbox uses the same launcher. Before it becomes the program, the launcher applies a Seatbelt profile to
+its own process with `sandbox_init_with_parameters`, the call `sandbox-exec` and Chromium use; no other program is
+started for it. The profile denies everything by default; every rule in it has a comment in
+`Invoklet.Sandbox.Launcher/MacOS/SeatbeltProfile.cs`. Paths go into the profile as parameters, never as text, so a
+quote or a bracket in a path cannot change it. `Probe` reports an architecture other than arm64 and x64, a macOS
+without `sandbox_init_with_parameters`, and a missing launcher.
+
+| Grant | How it is enforced |
+| --- | --- |
+| Read, write | Seatbelt rules on the granted paths, matched by their real path (`/private/var`, not `/var`). |
+| Run programs | `process-exec` on the program and the listed programs (or, for any process, `/bin`, `/usr/bin`, `/usr/libexec` and everything it may read); `process-fork` only when programs are granted. |
+| Network | Without the grant no socket can be made. With it, IP connections in and out work, and of the Unix sockets only mDNSResponder, which answers name lookups. |
+| Memory | Only the managed heap of .NET programs, through `DOTNET_GCHeapHardLimit`: macOS does not enforce `RLIMIT_DATA`, so other programs have no memory limit. |
+| Time | The host kills the process tree when the time is up. |
+| Process count | Not enforceable: macOS counts processes per user, not per sandbox. With programs granted, a process limit is a gap and `Start` refuses. |
+
+Every confined process may also read the system's libraries and frameworks, the dyld cache, ICU data, time zones and
+`/dev/urandom`, ask a few system daemons (user names, notifications, logging; with the network, name lookup and
+certificate trust), read kernel settings, and see that any file exists and its size (`file-read-metadata`), but not
+what is in it. It may signal and inspect only itself, or with programs granted, the processes of its own sandbox.
+
 ## Status
 
-The API above is fixed. Linux is built. Windows and macOS come next, each behind `Sandboxes.ForCurrentOs()`; until one
-is built for an OS, its `Probe` says so and `Start` refuses. Invoklet does not use the sandbox yet, and its builds do
-not ship the launcher.
+The API above is fixed. Linux and macOS are built. Windows comes next, behind `Sandboxes.ForCurrentOs()`; until it is
+built there, its `Probe` says so and `Start` refuses. Invoklet does not use the sandbox yet, and its builds do not
+ship the launcher.
 
 ## Tests
 
 `tests/Invoklet.Sandbox.Tests` holds unit tests for the policy and its paths, and `SandboxContractTests`: one set of
 checks every sandbox must pass, run through the rule-breaker app in `tests/fixtures/sandbox/Invoklet.Sandbox.Probe`.
 A new sandbox runs the whole set by deriving one class from it; a case whose policy the sandbox cannot enforce on the
-machine is skipped. `Linux/` adds what only the Linux sandbox does: the launcher's own checks and the ways around
-Landlock that seccomp closes. On Linux the test build publishes the launcher and puts it beside the module.
+machine is skipped. `Launcher/` checks the launcher itself, and `Unix/ConfinementTests` the ways out of a folder or a
+process that the Linux and macOS sandboxes both close; `Linux/` and `MacOS/` add what only one of them needs. On
+Linux and macOS the test build publishes the launcher and puts it beside the module.

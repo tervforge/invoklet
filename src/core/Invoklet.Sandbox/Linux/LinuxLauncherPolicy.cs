@@ -46,11 +46,4 @@ internal static class LinuxLauncherPolicy
             DataLimitBytes = policy.MemoryLimitBytes + RuntimeHeadroomBytes,
         };
     }
-
-    /// <summary>The environment variables that set the managed heap limit, in the hexadecimal the runtime reads.</summary>
-    public static IEnumerable<KeyValuePair<string, string>> MemoryEnvironment(SandboxPolicy policy)
-    {
-        if (policy.MemoryLimitBytes is { } limit)
-            yield return new("DOTNET_GCHeapHardLimit", limit.ToString("X", System.Globalization.CultureInfo.InvariantCulture));
-    }
 }

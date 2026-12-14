@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- The native launcher of the Linux and macOS sandboxes. It reads the policy the host wrote, confines its own process
-       (Linux: limits, no_new_privs, Landlock, seccomp; macOS: sandbox_init, still to come) and then becomes the script's
-       process with execv, so the limits hold for the script and everything it starts. NativeAOT, so it starts without
-       the .NET runtime it is about to confine. Not used on Windows. Invoklet.Sandbox looks for it beside its own
-       assembly. -->
+       (Linux: limits, no_new_privs, Landlock, seccomp; macOS: no core dumps, a Seatbelt profile through sandbox_init)
+       and then becomes the script's process with execv, so the limits hold for the script and everything it starts.
+       NativeAOT, so it starts without the .NET runtime it is about to confine. Not used on Windows. Invoklet.Sandbox
+       looks for it beside its own assembly. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>

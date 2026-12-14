@@ -1,4 +1,5 @@
 using Invoklet.Sandbox.Linux;
+using Invoklet.Sandbox.MacOS;
 
 namespace Invoklet.Sandbox;
 
@@ -12,12 +13,17 @@ public static class Sandboxes
     /// <summary>The operating system's own isolation: AppContainer and a job object on Windows, <c>sandbox_init</c> on
     /// macOS, Landlock and seccomp on Linux. Where it is not available its <see cref="ISandbox.Probe"/> says why, and
     /// <see cref="ISandbox.Start"/> refuses to run anything.</summary>
-    public static ISandbox ForCurrentOs() => OperatingSystem.IsLinux()
-        ? new LinuxSandbox()
-        : new UnavailableSandbox($"The sandbox for {OperatingSystemName()} is not built yet.");
+    public static ISandbox ForCurrentOs()
+    {
+        if (OperatingSystem.IsLinux())
+            return new LinuxSandbox();
+        if (OperatingSystem.IsMacOS())
+            return new MacSandbox();
+        return new UnavailableSandbox($"The sandbox for {OperatingSystemName()} is not built yet.");
+    }
 
     /// <summary>The exit code of a sandboxed process whose sandbox could not be set up after it started, as when the
-    /// Linux launcher found the kernel unable to apply the policy. Nothing of the program ran; standard error has one
+    /// launcher found the system unable to apply the policy. Nothing of the program ran; standard error has one
     /// line, starting with <c>invoklet-sandbox:</c>, that says why.</summary>
     public const int SetupFailedExitCode = Launching.LauncherProtocol.SetupFailedExitCode;
 

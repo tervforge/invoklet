@@ -1,0 +1,140 @@
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using Invoklet.Sandbox.Launching;
+using Invoklet.Sandbox.Linux;
+using Invoklet.Sandbox.Probe;
+using Invoklet.Sandbox.Tests.Infrastructure;
+using Invoklet.Sandbox.Tests.Launcher;
+using Invoklet.Sandbox.Tests.Unix;
+using Moq;
+using Xunit;
+
+namespace Invoklet.Sandbox.Tests.Linux;
+
+/// <summary>The confinement set against the Linux sandbox, and what only Linux needs: the kernel gaps seccomp closes
+/// on older Landlock, the x32 system calls and other processes' /proc files.</summary>
+[SupportedOSPlatform("linux")]
+public sealed class LinuxConfinementTests : ConfinementTests
+{
+    /// <summary>Whether the tests run as root, for whom Landlock leaves some of other processes' /proc files open.</summary>
+    private static bool RunsAsRoot => File.ReadLines("/proc/self/status").Any(line =>
+        line.StartsWith("Uid:", StringComparison.Ordinal) && line.Split('\t', StringSplitOptions.RemoveEmptyEntries)[1] == "0");
+
+    private static int KernelAbi => OperatingSystem.IsLinux() ? new LinuxKernel().LandlockAbi() : 0;
+
+    protected override ISandbox CreateSandbox() => CreateSandbox(abi: null);
+
+    /// <summary>The sandbox on this kernel, or on this kernel told it has Landlock <paramref name="abi"/>.</summary>
+    private static ISandbox CreateSandbox(int? abi)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "The Linux sandbox runs on Linux only.");
+        if (abi is null)
+            return new LinuxSandbox(new LinuxKernel(), LauncherFixture.LauncherPath);
+        var kernel = new Mock<ILinuxKernel>();
+        kernel.SetupGet(item => item.Architecture).Returns(RuntimeInformation.ProcessArchitecture);
+        kernel.Setup(item => item.LandlockAbi()).Returns(abi.Value);
+        kernel.Setup(item => item.HasSeccompFilter()).Returns(true);
+        return new LinuxSandbox(kernel.Object, LauncherFixture.LauncherPath);
+    }
+
+    [Fact]
+    public async Task X32SystemCall_IsDenied()
+    {
+        // Arrange
+        var sut = CreateSandbox();
+        Assert.SkipUnless(RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64, "The x32 ABI exists on x64 only.");
+        using var fixture = new ConfinementFixture();
+        var policy = ProbeRunner.MinimalPolicy().Build();
+
+        // Act
+        var result = await ProbeRunner.RunAsync(sut, policy, fixture.Granted, Token, ProbeProtocol.X32);
+
+        // Assert
+        Assert.True(result.WasDenied, result.Output);
+    }
+
+    [Fact]
+    public async Task Truncate_LandlockBeforeAbi3_IsDeniedEvenInTheWritableFolder()
+    {
+        // Arrange
+        // Landlock before ABI 3 cannot tell truncation apart, so seccomp refuses the call everywhere.
+        var sut = CreateSandbox(abi: 2);
+        using var fixture = new ConfinementFixture();
+        var policy = ProbeRunner.MinimalPolicy().AllowWrite(fixture.Granted).Build();
+
+        // Act
+        var result = await ProbeRunner.RunAsync(sut, policy, fixture.Granted, Token,
+            ProbeProtocol.Truncate, fixture.GrantedFile);
+
+        // Assert
+        Assert.True(result.WasDenied, result.Output);
+        Assert.Equal("granted", await File.ReadAllTextAsync(fixture.GrantedFile, Token));
+    }
+
+    [Fact]
+    public async Task Truncate_WritableFolder_Works()
+    {
+        // Arrange
+        var sut = CreateSandbox();
+        Assert.SkipWhen(KernelAbi < 3, "Landlock before ABI 3 refuses truncation everywhere.");
+        using var fixture = new ConfinementFixture();
+        var policy = ProbeRunner.MinimalPolicy().AllowWrite(fixture.Granted).Build();
+
+        // Act
+        var result = await ProbeRunner.RunAsync(sut, policy, fixture.Granted, Token,
+            ProbeProtocol.Truncate, fixture.GrantedFile);
+
+        // Assert
+        Assert.True(result.Worked, result.Output);
+        Assert.Equal(string.Empty, await File.ReadAllTextAsync(fixture.GrantedFile, Token));
+    }
+
+    [Fact]
+    public async Task Signal_LandlockBeforeAbi6_ProcessOutsideIsStillDenied()
+    {
+        // Arrange
+        // Before ABI 6 Landlock does not scope signals, so seccomp lets a process with no programs signal only itself.
+        var sut = CreateSandbox(abi: 5);
+        using var fixture = new ConfinementFixture();
+        var policy = ProbeRunner.MinimalPolicy().Build();
+
+        // Act
+        var result = await ProbeRunner.RunAsync(sut, policy, fixture.Granted, Token, ProbeProtocol.Signal, TestProcessId);
+
+        // Assert
+        Assert.True(result.WasDenied, result.Output);
+    }
+
+    [Fact]
+    public async Task Signal_ProcessesGranted_ProcessOutsideIsStillDenied()
+    {
+        // Arrange
+        var sut = CreateSandbox();
+        Assert.SkipWhen(KernelAbi < 6, "Landlock scopes signals from ABI 6 on.");
+        using var fixture = new ConfinementFixture();
+        var policy = ProbeRunner.MinimalPolicy().AllowProgram(DotnetHost.Executable).Build();
+
+        // Act
+        var result = await ProbeRunner.RunAsync(sut, policy, fixture.Granted, Token, ProbeProtocol.Signal, TestProcessId);
+
+        // Assert
+        Assert.True(result.WasDenied, result.Output);
+    }
+
+    [Fact]
+    public async Task Read_EnvironmentOfAProcessOutsideTheSandbox_IsDenied()
+    {
+        // Arrange
+        var sut = CreateSandbox();
+        Assert.SkipWhen(RunsAsRoot, "Landlock leaves other processes' environ open to root; the README says so.");
+        using var fixture = new ConfinementFixture();
+        var policy = ProbeRunner.MinimalPolicy().Build();
+
+        // Act
+        var result = await ProbeRunner.RunAsync(sut, policy, fixture.Granted, Token,
+            ProbeProtocol.Read, $"/proc/{Environment.ProcessId}/environ");
+
+        // Assert
+        Assert.True(result.WasDenied, result.Output);
+    }
+}

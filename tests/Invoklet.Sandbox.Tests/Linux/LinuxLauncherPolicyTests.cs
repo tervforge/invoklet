@@ -120,7 +120,7 @@ public sealed class LinuxLauncherPolicyTests
         var policy = LinuxProbeFixture.Policy(memoryLimit: 256L * 1024 * 1024);
 
         // Act
-        var result = LinuxLauncherPolicy.MemoryEnvironment(policy);
+        var result = LauncherProcess.MemoryEnvironment(policy);
 
         // Assert
         var variable = Assert.Single(result);
@@ -132,7 +132,7 @@ public sealed class LinuxLauncherPolicyTests
     public void MemoryEnvironment_NoMemoryLimit_SetsNothing()
     {
         // Act
-        var result = LinuxLauncherPolicy.MemoryEnvironment(SandboxPolicy.DenyAll);
+        var result = LauncherProcess.MemoryEnvironment(SandboxPolicy.DenyAll);
 
         // Assert
         Assert.Empty(result);
