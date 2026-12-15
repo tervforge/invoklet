@@ -8,6 +8,8 @@ public sealed class WindowsSandboxContractTests : SandboxContractTests
     protected override string? LoopbackClosedWithNetwork =>
         "Windows keeps an AppContainer off loopback even with the network granted; only an administrator can exempt one.";
 
+    protected override SandboxPolicyBuilder GrantProgram(SandboxPolicyBuilder policy) => policy.AllowAnyProcess();
+
     protected override ISandbox CreateSandbox()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "The Windows sandbox runs on Windows only.");

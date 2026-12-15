@@ -16,9 +16,6 @@ namespace Invoklet.Sandbox.Tests.Linux;
 [SupportedOSPlatform("linux")]
 public sealed class LinuxConfinementTests : ConfinementTests
 {
-    /// <summary>Whether the tests run as root, for whom Landlock leaves some of other processes' /proc files open.</summary>
-    private static bool RunsAsRoot => File.ReadLines("/proc/self/status").Any(line =>
-        line.StartsWith("Uid:", StringComparison.Ordinal) && line.Split('\t', StringSplitOptions.RemoveEmptyEntries)[1] == "0");
 
     private static int KernelAbi => OperatingSystem.IsLinux() ? new LinuxKernel().LandlockAbi() : 0;
 
@@ -142,6 +139,53 @@ public sealed class LinuxConfinementTests : ConfinementTests
     protected override bool StopsTheRunWhenTheProgramExits => true;
 
     [Fact]
+    public async Task SharedMemory_IsDenied()
+    {
+        // Arrange
+        // System V shared memory is outside Landlock and reaches every segment of the user, X11's MIT-SHM included.
+        var sut = CreateSandbox();
+        using var fixture = new ConfinementFixture();
+        var policy = ProbeRunner.MinimalPolicy().Build();
+
+        // Act
+        var result = await ProbeRunner.RunAsync(sut, policy, fixture.Granted, Token, ProbeProtocol.SharedMemory);
+
+        // Assert
+        Assert.True(result.WasDenied, result.Output);
+    }
+
+    [Fact]
+    public async Task SetOwner_LandlockBeforeAbi6_ProcessOutsideIsDenied()
+    {
+        // Arrange
+        // The owner of a descriptor gets SIGIO, or any signal F_SETSIG names, past the kill filter.
+        var sut = CreateSandbox(abi: 5);
+        using var fixture = new ConfinementFixture();
+        var policy = ProbeRunner.MinimalPolicy().Build();
+
+        // Act
+        var result = await ProbeRunner.RunAsync(sut, policy, fixture.Granted, Token, ProbeProtocol.SetOwner, TestProcessId);
+
+        // Assert
+        Assert.True(result.WasDenied, result.Output);
+    }
+
+    [Fact]
+    public async Task SetOwner_LandlockBeforeAbi6_ItselfWorks()
+    {
+        // Arrange
+        var sut = CreateSandbox(abi: 5);
+        using var fixture = new ConfinementFixture();
+        var policy = ProbeRunner.MinimalPolicy().Build();
+
+        // Act
+        var result = await ProbeRunner.RunAsync(sut, policy, fixture.Granted, Token, ProbeProtocol.SetOwner, "self");
+
+        // Assert
+        Assert.True(result.Worked, result.Output);
+    }
+
+    [Fact]
     public async Task Limits_OfAProcessOutsideTheSandbox_IsDenied()
     {
         // Arrange
@@ -226,7 +270,7 @@ public sealed class LinuxConfinementTests : ConfinementTests
         var sut = CreateSandbox();
         Assert.SkipWhen(KernelAbi < 6, "Landlock scopes signals from ABI 6 on.");
         using var fixture = new ConfinementFixture();
-        var policy = ProbeRunner.MinimalPolicy().AllowProgram(DotnetHost.Executable).Build();
+        var policy = ProbeRunner.MinimalPolicy().AllowAnyProcess().Build();
 
         // Act
         var result = await ProbeRunner.RunAsync(sut, policy, fixture.Granted, Token, ProbeProtocol.Signal, TestProcessId);
@@ -240,7 +284,7 @@ public sealed class LinuxConfinementTests : ConfinementTests
     {
         // Arrange
         var sut = CreateSandbox();
-        Assert.SkipWhen(RunsAsRoot, "Landlock leaves other processes' environ open to root; the README says so.");
+        // Run as root too: the launcher drops every capability, so root has no way past Landlock's scoping either.
         using var fixture = new ConfinementFixture();
         var policy = ProbeRunner.MinimalPolicy().Build();
 

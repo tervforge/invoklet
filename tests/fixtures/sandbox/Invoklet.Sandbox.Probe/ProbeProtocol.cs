@@ -78,6 +78,13 @@ public static class ProbeProtocol
     /// <summary><c>watch &lt;path&gt;</c>: watches a file or folder for changes with inotify (Linux).</summary>
     public const string Watch = "watch";
 
+    /// <summary><c>shm</c>: makes a System V shared memory segment (Linux).</summary>
+    public const string SharedMemory = "shm";
+
+    /// <summary><c>set-owner &lt;pid|self&gt;</c>: names a process as the owner of a pipe with fcntl F_SETOWN, which
+    /// would send it SIGIO (Linux).</summary>
+    public const string SetOwner = "set-owner";
+
     /// <summary>Printed by <see cref="GetEnv"/> for a variable that is not set.</summary>
     public const string Unset = "<unset>";
 

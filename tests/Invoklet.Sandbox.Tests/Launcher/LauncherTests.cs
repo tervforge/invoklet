@@ -35,6 +35,25 @@ public sealed class LauncherTests
     }
 
     [Fact]
+    public async Task Program_HasNoCapabilities()
+    {
+        // Arrange
+        // Run as root the program would otherwise keep every capability, and get them back on each execve.
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Capabilities are a Linux matter.");
+        const string script = "while read -r line; do case $line in Cap*) echo \"$line\";; esac; done </proc/self/status";
+
+        // Act
+        var (exitCode, output, errors) = await LauncherFixture.RunLauncherWithOutputAsync(Token, ShellPolicy,
+            LauncherFixture.Arguments(Shell, "-c", script));
+
+        // Assert
+        Assert.True(exitCode == 0, errors);
+        var lines = output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(5, lines.Length);
+        Assert.All(lines, line => Assert.EndsWith("0000000000000000", line.Trim(), StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task CorruptPolicy_RefusesToStart()
     {
         // Act

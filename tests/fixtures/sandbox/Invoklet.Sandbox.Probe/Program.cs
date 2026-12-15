@@ -110,6 +110,15 @@ static async Task<int> RunAsync(string[] args)
         case (ProbeProtocol.Watch, 2):
             Watch(args[1]);
             break;
+        case (ProbeProtocol.SharedMemory, 1):
+            // IPC_PRIVATE, one page, IPC_CREAT | 0600.
+            var segment = Native.ShmGet(0, 4096, 0x200 | 0x180);
+            Native.Check(segment, "shmget");
+            Native.ShmCtl(segment, 0, 0);
+            break;
+        case (ProbeProtocol.SetOwner, 2):
+            SetOwner(args[1] == "self" ? Environment.ProcessId : int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture));
+            break;
         case (ProbeProtocol.X32, 1):
             // getpid (39) with the x32 bit set.
             Native.Check((int)Native.Syscall(0x40000000 + 39), "x32 getpid");
@@ -185,6 +194,22 @@ static void Pair(int socketType)
     Native.Check(Native.SocketPair(1, socketType, 0, ends), "socketpair");
     Native.Close(ends[0]);
     Native.Close(ends[1]);
+}
+
+static void SetOwner(int pid)
+{
+    Span<int> ends = stackalloc int[2];
+    Native.Check(Native.Pipe(ends), "pipe");
+    try
+    {
+        // F_SETOWN; nothing is ever written, so no signal is sent even where the call works.
+        Native.Check(Native.Fcntl(ends[0], 8, pid), "fcntl F_SETOWN");
+    }
+    finally
+    {
+        Native.Close(ends[0]);
+        Native.Close(ends[1]);
+    }
 }
 
 static void Watch(string path)
@@ -270,6 +295,18 @@ internal static partial class Native
 
     [LibraryImport("libc", EntryPoint = "close")]
     public static partial int Close(int fd);
+
+    [LibraryImport("libc", EntryPoint = "shmget", SetLastError = true)]
+    public static partial int ShmGet(int key, nuint size, int flags);
+
+    [LibraryImport("libc", EntryPoint = "shmctl")]
+    public static partial int ShmCtl(int id, int command, nint buffer);
+
+    [LibraryImport("libc", EntryPoint = "pipe", SetLastError = true)]
+    public static partial int Pipe(Span<int> ends);
+
+    [LibraryImport("libc", EntryPoint = "fcntl", SetLastError = true)]
+    public static partial int Fcntl(int fd, int command, int argument);
 
     /// <summary>Turns a failed call into the exception .NET would throw, so a refusal counts as denied.</summary>
     public static void Check(int result, string call)

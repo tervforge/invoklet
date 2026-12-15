@@ -58,6 +58,10 @@ internal static class SeatbeltProfile
         // Reading and changing the granted paths.
         Rule(text, parameters, "WRITE", policy.Write, "(allow file-read* file-write* {0})");
 
+        // But no symbolic links: a later run granted a path in a writable folder would get whatever a link there points
+        // to. A later rule wins over an earlier one.
+        text.AppendLine("(deny file-write-create (vnode-type SYMLINK))");
+
         // Running the program and the programs the policy names, which also have to be read and mapped.
         Rule(text, parameters, "EXEC", policy.Execute, "(allow process-exec* file-read* file-map-executable {0})");
 
@@ -75,8 +79,10 @@ internal static class SeatbeltProfile
             text.AppendLine("(allow process-info* (target self))");
         }
 
-        // Kernel settings any user can read: processor count, memory size, the OS version.
+        // Kernel settings any user can read: processor count, memory size, the OS version; but not the process table,
+        // where kern.procargs2 gives the arguments and environment of every process of the user, the host's included.
         text.AppendLine("(allow sysctl-read)");
+        text.AppendLine("(deny sysctl-read (sysctl-name-prefix \"kern.proc\"))");
 
         var services = policy.Network ? BaseServices.Concat(NetworkServices) : BaseServices;
         text.Append("(allow mach-lookup");

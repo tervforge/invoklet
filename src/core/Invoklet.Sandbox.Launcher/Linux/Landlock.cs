@@ -40,7 +40,7 @@ internal static unsafe class Landlock
 
     // Everything a writable folder needs, but no running programs from it and no device nodes.
     private const ulong WriteRights = ReadFile | ReadDir | WriteFile | RemoveDir | RemoveFile | MakeDir | MakeReg
-                                      | MakeSock | MakeFifo | MakeSym | Refer | Truncate;
+                                      | MakeSock | MakeFifo | Refer | Truncate;
 
     private const ulong ExecuteRights = Execute | ReadFile | ReadDir;
 

@@ -3,7 +3,8 @@ using Invoklet.Sandbox.Launching;
 namespace Invoklet.Sandbox.Launcher.Linux;
 
 /// <summary>
-/// Confines the launcher's own process, always in the same order: limits, no_new_privs, Landlock, seccomp. The program
+/// Confines the launcher's own process, always in the same order: limits, capabilities, no_new_privs, Landlock,
+/// seccomp. The program
 /// the launcher then becomes with execv keeps all of it, and so does everything that program starts; none of it can be
 /// lifted again.
 /// </summary>
@@ -14,6 +15,8 @@ internal static class LinuxConfinement
         SetLimit(LibC.RlimitCore, 0, "core dumps");
         if (policy.DataLimitBytes is { } dataLimit)
             SetLimit(LibC.RlimitData, (ulong)dataLimit, "memory");
+
+        Capabilities.DropAll();
 
         // Required by Landlock and seccomp for a process without privileges, and stops setuid programs from gaining any.
         if (LibC.Prctl(LibC.PrSetNoNewPrivs, 1, 0, 0, 0) < 0)

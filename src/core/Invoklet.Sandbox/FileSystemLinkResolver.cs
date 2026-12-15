@@ -10,15 +10,18 @@ internal interface ILinkResolver
     string Resolve(string fullPath);
 }
 
-/// <inheritdoc />
-internal sealed class FileSystemLinkResolver : ILinkResolver
+/// <summary>Follows links only where <paramref name="followsLinksIn"/> says the folder holding the link can be
+/// trusted, by default <see cref="LinkTrust.OnlyRootCanChange"/>; any other link refuses the path.</summary>
+internal sealed class FileSystemLinkResolver(Func<string, bool>? followsLinksIn = null) : ILinkResolver
 {
     // The limit Linux puts on links in one path (MAXSYMLINKS); macOS allows 32.
     private const int MaxLinks = 40;
 
+    private readonly Func<string, bool> trusted = followsLinksIn ?? LinkTrust.OnlyRootCanChange;
+
     public string Resolve(string fullPath) => Resolve(fullPath, 0);
 
-    private static string Resolve(string path, int linksFollowed)
+    private string Resolve(string path, int linksFollowed)
     {
         var root = Path.GetPathRoot(path) ?? "";
         var parts = path[root.Length..].Split(
@@ -29,6 +32,10 @@ internal sealed class FileSystemLinkResolver : ILinkResolver
             var next = Path.Join(current, parts[i]);
             if (LinkTargetOf(next) is { } target)
             {
+                if (!trusted(current))
+                    throw new SandboxPolicyException(
+                        $"The sandbox path \"{path}\" goes through the link {next}, in a folder other programs of the " +
+                        "user can change, so a sandboxed run could have put it there. Give the path the link points to.");
                 if (linksFollowed == MaxLinks)
                     throw new SandboxPolicyException(
                         $"The sandbox path \"{path}\" goes through more than {MaxLinks} links, or through a loop of them.");

@@ -23,6 +23,11 @@ public abstract class SandboxContractTests
     /// keeps every AppContainer off loopback unless an administrator exempts it.</summary>
     protected virtual string? LoopbackClosedWithNetwork => null;
 
+    /// <summary>Grants the probe's host program: by itself where the sandbox can hold a run to a list of programs, any
+    /// process where it cannot (Linux and Windows report a list as a gap).</summary>
+    protected virtual SandboxPolicyBuilder GrantProgram(SandboxPolicyBuilder policy) =>
+        policy.AllowProgram(DotnetHost.Executable);
+
     [Fact]
     public async Task Read_GrantedFile_Works()
     {
@@ -95,7 +100,7 @@ public abstract class SandboxContractTests
         // Arrange
         using var fixture = new SandboxContractFixture();
         var sut = CreateSandbox();
-        var policy = ProbeRunner.MinimalPolicy().AllowProgram(DotnetHost.Executable).Build();
+        var policy = GrantProgram(ProbeRunner.MinimalPolicy()).Build();
 
         // Act
         var result = await ProbeRunner.RunAsync(sut, policy, fixture.Folder, TestContext.Current.CancellationToken,
@@ -195,7 +200,7 @@ public abstract class SandboxContractTests
         // Arrange
         using var fixture = new SandboxContractFixture();
         var sut = CreateSandbox();
-        var policy = ProbeRunner.MinimalPolicy().AllowProgram(DotnetHost.Executable).LimitProcesses(4).Build();
+        var policy = GrantProgram(ProbeRunner.MinimalPolicy()).LimitProcesses(4).Build();
 
         // Act
         var result = await ProbeRunner.RunAsync(sut, policy, fixture.Folder, TestContext.Current.CancellationToken,
@@ -211,7 +216,7 @@ public abstract class SandboxContractTests
         // Arrange
         using var fixture = new SandboxContractFixture();
         var sut = CreateSandbox();
-        var policy = ProbeRunner.MinimalPolicy().AllowProgram(DotnetHost.Executable).LimitProcesses(4).Build();
+        var policy = GrantProgram(ProbeRunner.MinimalPolicy()).LimitProcesses(4).Build();
 
         // Act
         var result = await ProbeRunner.RunAsync(sut, policy, fixture.Folder, TestContext.Current.CancellationToken,

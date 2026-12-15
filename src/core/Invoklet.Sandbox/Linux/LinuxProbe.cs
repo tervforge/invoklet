@@ -47,6 +47,12 @@ internal sealed class LinuxProbe(ILinuxKernel kernel, Func<string, bool> fileExi
                 + "RLIMIT_DATA does not count shared memory (mmap with MAP_SHARED, memfd, /dev/shm), and each started "
                 + "program gets the whole limit again."));
         }
+        if (policy.ProcessAccess == ProcessAccess.Listed)
+        {
+            gaps.Add(new SandboxGap(SandboxCapability.Processes,
+                "Linux cannot hold a sandbox to a list of programs: Landlock has to let it run the dynamic loader, and "
+                + "the loader runs any program the sandbox may read. Allow any process, or none."));
+        }
         if (policy.ProcessAccess != ProcessAccess.None && kernel.LandlockAbi() is >= 1 and < 6)
         {
             gaps.Add(new SandboxGap(SandboxCapability.Processes,

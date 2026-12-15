@@ -31,6 +31,7 @@ internal static unsafe class Seccomp
     private const uint OffsetArchitecture = 4;
     private const uint OffsetFirstArgument = 16; // The low half of args[0] on a little-endian machine.
     private const uint OffsetSecondArgument = 24;
+    private const uint OffsetThirdArgument = 32;
 
     private const uint CloneThread = 0x00010000;
     // CLONE_NEWNS, NEWCGROUP, NEWUTS, NEWIPC, NEWUSER, NEWPID, NEWNET.
@@ -43,6 +44,10 @@ internal static unsafe class Seccomp
     private const uint SocketTypeMask = 0xF;
     private const uint PrioProcess = 0;
     private const uint IoprioWhoProcess = 1;
+    private const uint FcntlSetOwner = 8; // F_SETOWN
+    private const uint FcntlSetOwnerEx = 15; // F_SETOWN_EX
+    private const uint IoctlSetOwner = 0x8901; // FIOSETOWN
+    private const uint IoctlSetProcessGroup = 0x8902; // SIOCSPGRP
 
     /// <summary>Installs the filter for <paramref name="policy"/>. Needs no_new_privs set first.</summary>
     public static void Apply(LauncherPolicy policy)
@@ -140,6 +145,14 @@ internal static unsafe class Seccomp
             Check(filter, table.RtTgsigqueueinfo, OnlySelf(self));
             Deny(filter, table.Tkill, Eperm);
             Deny(filter, table.PidfdSendSignal, Eperm);
+            // A descriptor's owner gets SIGIO, SIGURG or any signal F_SETSIG names whenever the descriptor is ready, so
+            // naming another process as the owner would signal it past the kill filter. The owner may only be the
+            // caller itself (0 clears it); the extended form and the ioctl forms are refused.
+            Check(filter, table.Fcntl, [Load(OffsetSecondArgument), Jump(JumpEqual, FcntlSetOwnerEx, 4, 0),
+                Jump(JumpEqual, FcntlSetOwner, 0, 4), Load(OffsetThirdArgument), Jump(JumpEqual, 0, 2, 0),
+                Jump(JumpEqual, self, 1, 0), Ret(ErrnoBase | Eperm), Ret(Allow)]);
+            Check(filter, table.Ioctl, [Load(OffsetSecondArgument), Jump(JumpEqual, IoctlSetOwner, 1, 0),
+                Jump(JumpEqual, IoctlSetProcessGroup, 0, 1), Ret(ErrnoBase | Eperm), Ret(Allow)]);
         }
 
         filter.Add(Ret(Allow));

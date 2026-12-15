@@ -109,13 +109,77 @@ public sealed class FileSystemLinkResolverTests
         Assert.SkipUnless(OperatingSystem.IsMacOS(), "/var is a link to /private/var on macOS only.");
 
         // Arrange
-        using var fixture = new FileSystemLinkResolverFixture();
-        var sut = fixture.CreateSut();
+        var sut = new FileSystemLinkResolver();
 
         // Act
         var resolved = sut.Resolve("/var/tmp");
 
         // Assert
         Assert.Equal("/private/var/tmp", resolved);
+    }
+
+    [Fact]
+    public void Resolve_LinkInAFolderOthersCanChange_Throws()
+    {
+        // Arrange
+        // An earlier run that could write the folder may have put the link there, pointing at a secret.
+        using var fixture = new FileSystemLinkResolverFixture();
+        var target = fixture.Folder("target");
+        var link = fixture.FolderLink("link", target);
+        var sut = new FileSystemLinkResolver(_ => false);
+
+        // Act
+        var exception = Assert.Throws<SandboxPolicyException>(() => sut.Resolve(Path.Combine(link, "data.json")));
+
+        // Assert
+        Assert.Contains(link, exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void OnlyRootCanChange_FolderOthersMayWrite_IsFalse()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows follows every link.");
+
+        // Arrange
+        using var fixture = new FileSystemLinkResolverFixture();
+        var folder = fixture.Folder("shared");
+        File.SetUnixFileMode(folder, (UnixFileMode)0b111_111_111);
+
+        // Act
+        var trusted = LinkTrust.OnlyRootCanChange(folder);
+
+        // Assert
+        Assert.False(trusted);
+    }
+
+    [Fact]
+    public void OnlyRootCanChange_RootFolder_IsTrue()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows follows every link.");
+
+        // Act
+        var trusted = LinkTrust.OnlyRootCanChange("/");
+
+        // Assert
+        Assert.True(trusted);
+    }
+
+    [Fact]
+    public void OnlyRootCanChange_FolderOfAnotherUser_IsFalse()
+    {
+        Assert.SkipUnless(Environment.IsPrivilegedProcess && OperatingSystem.IsLinux(), "Giving a folder away needs root.");
+
+        // Arrange
+        using var fixture = new FileSystemLinkResolverFixture();
+        var folder = fixture.Folder("theirs");
+        using (var chown = System.Diagnostics.Process.Start("chown", ["65534", folder]))
+            chown.WaitForExit();
+
+        // Act
+        var trusted = LinkTrust.OnlyRootCanChange(folder);
+
+        // Assert
+        Assert.False(trusted);
     }
 }

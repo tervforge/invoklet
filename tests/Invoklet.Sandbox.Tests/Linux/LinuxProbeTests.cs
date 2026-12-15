@@ -103,7 +103,6 @@ public sealed class LinuxProbeTests
     }
 
     [Theory]
-    [InlineData(ProcessAccess.Listed)]
     [InlineData(ProcessAccess.Any)]
     public void Probe_ProcessLimitWithProcessesAllowed_ReportsProcessLimitGap(ProcessAccess processAccess)
     {
@@ -120,7 +119,6 @@ public sealed class LinuxProbeTests
     }
 
     [Theory]
-    [InlineData(ProcessAccess.Listed)]
     [InlineData(ProcessAccess.Any)]
     public void Probe_MemoryLimitWithProcessesAllowed_ReportsMemoryLimitGap(ProcessAccess processAccess)
     {
@@ -154,7 +152,7 @@ public sealed class LinuxProbeTests
     }
 
     [Theory]
-    [InlineData(1, ProcessAccess.Listed)]
+    [InlineData(1, ProcessAccess.Any)]
     [InlineData(5, ProcessAccess.Any)]
     public void Probe_ProcessesBeforeLandlockAbi6_ReportsProcessesGap(int abi, ProcessAccess processAccess)
     {
@@ -171,6 +169,23 @@ public sealed class LinuxProbeTests
         // Assert
         var gap = Assert.Single(support.Gaps);
         Assert.Equal(SandboxCapability.Processes, gap.Capability);
+    }
+
+    [Fact]
+    public void Probe_ListedPrograms_ReportsProcessesGapNamingTheLoader()
+    {
+        // Arrange
+        // The loader has to be runnable, and it runs any program the sandbox may read.
+        var sut = new LinuxProbeFixture().CreateSut();
+        var policy = LinuxProbeFixture.Policy(ProcessAccess.Listed);
+
+        // Act
+        var support = sut.Probe(policy, LinuxProbeFixture.LauncherPath);
+
+        // Assert
+        var gap = Assert.Single(support.Gaps);
+        Assert.Equal(SandboxCapability.Processes, gap.Capability);
+        Assert.Contains("loader", gap.Reason, StringComparison.Ordinal);
     }
 
     [Fact]

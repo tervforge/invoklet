@@ -33,7 +33,7 @@ internal sealed class FileSystemLinkResolverFixture : IDisposable
         return link;
     }
 
-    public FileSystemLinkResolver CreateSut() => new();
+    public FileSystemLinkResolver CreateSut() => new(_ => true);
 
     public void Dispose()
     {

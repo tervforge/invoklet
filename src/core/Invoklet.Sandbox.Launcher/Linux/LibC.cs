@@ -13,6 +13,11 @@ internal static partial class LibC
 
     public const int PrSetSeccomp = 22;
     public const int PrSetNoNewPrivs = 38;
+    public const int PrCapbsetRead = 23;
+    public const int PrCapbsetDrop = 24;
+    public const int PrCapAmbient = 47;
+    public const int PrCapAmbientClearAll = 4;
+    public const uint CapabilityVersion3 = 0x20080522;
 
     public const int OPath = 0x200000;
     public const int OCloexec = 0x80000;
@@ -47,6 +52,27 @@ internal static partial class LibC
 
     [LibraryImport("libc", EntryPoint = "setrlimit", SetLastError = true)]
     public static partial int SetRlimit(int resource, in Rlimit limit);
+
+    [LibraryImport("libc", EntryPoint = "capget", SetLastError = true)]
+    public static partial int CapGet(ref CapabilityHeader header, Span<CapabilityData> data);
+
+    [LibraryImport("libc", EntryPoint = "capset", SetLastError = true)]
+    public static partial int CapSet(ref CapabilityHeader header, ReadOnlySpan<CapabilityData> data);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CapabilityHeader
+    {
+        public uint Version;
+        public int Pid;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CapabilityData
+    {
+        public uint Effective;
+        public uint Permitted;
+        public uint Inheritable;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Rlimit
