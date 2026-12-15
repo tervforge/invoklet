@@ -16,7 +16,8 @@ public sealed class NoSandboxTests
     {
         // Arrange
         var sut = new NoSandbox();
-        var startInfo = new SandboxStartInfo(DotnetHost.Executable);
+        // A plain process gets the whole environment, which dotnet --info prints parts of.
+        var startInfo = new SandboxStartInfo(DotnetHost.Executable).PassHostEnvironment();
         startInfo.ArgumentList.Add("--info");
         var expected = await RunPlainAsync(DotnetHost.Executable, "--info");
 
