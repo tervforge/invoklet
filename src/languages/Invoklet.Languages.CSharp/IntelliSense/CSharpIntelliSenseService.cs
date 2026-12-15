@@ -108,7 +108,7 @@ public sealed class CSharpIntelliSenseService : IIntelliSenseService
         _breakpointConditions = new BreakpointConditionAnalyzer(SyncDocument, _layout);
         _formatter = new DocumentFormatter(_session, _layout, logger);
         _refactorings = new RefactoringService(_session, SyncDocument, _layout, _codeFixEngine, logger);
-        _analysis = new BackgroundAnalysis(_session, SyncDocument, _layout, _context, _codeFixEngine, _analyzerEngine, () => _InvokletAnalyzersEnabled);
+        _analysis = new BackgroundAnalysis(_session, SyncDocument, _layout, _codeFixEngine, _analyzerEngine, () => _InvokletAnalyzersEnabled);
     }
 
     public void UpdateGlobalUsings(IReadOnlyList<string> usings)

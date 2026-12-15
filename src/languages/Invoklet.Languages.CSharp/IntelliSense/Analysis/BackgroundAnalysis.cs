@@ -17,13 +17,12 @@ namespace Invoklet.Languages.CSharp.IntelliSense.Analysis;
 /// published through events only while the project's context is still the one the pass began on and no newer text has cancelled it.
 /// </summary>
 internal sealed class BackgroundAnalysis(
-    ScriptDocumentSession session, Func<string, Microsoft.CodeAnalysis.Document> syncDocument, ScriptDocumentLayout layout, ScriptContext context,
+    ScriptDocumentSession session, Func<string, Microsoft.CodeAnalysis.Document> syncDocument, ScriptDocumentLayout layout,
     RoslynCodeFixEngine codeFixEngine, RoslynAnalyzerEngine analyzerEngine, Func<bool> analyzersEnabled)
 {
     private readonly ScriptDocumentSession _session = session;
     private readonly Func<string, Microsoft.CodeAnalysis.Document> _syncDocument = syncDocument;
     private readonly ScriptDocumentLayout _layout = layout;
-    private readonly ScriptContext _context = context;
     private readonly RoslynCodeFixEngine _codeFixEngine = codeFixEngine;
     private readonly RoslynAnalyzerEngine _analyzerEngine = analyzerEngine;
     private readonly Func<bool> _analyzersEnabled = analyzersEnabled;
@@ -215,10 +214,10 @@ internal sealed class BackgroundAnalysis(
             // scripts are compiled as executables. Its library-only top-level error is artificial.
             if (d.Id == "CS8805") continue;
 
-            // The analyzers see the whole compilation, the generated Connections documents included;
-            // offsets there mean nothing in the script, so neither the squiggles nor the code fixes
-            // (which map every offset onto the user's text) may take them.
-            if (!_context.IsInScript(d.Location)) continue;
+            // Analyzer results include generated connection documents. Only locations in this pass's
+            // script tree can be mapped to the editor. Another request can already have synced the
+            // workspace to different text while this model was computing diagnostics.
+            if (d.Location.SourceTree != model.SyntaxTree) continue;
 
             // Unlike compiler diagnostics (never actually Hidden in practice), most of the analyzer
             // diagnostics above fire at Hidden severity BY DESIGN — no squiggle, only a CodeFixProvider
