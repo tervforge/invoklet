@@ -81,6 +81,31 @@ public sealed class CSharpUtilArgsCompletionTests
     }
 
     [Fact]
+    public async Task GetCompletionsAsync_UtilDotBeforeAnotherStatement_OffersUtilMembers()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        service.UpdateKind(MdRunKind.Program);
+        const string code = """"
+            static void Main()
+            {
+                var ids = new[] { 1, 2 };
+                var sql = @$"SELECT {string.Join(',', ids.Select(id => id))}";
+                Util.
+
+                var command =
+                    $@"echo ""{sql}""";
+            }
+            """";
+        var caret = code.IndexOf("Util.", StringComparison.Ordinal) + "Util.".Length;
+
+        var result = await service.GetCompletionsAsync(code, caret,
+            new CompletionTrigger(CompletionTriggerKind.Insertion, '.'), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result);
+        Assert.Contains(result.Items, item => item.DisplayText == "CancellationToken");
+    }
+
+    [Fact]
     public async Task ExtensionMethods_GetTheirOwnKindAndSlightlyBeatOrdinaryMethods()
     {
         var references = new CSharpReferenceService();

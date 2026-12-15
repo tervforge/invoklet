@@ -1,3 +1,4 @@
+using AngleSharp.Html.Parser;
 using Avalonia.Styling;
 using Invoklet.Avalonia.Themes;
 using Xunit;
@@ -69,5 +70,23 @@ public class HtmlThemeStylesheetTests
         Assert.Contains("position:absolute", copy);
         Assert.Contains("top:4px", copy);
         Assert.Contains("right:7px", copy);
+    }
+
+    [Fact]
+    public void RowStriping_Should_ColourOnlyTheTablesOwnCells_NotTheTitleOfABoxNestedInAnEvenRow()
+    {
+        var css = HtmlThemeStylesheet.Generate(ThemeVariant.Dark, isDark: true);
+        var rule = css.Split('\n').Single(l => l.Contains(":nth-child(even)"));
+        var selector = rule[..rule.IndexOf('{')].Trim();
+        var document = new HtmlParser().ParseDocument("""
+            <table class="dp-table"><tbody>
+            <tr><td id="odd">1</td><td><div class="dp-box"><table class="dp-table dp-boxed"><tbody><tr><td class="dp-boxstrip"><table class="dp-boxtitle"><tr><td class="dp-boxtext">A</td></tr></table></td></tr></tbody></table></div></td></tr>
+            <tr><td id="even">2</td><td id="even-value"><div class="dp-box"><table class="dp-table dp-boxed"><tbody><tr><td class="dp-boxstrip"><table class="dp-boxtitle"><tr><td class="dp-boxtext">B</td></tr></table></td></tr></tbody></table></div></td></tr>
+            </tbody></table>
+            """);
+
+        var striped = document.QuerySelectorAll(selector).Select(e => e.Id!).ToArray();
+
+        Assert.Equal(["even", "even-value"], striped);
     }
 }

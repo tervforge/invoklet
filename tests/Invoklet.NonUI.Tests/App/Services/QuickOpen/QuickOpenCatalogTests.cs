@@ -129,7 +129,7 @@ public sealed class QuickOpenCatalogTests
         // Arrange
         var examples = new[]
         {
-            new ExampleScript("quick-start.inv", "Quick start", "text", Invoklet.Format.MdRun.MdRunLanguage.CSharp, Invoklet.Format.MdRun.MdRunKind.Statements, "getting-started"),
+            new ExampleScript("quick-start.inv", "Quick start", "text", Invoklet.Format.MdRun.MdRunLanguage.CSharp, Invoklet.Format.MdRun.MdRunKind.Statements, "csharp/getting-started"),
         };
 
         // Act
@@ -140,7 +140,7 @@ public sealed class QuickOpenCatalogTests
         Assert.Equal(QuickOpenKind.Sample, sample.Kind);
         Assert.Equal("quick-start.inv", sample.Target);
         Assert.Equal("Quick start", sample.Name);
-        Assert.Equal("Getting started", sample.Folder);
+        Assert.Equal("C# / Getting started", sample.Folder);
         Assert.Null(sample.Modified);
     }
 

@@ -604,6 +604,32 @@ public class CodeTextEditorCompletionIntegrationTests
             editor.TextArea.Caret.Offset);
     }
 
+    // C# lists '<' both as a signature-help trigger (the type parameters of "List<") and as a contextual
+    // completion trigger (the types to pass); the signature help used to end the chain, so "new List<"
+    // offered no types at all.
+    [AvaloniaFact]
+    public async Task TypingLessThanAfterAGenericTypeName_Should_OpenBothTheTypeParametersAndTheTypes()
+    {
+        var (window, editor) = CreateEditor("var a = new List", ("string", 0), ("int", 0));
+        editor.OverloadTriggers.Add('<');
+        editor.ContextualTriggers.Add('<');
+        editor.AsyncOverloadProvider = e =>
+        {
+            e.Overloads.Add(("List<T>", "desc"));
+            return Task.CompletedTask;
+        };
+
+        window.KeyTextInput("<");
+        await editor.CompletionTask;
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(editor.IsInsightWindowOpen);
+        Assert.True(editor.IsCompletionWindowOpen);
+
+        window.Close();
+        Dispatcher.UIThread.RunJobs();
+    }
+
     // The active parameter used to update only on a typed "," — clicking,
     // arrow keys, Home/End left it stuck on whatever slot was active when the window opened.
     [AvaloniaFact]
@@ -846,5 +872,46 @@ public class CodeTextEditorCompletionIntegrationTests
 
         // Assert
         Assert.Equal("var a = new System.Collections.Generic.List<string>();\na.", editor.Document.Text);
+    }
+
+    // "items.ToDictionary(x=> x)" then "." after the lambda's "x" replaced it with another name starting with
+    // "x" ("xml" here): the names were looked up right after "x", where the lambda that ends there is already
+    // out of scope, so its parameter was missing from the list.
+    [AvaloniaFact]
+    [Trait("Category", "Integration")]
+    [Trait("Category", "Roslyn")]
+    public async Task TypingDot_Should_KeepTheLambdaParameter_WhenTheLambdaEndsAtTheCaret()
+    {
+        var referenceService = new CSharpReferenceService();
+        var refs = referenceService.GetDefault().Append(referenceService.GetExtensionReference());
+        using var intelliSense = new CSharpIntelliSenseService(refs, NullLogger<CSharpIntelliSenseService>.Instance);
+
+        var editor = new CodeTextEditor();
+        editor.CompletionTriggers.Add('.');
+        editor.IdentifierChars.Add('_');
+        editor.Document = new TextDocument("var xml = 1;\nvar items = new[] { \"a\" };\nvar d = items.ToDictionary(x=> );\n");
+        editor.AsyncCompletionProvider = async e =>
+        {
+            var trigger = e.IsExplicitInvoke ? CompletionTrigger.Invoked : CompletionTrigger.Insertion(e.Trigger);
+            var list = await intelliSense.GetCompletionsAsync(editor.Text, e.CaretOffset, trigger, e.CancellationToken);
+            if (list is null) { e.SuppressSnippets = true; return; }
+            foreach (var item in list.Items)
+                e.Items.Add(new EditorCompletionData(item.DisplayText, () => item.DisplayText, item.Priority));
+        };
+
+        var window = new Window { Content = editor };
+        window.Show();
+        editor.TextArea.Focus();
+        editor.TextArea.Caret.Offset = editor.Document.Text.IndexOf(");", StringComparison.Ordinal);
+
+        window.KeyTextInput("x");
+        await TestWait.WhileAsync(() => !editor.IsCompletionWindowOpen);
+        Assert.True(editor.IsCompletionWindowOpen);
+
+        window.KeyTextInput(".");
+        await editor.CompletionTask;
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal("var xml = 1;\nvar items = new[] { \"a\" };\nvar d = items.ToDictionary(x=> x.);\n", editor.Document.Text);
     }
 }

@@ -1,0 +1,66 @@
+name: Package the Invoklet command-line runner
+description: Publish Invoklet.Cli framework-dependent for one runtime, zip it as Invoklet-Cli-<rid>.zip in the workspace and smoke-test the archive
+inputs:
+  rid:
+    description: Runtime identifier, such as win-x64, linux-x64, osx-arm64
+    required: true
+  version:
+    description: Version stamped on the runner (shown by --version); empty keeps the project's own
+    required: false
+    default: ''
+  smoke-test:
+    description: Unpack the archive and run samples with it; 'false' for a runtime this runner can't execute
+    required: false
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    # Framework-dependent: the runner compiles scripts with the .NET SDK, which users need anyway.
+    - name: Publish CLI (${{ inputs.rid }})
+      shell: bash
+      env:
+        RID: ${{ inputs.rid }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        out="$RUNNER_TEMP/invoklet-cli-$RID"
+        dotnet publish src/main/Invoklet.Cli/Invoklet.Cli.csproj -c Release -r "$RID" --self-contained false \
+          -o "$out" ${VERSION:+"-p:Version=$VERSION"}
+        test -f "$out/Invoklet.Runtime.dll"
+
+    - name: Archive CLI (${{ inputs.rid }})
+      if: runner.os != 'Windows'
+      shell: bash
+      env:
+        RID: ${{ inputs.rid }}
+      run: |
+        rm -f "Invoklet-Cli-$RID.zip"
+        (cd "$RUNNER_TEMP/invoklet-cli-$RID" && zip -qr "$GITHUB_WORKSPACE/Invoklet-Cli-$RID.zip" .)
+
+    - name: Archive CLI (${{ inputs.rid }})
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        RID: ${{ inputs.rid }}
+      run: Compress-Archive -Force -Path "$env:RUNNER_TEMP/invoklet-cli-$env:RID/*" -DestinationPath "Invoklet-Cli-$env:RID.zip"
+
+    - name: Unpack CLI archive (${{ inputs.rid }})
+      if: inputs.smoke-test == 'true' && runner.os != 'Windows'
+      shell: bash
+      env:
+        RID: ${{ inputs.rid }}
+      run: |
+        rm -rf "$RUNNER_TEMP/invoklet-cli-smoke"
+        unzip -q "Invoklet-Cli-$RID.zip" -d "$RUNNER_TEMP/invoklet-cli-smoke"
+
+    - name: Unpack CLI archive (${{ inputs.rid }})
+      if: inputs.smoke-test == 'true' && runner.os == 'Windows'
+      shell: pwsh
+      env:
+        RID: ${{ inputs.rid }}
+      run: Expand-Archive -Force -Path "Invoklet-Cli-$env:RID.zip" -DestinationPath "$env:RUNNER_TEMP/invoklet-cli-smoke"
+
+    - name: Smoke-test CLI archive (${{ inputs.rid }})
+      if: inputs.smoke-test == 'true'
+      shell: bash
+      run: bash scripts/smoke-test-cli.sh "$RUNNER_TEMP/invoklet-cli-smoke" samples

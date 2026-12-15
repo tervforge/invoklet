@@ -361,12 +361,15 @@ public sealed class NavigationSidebarTests : IDisposable
         var (window, vm, _) = CreateMainWindow();
         Named<Expander>(window, "SamplesBundle").IsExpanded = true;
         Settle();
-        Assert.Equal(["Getting started", "Output", "Debugging", "C# 9", "C# 10", "C# 11", "C# 12", "C# 13", "C# 14", "C# 15"], vm.SampleTree.Select(n => n.Title));
+        Assert.Equal(["C#", "Visual Basic"], vm.SampleTree.Select(n => n.Title));
         Assert.All(vm.SampleTree, folder => Assert.True(folder.IsFolder));
-        Assert.Equal(["quick-start.inv", "expression-kind.inv", "program-kind.inv", "vb-quick-start.inv", "vb-program-kind.inv"],
-            vm.SampleTree[0].Children!.Select(c => c.Id));
+        var csharp = vm.SampleTree[0].Children!;
+        Assert.Equal(["Getting started", "Output", "Debugging", "C# 9", "C# 10", "C# 11", "C# 12", "C# 13", "C# 14", "C# 15"],
+            csharp.Select(n => n.Title));
+        Assert.Equal(["quick-start.inv", "expression-kind.inv", "program-kind.inv"], csharp[0].Children!.Select(c => c.Id));
+        Assert.Equal(["vb-quick-start.inv", "vb-program-kind.inv"], vm.SampleTree[1].Children![0].Children!.Select(c => c.Id));
         var rows = Named<TreeView>(window, "SampleTree").GetVisualDescendants().OfType<TreeViewItem>().ToList();
-        Assert.Equal("Getting started folder, 5 items", global::Avalonia.Automation.AutomationProperties.GetName(rows[0]));
+        Assert.Equal("C# folder, 10 items", global::Avalonia.Automation.AutomationProperties.GetName(rows[0]));
     }
 
     // Opening and folding bundles leaves the file tree's selection and the editor tabs alone.

@@ -2,7 +2,7 @@
 Type=Application
 Name=Invoklet
 Comment=C# scratchpad/scripting IDE for .inv files
-Exec=Invoklet %f
+Exec=invoklet %f
 Icon=invoklet
 Categories=Development;IDE;
 Terminal=false

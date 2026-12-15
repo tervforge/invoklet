@@ -184,9 +184,9 @@ function callNames(state)
 }
 
 const PLATFORM_FILES = [
-    ['Invoklet-win-x64.zip', 'Invoklet-win-x64.msi'],
-    ['Invoklet-linux-x64.tar.gz', 'Invoklet-x86_64.AppImage', `invoklet_${VERSION}_amd64.deb`],
-    ['Invoklet-osx-x64.dmg', 'Invoklet-osx-arm64.dmg'],
+    ['Invoklet-win-x64.zip', 'Invoklet-win-x64.msi', 'Invoklet-Cli-win-x64.zip'],
+    ['Invoklet-linux-x64.tar.gz', 'Invoklet-x86_64.AppImage', `invoklet_${VERSION}_amd64.deb`, 'Invoklet-Cli-linux-x64.zip'],
+    ['Invoklet-osx-x64.dmg', 'Invoklet-osx-arm64.dmg', 'Invoklet-Cli-osx-x64.zip', 'Invoklet-Cli-osx-arm64.zip'],
 ];
 
 const WORKFLOW = path.join(__dirname, '../workflows/dotnet-desktop.yml');
@@ -260,7 +260,7 @@ test('workflow uploads exactly the expected manifest, with macOS shipped as two 
     assert.deepEqual(uploads.map((files) => files.map((file) => path.basename(file))), PLATFORM_FILES);
 
     const expected = helper.expectedAssetNames(VERSION);
-    assert.equal(expected.length, 7);
+    assert.equal(expected.length, 11);
     assert.deepEqual([...PLATFORM_FILES.flat()].sort(), [...expected].sort());
     assert.ok(!expected.some((name) => /osx.*\.tar\.gz$/.test(name)), 'macOS tarballs are gone');
 
@@ -277,7 +277,7 @@ test('workflow uploads exactly the expected manifest, with macOS shipped as two 
     assert.ok(workflow.indexOf('Bundle DMG (osx-arm64)') < workflow.indexOf('Upload to draft release (macOS)'));
 });
 
-test('happy path: draft created, all seven assets uploaded across jobs, then published', async () =>
+test('happy path: draft created, all eleven assets uploaded across jobs, then published', async () =>
 {
     const context = makeContext();
     const core = makeCore();
@@ -300,7 +300,7 @@ test('happy path: draft created, all seven assets uploaded across jobs, then pub
         });
     }
     const uploads = mock.state.calls.filter((entry) => entry.name === 'uploadReleaseAsset');
-    assert.equal(uploads.length, 7);
+    assert.equal(uploads.length, 11);
     assert.ok(uploads.every((entry) => entry.params.release_id === draft.id));
     assert.ok(uploads.every((entry) => entry.params.headers['content-length'] === 'payload'.length));
 
@@ -486,7 +486,7 @@ test('publishDraft lists every asset page before deciding', async () =>
     helper.expectedAssetNames(VERSION).forEach((name) => mock.addAsset(owned.id, { name }));
 
     await helper.publishDraft({ github: mock.github, context, core: makeCore(), releaseId: owned.id, version: VERSION });
-    assert.equal(callNames(mock.state).filter((name) => name === 'listReleaseAssets').length, 4);
+    assert.equal(callNames(mock.state).filter((name) => name === 'listReleaseAssets').length, 6);
     assert.ok(callNames(mock.state).includes('updateRelease'));
 });
 

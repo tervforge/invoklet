@@ -88,4 +88,16 @@ public class CodeOutputHighlighterTests
         Assert.Contains("<span style=\"color:#6A9955\">var continued</span>", html);
         Assert.Matches("<span style=\"color:#[0-9A-F]{6}\">var</span>", html);
     }
+
+    [Fact]
+    public void Highlight_colours_the_CSharp15_declarations_like_the_editor()
+    {
+        var html = CodeOutputHighlighter.Highlight(
+            "<pre class=\"dp-code\" data-language=\"csharp\">public union Shape(Circle, Square);\nclosed class Animal;\nstruct S;</pre>");
+
+        var keyword = System.Text.RegularExpressions.Regex.Match(html, "<span style=\"color:(#[0-9A-F]{6})\">struct</span>").Groups[1].Value;
+        Assert.NotEmpty(keyword);
+        Assert.Contains($"<span style=\"color:{keyword}\">union</span>", html);
+        Assert.Contains($"<span style=\"color:{keyword}\">closed</span>", html);
+    }
 }

@@ -3,6 +3,7 @@
 
 using MarkView.Avalonia.Extensions;
 using TextMateSharp.Grammars;
+using TextMateSharp.Internal.Types;
 using TextMateSharp.Themes;
 
 namespace MarkView.Avalonia.SyntaxHighlighting;
@@ -12,9 +13,9 @@ namespace MarkView.Avalonia.SyntaxHighlighting;
 /// </summary>
 public static class MarkdownViewerSyntaxHighlightingExtensions
 {
-    public static MarkdownViewer UseTextMateHighlighting(this MarkdownViewer viewer, IRawTheme theme)
+    public static MarkdownViewer UseTextMateHighlighting(this MarkdownViewer viewer, IRawTheme theme, Func<string, IRawGrammar?>? grammars = null)
     {
-        viewer.Extensions.Add(new SyntaxHighlighting.TextMateExtension(theme));
+        viewer.Extensions.Add(new SyntaxHighlighting.TextMateExtension(theme, grammars));
         return viewer;
     }
 

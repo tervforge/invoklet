@@ -6,7 +6,7 @@
     <ApplicationIcon>Assets/icon.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <Product>Invoklet</Product>
-    <Version>0.15.1</Version>
+    <Version>0.15.2</Version>
     <Authors>svncore</Authors>
     <Company>svncore</Company>
     <Copyright>© 2026 Vadim S (svncore)</Copyright>
@@ -33,9 +33,11 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\**"/>
-    <!-- The sidebar's Samples (Services/Examples/ExampleScripts): read from the assembly, never from disk.
+    <!-- The sidebar's Samples (Services/Examples/ExampleScripts), from the repository's samples folder
+         (one folder per language): read from the assembly, never from disk.
          A subfolder is a folder of the Samples tree, kept in the resource name. -->
-    <EmbeddedResource Include="Examples\**\*.inv" LogicalName="Invoklet.Examples.%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\..\samples\**\*.inv" Link="Samples\%(RecursiveDir)%(Filename)%(Extension)"
+                      LogicalName="Invoklet.Examples.%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
