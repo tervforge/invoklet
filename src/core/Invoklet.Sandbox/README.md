@@ -47,6 +47,9 @@ await using var process = sandbox.Start(startInfo, policy);   // stdin, stdout a
 - `Sandboxes.ForCurrentOs()` is the operating system's own isolation: AppContainer and a job object on Windows,
   `sandbox_init` from the launcher on macOS, Landlock and seccomp from the launcher on Linux. No other program is
   installed or started for it.
+- The program gets a small environment by default: `PATH`, `HOME`, the user and language variables, `TMPDIR`, the
+  dotnet root and, on Windows, the system folders and profile variables. Tokens and keys in the host's environment
+  stay out. `startInfo.PassHostEnvironment("NAME")` passes chosen variables on, `PassHostEnvironment()` all of them.
 - `Start` probes first. When any grant or limit cannot be enforced here it starts nothing and throws
   `SandboxUnsupportedException`, whose `Support.Gaps` say what and why. A process never runs with weaker protection
   than the policy asks for.
@@ -66,20 +69,22 @@ confines its own process and then becomes the program with `execve`, so everythi
 same way. The process the caller gets is the outer launcher: it exits with the program's exit code (or 128 plus the
 signal that ended it), and when the program exits it kills whatever the program left running. So on Linux and macOS
 a run ends with its program, while on Windows what the program left running stops on dispose. The module gives the
-launcher its own process id, and the launcher checks four times a second that its parent is still that process: when
-the host dies, even by `SIGKILL`, the launcher kills the run. The launcher itself starts with an empty environment, so
+launcher its own process id, and the launcher waits on that process's exit with a pidfd (macOS: kqueue), falling back
+to checking four times a second that its parent is still that process: when the host dies, even by `SIGKILL`, the
+launcher kills the run. The launcher itself starts with an empty environment, so
 nothing the script's environment sets (`LD_PRELOAD`, `DYLD_*`, `DOTNET_*`) acts on it before the policy is applied;
 the program's environment travels in the policy and the launcher hands it over with `execve`. If the launcher
 cannot apply the policy, nothing of the program runs: it exits with `Sandboxes.SetupFailedExitCode` (125) and one line
-on standard error that starts with `invoklet-sandbox:`.
+on standard error that starts with `invoklet-sandbox:`. A program that did run can exit with 125 and write the same
+line, so a caller must never take 125 as a reason to run the program again without the sandbox.
 
 It needs Linux 5.13 or newer with Landlock turned on, seccomp filters, and an x64 or arm64 machine. `Probe` names
 whichever is missing. Only x64 has been run so far; the arm64 system call numbers are from the kernel's tables.
 
 | Grant | How it is enforced |
 | --- | --- |
-| Read, write | Landlock rules on the granted paths. Writing covers creating, deleting, renaming and truncating. The module resolves symbolic links in the granted paths when the run starts, and the launcher opens each path without following any link: if a link has appeared in a granted path since, `Start` fails instead of granting where the link points. |
-| Run programs | Landlock's execute right on the program, the listed programs (or, for any process, everything it may read) and the dynamic loader; seccomp refuses `fork`, `vfork` and `clone` of a new process when no program is granted. Threads always work. |
+| Read, write | Landlock rules on the granted paths. Writing covers creating, deleting, renaming and truncating. The module resolves symbolic links in the granted paths when the run starts, and the launcher opens each path without following any link: if a link has appeared in a granted path since, `Start` fails instead of granting where the link points. A link is followed only in a folder that only root can change, such as `/usr`; a link in a folder the user can write, where a run could have put it, makes `Start` fail and the caller gives the real path. Creating symbolic links is refused. |
+| Run programs | None or any. With any, Landlock's execute right on everything the process may read; seccomp refuses `fork`, `vfork` and `clone` of a new process when no program is granted. Threads always work. A list of programs is a gap and `Start` refuses: Landlock has to let the process run the dynamic loader, and the loader runs any file the process may read. |
 | Network | Without the grant seccomp refuses every socket. With it, TCP and UDP work, while Unix sockets stay refused, so the process cannot reach local services such as the Docker socket. `socketpair` always makes only stream and seqpacket pairs, which .NET uses inside one process; datagram pairs are refused. |
 | Memory | Not enforceable yet: it needs cgroups. `RLIMIT_DATA` would not count shared memory (`MAP_SHARED`, `memfd_create`, `/dev/shm`), which the .NET runtime itself needs, and holds per process, so a memory limit is a gap and `Start` refuses. |
 | Time | When the time is up, the run is disposed or the host dies, the launcher kills the program's whole process group, which also reaches children whose parent has gone, and the program by its own id as well. The launcher keeps the program's exited process unreaped until that kill is done, so the group id cannot have gone to another group. Seccomp refuses `setpgid` and `setsid`, so no process of the run can leave the group. |
@@ -90,24 +95,28 @@ time zones, `/dev/urandom`, `/proc`, the cgroup limits and the processor list (a
 files and trusted certificates). It may write `/dev/null`. The full list, with a reason per line, is in
 `Linux/LinuxBaseProfile.cs`. Seccomp also refuses, whatever the policy: `ptrace` and reading other processes' memory,
 `mount` and new namespaces, `bpf`, kernel keys, `io_uring`, kernel modules, `userfaultfd`, the x32 system calls and
-system calls of another architecture, watching files (`inotify_add_watch`, `fanotify_*`; `FileSystemWatcher` does not
+system calls of another architecture, System V shared memory, semaphores and message queues, what only root may do
+(`reboot`, `kexec_*`, setting the clock, `swapon`, `iopl`, `syslog`, `acct`, setting the host name, `quotactl`),
+watching files (`inotify_add_watch`, `fanotify_*`; `FileSystemWatcher` does not
 work in the sandbox), and changing the limits, scheduling, priority or I/O priority of another process (`prlimit64`,
 `sched_set*`, `setpriority`, `ioprio_set` on anything but the caller itself; a thread of the caller other than the one
 calling counts as another process, so per-thread affinity is refused). It refuses changing a file's mode, owner, times or extended attributes (`chmod`,
 `chown`, `utimensat`, `setxattr` and their other forms) on every file, the writable folders included, because Landlock
 does not cover them and could otherwise not stop them on a file the process may only read. `File.Copy` still works: it
-ignores the refused mode, as it does on file systems that keep no modes.
+ignores the refused mode, as it does on file systems that keep no modes. Before anything else the launcher drops
+every capability, the bounding and ambient sets included, so a run started as root has none of root's powers.
 
 What depends on the kernel and the user:
 
 - Landlock ABI 1 (Linux 5.13 to 5.18) cannot rename or link a file into another folder, even a writable one.
 - Before ABI 3 (Linux 6.2) Landlock cannot tell truncating apart, so seccomp refuses `truncate` everywhere.
 - From ABI 6 (Linux 6.12) Landlock keeps the process from signalling processes outside the sandbox. Before that,
-  seccomp lets a process with no programs granted signal only itself, but a process that may start programs could
+  seccomp lets a process with no programs granted signal only itself, and refuses making another process the owner
+  of a file's signals (`F_SETOWN`, `FIOSETOWN`), but a process that may start programs could
   signal other processes of the same user, the host included, so with programs granted `Start` refuses.
 - `/proc` is readable as a whole, because a child's `/proc/self` is a different folder from its parent's. Landlock
-  keeps the private files of processes outside the sandbox (`environ`, `maps`, `mem`, open files) closed, but only for
-  a normal user: run as root, the process can read other processes' `environ` and `maps`. Run scripts as a normal user.
+  keeps the private files of processes outside the sandbox (`environ`, `maps`, `mem`, open files) closed. Run as root
+  this holds too, because the launcher drops root's capabilities first; still, run scripts as a normal user.
 
 Gap reasons and launcher messages are in English.
 
@@ -122,7 +131,7 @@ without `sandbox_init_with_parameters`, and a missing launcher.
 
 | Grant | How it is enforced |
 | --- | --- |
-| Read, write | Seatbelt rules on the granted paths, matched by their real path (`/private/var`, not `/var`). |
+| Read, write | Seatbelt rules on the granted paths, matched by their real path (`/private/var`, not `/var`). As on Linux, links are followed only in folders only root can change, and creating symbolic links is refused. |
 | Run programs | `process-exec` on the program and the listed programs (or, for any process, `/bin`, `/usr/bin`, `/usr/libexec` and everything it may read); `process-fork` only when programs are granted. |
 | Network | Without the grant no socket can be made. With it, IP connections in and out work, and of the Unix sockets only mDNSResponder, which answers name lookups. |
 | Memory | Not enforceable: macOS does not enforce `RLIMIT_DATA`, and capping only the .NET heap would leave native memory and child processes unlimited, so a memory limit is a gap and `Start` refuses. |
@@ -131,14 +140,16 @@ without `sandbox_init_with_parameters`, and a missing launcher.
 
 Every confined process may also read the system's libraries and frameworks, the dyld cache, ICU data, time zones and
 `/dev/urandom`, ask a few system daemons (user names, notifications, logging; with the network, name lookup and
-certificate trust), read kernel settings, list the names in the root folder `/` (dyld opens it to start any program)
+certificate trust), read kernel settings except the process table (`kern.proc`), list the names in the root folder `/` (dyld opens it to start any program)
 and in its working folder (getcwd opens it), and see that any file exists and its size (`file-read-metadata`), but not
 what is in it. It may signal and inspect only itself, or with programs granted, the processes of its own sandbox.
 
 ## Windows
 
 Windows needs no launcher: the module itself creates the process, through kernel32, userenv and advapi32. Each run
-gets an AppContainer profile of its own, named `Invoklet.Sandbox.` and a random number, so two scripts running at
+gets an AppContainer profile of its own, and runs as a less privileged AppContainer, outside `ALL APPLICATION
+PACKAGES`: what Windows opens to every store app, such as much of the registry, stays closed, and the process gets the
+registryRead capability for the keys every program reads, named `Invoklet.Sandbox.` and a random number, so two scripts running at
 once never share a grant. The files and folders of the policy are granted to that profile's SID in their access
 lists, the program is created suspended inside the AppContainer with only its three standard streams inherited, put
 in a job object, and only then let run. The three pipe ends are never inheritable in the host: they are copied into a
@@ -154,8 +165,8 @@ without `CreateAppContainerProfile`.
 
 | Grant | How it is enforced |
 | --- | --- |
-| Read, write | Allow entries for the profile's SID on the granted paths, inherited by everything under a folder. A folder every AppContainer may already read, such as Program Files or the Windows folder, is left as it is. The working folder gets an entry that lets the process pass through it, not read it. |
-| Run programs | None: the job allows one process and the process is created with the policy that stops it creating children. Any: whatever the process may read. A list of programs is not enforceable: Windows allows either none or any, so it is a gap and `Start` refuses. |
+| Read, write | Allow entries for the profile's SID on the granted paths, inherited by everything under a folder. A granted folder or file itself may be written but not deleted or renamed, so a run cannot swap it for a link. A folder every less privileged AppContainer may already read (`ALL RESTRICTED APPLICATION PACKAGES`), such as Program Files or the Windows folder, is left as it is. The working folder and the folders above a grant get an entry that lets the process pass through them, not read them; it is written on the folder alone, so Windows does not rewrite everything under it. |
+| Run programs | Batch files are refused, because cmd.exe would read their arguments as commands. None: the job allows one process and the process is created with the policy that stops it creating children. Any: whatever the process may read. A list of programs is not enforceable: Windows allows either none or any, so it is a gap and `Start` refuses. |
 | Network | Without the grant the AppContainer has no network capability and no connection works, loopback included. With it, the internetClient, internetClientServer and privateNetworkClientServer capabilities: the internet and the local network in both directions, but still not loopback, which only an administrator can open to an AppContainer. |
 | Memory | The job's memory limit, at the policy's limit plus 256 MB for the runtime itself, over every process of the job; the managed heap of .NET programs gets the policy's limit exactly through `DOTNET_GCHeapHardLimit`. |
 | Time | The host kills the job when the time is up. |

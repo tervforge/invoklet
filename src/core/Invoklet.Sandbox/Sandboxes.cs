@@ -27,7 +27,9 @@ public static class Sandboxes
 
     /// <summary>The exit code of a sandboxed process whose sandbox could not be set up after it started, as when the
     /// launcher found the system unable to apply the policy. Nothing of the program ran; standard error has one
-    /// line, starting with <c>invoklet-sandbox:</c>, that says why.</summary>
+    /// line, starting with <c>invoklet-sandbox:</c>, that says why. A program that did run can exit with the same code
+    /// and write the same line, so take it as a reason to show, never as proof the program did not run: in particular,
+    /// never run the program again without the sandbox because of it.</summary>
     public const int SetupFailedExitCode = Launching.LauncherProtocol.SetupFailedExitCode;
 
     private static string OperatingSystemName() =>

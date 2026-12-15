@@ -7,9 +7,10 @@ namespace Invoklet.Sandbox.Launcher;
 /// for it and, once the program has exited, kills whatever the program left running in that group before it exits with
 /// the program's exit code. It waits without reaping the program first, so the program's process id, which is also the
 /// group id, stays taken until the kill is done and the signal cannot reach another group. SIGTERM, SIGINT, SIGHUP and
-/// SIGQUIT kill the whole group at once; the host stops a run with SIGTERM. So does the host's death: a thread checks
-/// four times a second that the host is still this process's parent, because the time limit is the host's timer and a
-/// run must not outlive it. The program is also killed by its own id, which the unreaped zombie keeps safe, in case it
+/// SIGQUIT kill the whole group at once; the host stops a run with SIGTERM. So does the host's death, because the time
+/// limit is the host's timer and a run must not outlive it: a thread waits on the host's exit, with a pidfd on Linux and
+/// kqueue on macOS, and where neither can be had checks four times a second that the host is still this process's
+/// parent. The program is also killed by its own id, which the unreaped zombie keeps safe, in case it
 /// moved itself out of the group. The outer process is not confined and runs
 /// nothing of the script's. The confined processes cannot signal it: Landlock from ABI 6, seccomp or Seatbelt otherwise.
 /// The one exception is Landlock before ABI 6 with programs granted, where they can signal any process of the user.
@@ -106,6 +107,11 @@ internal static unsafe partial class Supervisor
 
     private static void WatchHost(int host)
     {
+        if (WaitForHostExit(host))
+        {
+            StopRun();
+            return;
+        }
         while (true)
         {
             Thread.Sleep(HostCheckInterval);
@@ -121,6 +127,106 @@ internal static unsafe partial class Supervisor
             }
         }
     }
+
+    /// <summary>
+    /// Blocks until the host has exited, without waking up until then. False, at once, when this system cannot wait
+    /// on another process's exit, and the caller falls back to checking the parent. The host is checked to still be
+    /// the parent after the wait is set up, so the wait is on the host and not on a process that took its id.
+    /// </summary>
+    private static bool WaitForHostExit(int host)
+    {
+        if (OperatingSystem.IsLinux())
+        {
+            var pidfd = (int)Linux.LibC.Syscall(PidfdOpenSyscall, host, 0, 0);
+            if (pidfd < 0)
+                return false;
+            try
+            {
+                if (GetParentPid() != host)
+                    return true;
+                var poll = new PollDescriptor { Descriptor = pidfd, Events = PollIn };
+                while (Poll(&poll, 1, -1) < 0)
+                {
+                    if (Marshal.GetLastPInvokeError() != Eintr)
+                        return false;
+                }
+                return true;
+            }
+            finally
+            {
+                _ = Close(pidfd);
+            }
+        }
+        if (OperatingSystem.IsMacOS())
+        {
+            var queue = KQueue();
+            if (queue < 0)
+                return false;
+            try
+            {
+                var change = new KEvent
+                {
+                    Ident = (nuint)host,
+                    Filter = EventFilterProcess,
+                    Flags = EventAdd | EventOneShot,
+                    FilterFlags = NoteExit,
+                };
+                if (KEventCall(queue, &change, 1, null, 0, null) < 0)
+                    return false;
+                if (GetParentPid() != host)
+                    return true;
+                KEvent happened;
+                while (KEventCall(queue, null, 0, &happened, 1, null) < 0)
+                {
+                    if (Marshal.GetLastPInvokeError() != Eintr)
+                        return false;
+                }
+                return true;
+            }
+            finally
+            {
+                _ = Close(queue);
+            }
+        }
+        return false;
+    }
+
+    private const long PidfdOpenSyscall = 434; // The same on x64 and arm64; Linux 5.3, before Landlock.
+    private const short PollIn = 0x1;
+    private const short EventFilterProcess = -5; // EVFILT_PROC
+    private const ushort EventAdd = 0x1;
+    private const ushort EventOneShot = 0x10;
+    private const uint NoteExit = 0x80000000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PollDescriptor
+    {
+        public int Descriptor;
+        public short Events;
+        public short ReturnedEvents;
+    }
+
+    /// <summary>struct kevent on 64-bit macOS.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KEvent
+    {
+        public nuint Ident;
+        public short Filter;
+        public ushort Flags;
+        public uint FilterFlags;
+        public nint Data;
+        public nint UserData;
+    }
+
+    [LibraryImport("libc", EntryPoint = "poll", SetLastError = true)]
+    private static partial int Poll(PollDescriptor* descriptors, nuint count, int timeout);
+
+    [LibraryImport("libc", EntryPoint = "kqueue", SetLastError = true)]
+    private static partial int KQueue();
+
+    [LibraryImport("libc", EntryPoint = "kevent", SetLastError = true)]
+    private static partial int KEventCall(int queue, KEvent* changes, int changeCount, KEvent* events, int eventCount,
+        void* timeout);
 
     /// <summary>Starts the confined copy as the leader of a new process group, with every signal at its default, none
     /// blocked and an empty environment.</summary>

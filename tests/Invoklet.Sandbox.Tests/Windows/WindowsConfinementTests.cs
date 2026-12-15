@@ -164,6 +164,25 @@ public sealed class WindowsConfinementTests : ConfinementTests
         Assert.False(result.Worked, result.Output);
     }
 
+    [Theory]
+    [InlineData("run.bat")]
+    [InlineData("run.CMD")]
+    public void ResolveProgram_BatchFile_Throws(string name)
+    {
+        // Arrange
+        CreateSandbox();
+        using var fixture = new ConfinementFixture();
+        var script = Path.Combine(fixture.Granted, name);
+        File.WriteAllText(script, "@echo off");
+        var startInfo = new SandboxStartInfo(script);
+
+        // Act
+        var error = Record.Exception(() => WindowsSandbox.ResolveProgram(startInfo));
+
+        // Assert
+        Assert.IsType<SandboxPolicyException>(error);
+    }
+
     [Fact]
     public async Task Read_UserProfileFile_IsDenied()
     {

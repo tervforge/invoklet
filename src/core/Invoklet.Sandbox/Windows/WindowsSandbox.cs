@@ -212,6 +212,7 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
             (nuint)sizeof(NativeMethods.SecurityCapabilities));
         var handles = (nint*)NativeMemory.Alloc(3, (nuint)sizeof(nint));
         var childPolicy = (uint*)NativeMemory.Alloc((nuint)sizeof(uint));
+        var packagesPolicy = (uint*)NativeMemory.Alloc((nuint)sizeof(uint));
         var parent = (nint*)NativeMemory.AllocZeroed((nuint)sizeof(nint));
         nint attributeList = 0;
         var placeholder = default(NativeMethods.ProcessInformation);
@@ -237,8 +238,9 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
             handles[1] = CopyInto(placeholder.Process, output.ClientSafePipeHandle);
             handles[2] = CopyInto(placeholder.Process, error.ClientSafePipeHandle);
             *childPolicy = NativeMethods.ProcessCreationChildProcessRestricted;
+            *packagesPolicy = NativeMethods.ProcessCreationAllApplicationPackagesOptOut;
 
-            var attributeCount = limits.ChildProcessesBlocked ? 4 : 3;
+            var attributeCount = limits.ChildProcessesBlocked ? 5 : 4;
             nuint size = 0;
             NativeMethods.InitializeProcThreadAttributeList(0, attributeCount, 0, ref size);
             attributeList = (nint)NativeMemory.Alloc(size);
@@ -251,6 +253,11 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
             Update(attributeList, NativeMethods.ProcThreadAttributeSecurityCapabilities, securityCapabilities,
                 (nuint)sizeof(NativeMethods.SecurityCapabilities));
             Update(attributeList, NativeMethods.ProcThreadAttributeParentProcess, parent, (nuint)sizeof(nint));
+            // A less privileged AppContainer: what Windows opens to every AppContainer, such as much of the registry,
+            // the user's libraries a store app may be given and named objects, stays closed; only what is opened to
+            // ALL RESTRICTED APPLICATION PACKAGES, such as the system folders, or granted to this run is reachable.
+            Update(attributeList, NativeMethods.ProcThreadAttributeAllApplicationPackagesPolicy, packagesPolicy,
+                sizeof(uint));
             // Handle values in the placeholder, which the child inherits as they are; nothing else is inherited.
             Update(attributeList, NativeMethods.ProcThreadAttributeHandleList, handles, (nuint)(3 * sizeof(nint)));
             if (limits.ChildProcessesBlocked)
@@ -310,6 +317,7 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
             NativeMemory.Free(securityCapabilities);
             NativeMemory.Free(handles);
             NativeMemory.Free(childPolicy);
+            NativeMemory.Free(packagesPolicy);
         }
     }
 
@@ -355,7 +363,25 @@ internal sealed unsafe class WindowsSandbox : SandboxBase
 
     /// <summary>The program as a full path: as given when it is one, otherwise found on the PATH the process gets,
     /// trying the extensions of PATHEXT when the name has none.</summary>
+    /// <summary>
+    /// The full path of the program to start. A batch file is refused: CreateProcess hands it to cmd.exe, which reads
+    /// the whole command line again with its own rules, so an argument the caller meant as text could run commands.
+    /// </summary>
     internal static string ResolveProgram(SandboxStartInfo startInfo)
+    {
+        var program = FindProgram(startInfo);
+        var extension = Path.GetExtension(program);
+        if (extension.Equals(".bat", StringComparison.OrdinalIgnoreCase)
+            || extension.Equals(".cmd", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new SandboxPolicyException(
+                $"The sandbox does not start batch files ({program}): cmd.exe would read their arguments as commands. "
+                + "Start cmd.exe /c with the arguments quoted for cmd.exe, if that is what is meant.");
+        }
+        return program;
+    }
+
+    private static string FindProgram(SandboxStartInfo startInfo)
     {
         var name = startInfo.FileName;
         if (Path.IsPathFullyQualified(name))

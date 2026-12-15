@@ -38,13 +38,30 @@ public sealed class WindowsPolicyMappingTests
     }
 
     [Fact]
-    public void Capabilities_NoNetwork_AreNone()
+    public void Capabilities_NoNetwork_HaveNoNetworkCapability()
     {
         // Act
         var capabilities = WindowsCapabilities.For(SandboxPolicy.DenyAll);
 
         // Assert
-        Assert.Empty(capabilities);
+        Assert.DoesNotContain(WindowsCapabilities.InternetClient, capabilities);
+        Assert.DoesNotContain(WindowsCapabilities.InternetClientServer, capabilities);
+        Assert.DoesNotContain(WindowsCapabilities.PrivateNetworkClientServer, capabilities);
+    }
+
+    [Fact]
+    public void Capabilities_Any_IncludeRegistryRead()
+    {
+        // Arrange
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows derives the capability's SID.");
+
+        // Act
+        var capabilities = WindowsCapabilities.For(SandboxPolicy.DenyAll);
+
+        // Assert
+        Assert.NotNull(WindowsCapabilities.RegistryRead);
+        Assert.StartsWith("S-1-15-3-1024-", WindowsCapabilities.RegistryRead, StringComparison.Ordinal);
+        Assert.Contains(WindowsCapabilities.RegistryRead, capabilities);
     }
 
     [Fact]

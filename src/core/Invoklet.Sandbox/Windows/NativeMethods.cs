@@ -227,4 +227,30 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     public static partial uint WaitForSingleObject(nint handle, uint milliseconds);
+
+    /// <summary>Starts the process as a less privileged AppContainer, outside ALL APPLICATION PACKAGES.</summary>
+    public const nuint ProcThreadAttributeAllApplicationPackagesPolicy = 0x0002000F;
+    public const uint ProcessCreationAllApplicationPackagesOptOut = 0x01;
+
+    [LibraryImport("kernelbase.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool DeriveCapabilitySidsFromName(string name, nint** groupSids, uint* groupCount,
+        nint** sids, uint* sidCount);
+
+    public const uint ReadControl = 0x00020000;
+    public const uint WriteDac = 0x00040000;
+    public const uint FileShareAll = 0x00000007;
+    public const uint OpenExisting = 3;
+    public const uint FileFlagBackupSemantics = 0x02000000;
+    public const uint FileFlagOpenReparsePoint = 0x00200000;
+    public const uint DaclSecurityInformation = 0x00000004;
+
+    [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    public static partial Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string name, uint access, uint share,
+        nint security, uint disposition, uint flags, nint template);
+
+    [LibraryImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetKernelObjectSecurity(Microsoft.Win32.SafeHandles.SafeFileHandle handle,
+        uint information, byte* descriptor);
 }

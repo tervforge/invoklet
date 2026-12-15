@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using Microsoft.Win32.SafeHandles;
 
 namespace Invoklet.Sandbox.Windows;
 
@@ -12,19 +13,19 @@ namespace Invoklet.Sandbox.Windows;
 [SupportedOSPlatform("windows")]
 internal sealed unsafe class JobObject : IDisposable
 {
-    private nint handle;
+    private readonly Handle handle;
 
-    private JobObject(nint handle)
+    private JobObject(Handle handle)
     {
         this.handle = handle;
     }
 
     public static JobObject Create(WindowsJobLimits limits)
     {
-        var handle = NativeMethods.CreateJobObject(0, 0);
-        if (handle == 0)
+        var raw = NativeMethods.CreateJobObject(0, 0);
+        if (raw == 0)
             throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows could not create the sandbox's job object.");
-        var job = new JobObject(handle);
+        var job = new JobObject(new Handle(raw));
         try
         {
             job.Apply(limits);
@@ -39,36 +40,73 @@ internal sealed unsafe class JobObject : IDisposable
 
     public void Assign(nint process)
     {
-        if (!NativeMethods.AssignProcessToJobObject(handle, process))
-            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows could not put the process in the sandbox's job object.");
+        if (!Enter(out var job))
+            throw new ObjectDisposedException(nameof(JobObject));
+        try
+        {
+            if (!NativeMethods.AssignProcessToJobObject(job, process))
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows could not put the process in the sandbox's job object.");
+        }
+        finally
+        {
+            handle.DangerousRelease();
+        }
     }
 
     /// <summary>How many processes of the job still run; 0 once the job is closed or cannot be read.</summary>
     public uint ActiveProcesses()
     {
-        if (handle == 0)
+        if (!Enter(out var job))
             return 0;
-        var info = default(NativeMethods.JobBasicAccountingInformation);
-        return NativeMethods.QueryInformationJobObject(handle, NativeMethods.JobObjectBasicAccountingInformation, &info,
-            (uint)sizeof(NativeMethods.JobBasicAccountingInformation), null)
-            ? info.ActiveProcesses
-            : 0;
+        try
+        {
+            var info = default(NativeMethods.JobBasicAccountingInformation);
+            return NativeMethods.QueryInformationJobObject(job, NativeMethods.JobObjectBasicAccountingInformation,
+                &info, (uint)sizeof(NativeMethods.JobBasicAccountingInformation), null)
+                ? info.ActiveProcesses
+                : 0;
+        }
+        finally
+        {
+            handle.DangerousRelease();
+        }
     }
 
-    /// <summary>Kills every process in the job. Does nothing once they have all gone.</summary>
+    /// <summary>Kills every process in the job. Does nothing once they have all gone or the job is closed.</summary>
     public void Terminate(uint exitCode)
     {
-        if (handle != 0)
-            _ = NativeMethods.TerminateJobObject(handle, exitCode);
+        if (!Enter(out var job))
+            return;
+        try
+        {
+            _ = NativeMethods.TerminateJobObject(job, exitCode);
+        }
+        finally
+        {
+            handle.DangerousRelease();
+        }
     }
 
-    public void Dispose()
+    public void Dispose() => handle.Dispose();
+
+    /// <summary>
+    /// Takes a reference to the handle, so a Dispose on another thread cannot close it, and Windows cannot give its
+    /// number to another object, before the caller's DangerousRelease. False once the job is closed.
+    /// </summary>
+    private bool Enter(out nint job)
     {
-        if (handle != 0)
+        job = 0;
+        var added = false;
+        try
         {
-            NativeMethods.CloseHandle(handle);
-            handle = 0;
+            handle.DangerousAddRef(ref added);
         }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+        job = handle.DangerousGetHandle();
+        return added;
     }
 
     private void Apply(WindowsJobLimits limits)
@@ -86,17 +124,29 @@ internal sealed unsafe class JobObject : IDisposable
             info.BasicLimitInformation.LimitFlags |= NativeMethods.JobObjectLimitJobMemory;
             info.JobMemoryLimit = (nuint)memory;
         }
-        if (!NativeMethods.SetInformationJobObject(handle, NativeMethods.JobObjectExtendedLimitInformation, &info,
+        var raw = handle.DangerousGetHandle();
+        if (!NativeMethods.SetInformationJobObject(raw, NativeMethods.JobObjectExtendedLimitInformation, &info,
                 (uint)sizeof(NativeMethods.JobExtendedLimitInformation)))
         {
             throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows could not set the limits of the sandbox's job object.");
         }
 
         var restrictions = NativeMethods.JobObjectUiLimitAll;
-        if (!NativeMethods.SetInformationJobObject(handle, NativeMethods.JobObjectBasicUiRestrictions, &restrictions,
+        if (!NativeMethods.SetInformationJobObject(raw, NativeMethods.JobObjectBasicUiRestrictions, &restrictions,
                 sizeof(uint)))
         {
             throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows could not set the interface limits of the sandbox's job object.");
         }
+    }
+
+    private sealed class Handle : SafeHandleZeroOrMinusOneIsInvalid
+    {
+        public Handle(nint raw)
+            : base(ownsHandle: true)
+        {
+            SetHandle(raw);
+        }
+
+        protected override bool ReleaseHandle() => NativeMethods.CloseHandle(handle);
     }
 }
