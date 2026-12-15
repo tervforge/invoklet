@@ -27,7 +27,12 @@ runs:
     - name: Test (Linux)
       if: runner.os == 'Linux'
       shell: bash
-      run: dotnet test --no-build --configuration Release --verbosity normal
+      run: |
+        coverage=()
+        if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+          coverage=(--collect "XPlat Code Coverage" --results-directory "$RUNNER_TEMP/invoklet-coverage")
+        fi
+        dotnet test --no-build --configuration Release --verbosity normal "${coverage[@]}"
 
     - name: Test (Windows and macOS release checks)
       if: runner.os != 'Linux' && github.event_name != 'pull_request'
