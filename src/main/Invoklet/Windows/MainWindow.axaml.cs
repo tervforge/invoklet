@@ -88,6 +88,8 @@ public sealed partial class MainWindow : Window, IDisposable, IStartupWindow
         // handledEventsToo: true — fires even when AvaloniaEdit marks the event Handled
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(GotFocusEvent, OnAnyGotFocus, RoutingStrategies.Bubble, handledEventsToo: true);
+        // handledEventsToo: a row marks the press handled once it has selected itself.
+        SampleTree.AddHandler(PointerPressedEvent, SampleTree_PointerPressed, RoutingStrategies.Bubble, handledEventsToo: true);
 
         foreach (var section in new[] { ConnectionsBundle, ScriptsBundle, SamplesBundle })
         {
@@ -646,21 +648,15 @@ public sealed partial class MainWindow : Window, IDisposable, IStartupWindow
 
     // ── Samples ───────────────────────────────────────────────────────────────
 
-    // A click on a sample (also the one already selected, e.g. after closing its tab) or Enter opens
-    // it; a folder only opens or folds.
-    private void SampleTree_Tapped(object? sender, TappedEventArgs e)
+    // A press on a sample (also the one already selected, e.g. after closing its tab) or Enter opens
+    // it; a press on a folder opens or folds it. A press rather than a tap: a tap is lost when the
+    // pointer slips a few pixels, or when it is the second click of a double click.
+    private void SampleTree_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        // Control-click is the secondary click on macOS (Services/ControlClick): it never opens a sample.
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && OperatingSystem.IsMacOS()) return;
-        Visual? visual = e.Source as Visual;
-        while (visual is not null and not TreeViewItem) visual = visual.GetVisualParent();
-        if (visual is TreeViewItem item && item.DataContext is SampleTreeNode sample)
-        {
-            if (sample.Example is { } example)
-                GetViewModel().OpenExample(example);
-            else if (sample.Children is { Count: > 0 })
-                item.IsExpanded = !item.IsExpanded;
-        }
+        NavigationTreeRows.ToggleOnPress(e);
+        if (NavigationTreeRows.IsPrimaryPress(e)
+            && NavigationTreeRows.RowAt(e.Source)?.DataContext is SampleTreeNode { Example: { } example })
+            GetViewModel().OpenExample(example);
     }
 
     private void SampleTree_KeyDown(object? sender, KeyEventArgs e)

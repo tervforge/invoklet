@@ -372,6 +372,50 @@ public sealed class NavigationSidebarTests : IDisposable
         Assert.Equal("C# folder, 10 items", global::Avalonia.Automation.AutomationProperties.GetName(rows[0]));
     }
 
+    // As in VS Code's explorer, a row is one click target: one press anywhere on it, its chevron, its
+    // indent and the space right of its label included, opens or folds a folder. Two clicks in a row
+    // fold it back, whether or not they make a double click.
+    [AvaloniaFact]
+    public void OnePressAnywhereOnAFolderRow_Should_OpenOrFoldIt()
+    {
+        var (window, _, _) = CreateMainWindow();
+        Named<Expander>(window, "SamplesBundle").IsExpanded = true;
+        Settle();
+        var tree = Named<TreeView>(window, "SampleTree");
+        TreeViewItem Row(string title) => tree.GetVisualDescendants().OfType<TreeViewItem>()
+            .First(i => i.DataContext is SampleTreeNode node && node.Title == title);
+        void PressAt(TreeViewItem row, double x)
+        {
+            var root = RowRoot(row);
+            var point = root.TranslatePoint(new Point(0, root.Bounds.Height / 2), window)!.Value
+                .WithX(row.TranslatePoint(new Point(x, 0), window)!.Value.X);
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            Settle();
+        }
+
+        var csharp = Row("C#");
+        var wasOpen = csharp.IsExpanded;
+        var chevron = csharp.GetVisualDescendants().OfType<ToggleButton>().First(b => b.Name == "PART_ExpandCollapseChevron");
+        PressAt(csharp, chevron.TranslatePoint(new Point(chevron.Bounds.Width / 2, 0), csharp)!.Value.X);
+        Assert.Equal(!wasOpen, csharp.IsExpanded);
+        // The tree's right edge: a row is as wide as the tree's widest row, and that can scroll.
+        PressAt(csharp, tree.TranslatePoint(new Point(tree.Bounds.Width - 6, 0), csharp)!.Value.X);
+        Assert.Equal(wasOpen, csharp.IsExpanded);
+
+        if (!csharp.IsExpanded) PressAt(csharp, csharp.Bounds.Width / 2);
+        Assert.True(csharp.IsExpanded);
+        var nested = Row("Getting started");
+        Assert.True(RowRoot(nested).Margin.Left > 2);
+        wasOpen = nested.IsExpanded;
+        PressAt(nested, 2); // left of the row's highlighted surface
+        Assert.Equal(!wasOpen, nested.IsExpanded);
+        PressAt(nested, nested.Bounds.Width / 2);
+        PressAt(nested, nested.Bounds.Width / 2);
+        Assert.Equal(!wasOpen, nested.IsExpanded);
+        Assert.NotNull(tree.Cursor); // an arrow of its own, not whatever cursor the pointer brought along
+    }
+
     // Opening and folding bundles leaves the file tree's selection and the editor tabs alone.
     [AvaloniaFact]
     public void FoldingBundles_Should_KeepTheTreesSelection_AndTheEditorTabs()
@@ -416,7 +460,7 @@ public sealed class NavigationSidebarTests : IDisposable
         var billing = rows[0];
         // A top-level row starts near the section's edge: list padding plus the chevron column only.
         var header = billing.GetVisualDescendants().OfType<global::Avalonia.Controls.Presenters.ContentPresenter>()
-            .First(p => p.Name == "PART_HeaderPresenter");
+            .First(p => p.Name == "RowHeaderPresenter");
         Assert.InRange(header.TranslatePoint(default, view.Tree)!.Value.X, 0, 24);
         billing.Focus();
         view.Selected = (ConnectionNavigationNode)billing.DataContext!;

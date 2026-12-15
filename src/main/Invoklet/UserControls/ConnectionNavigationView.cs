@@ -137,19 +137,7 @@ public partial class ConnectionNavigationView : UserControl
             return;
         }
 
-        if (point.Properties.IsLeftButtonPressed && node is { IsGroup: true })
-        {
-            var visual = e.Source as Visual;
-            var clickedChevron = false;
-            while (visual is not null && visual is not TreeViewItem)
-            {
-                clickedChevron |= visual is Control { Name: "PART_ExpandCollapseChevron" };
-                visual = visual.GetVisualParent();
-            }
-
-            if (!clickedChevron && visual is TreeViewItem item)
-                item.IsExpanded = !item.IsExpanded;
-        }
+        NavigationTreeRows.ToggleOnPress(e);
 
         _possibleDragStart = point.Properties.IsLeftButtonPressed && node is { IsRenaming: false }
             ? (e.GetPosition(_tree), e, node) : null;
@@ -241,11 +229,7 @@ public partial class ConnectionNavigationView : UserControl
         text.Length > 2 && text[1] == ':' && text[0] is 'c' or 'g' ? (text[2..], text[0] == 'c') : null;
 
     private static ConnectionNavigationNode? NodeAt(object? eventSource)
-    {
-        Visual? visual = eventSource as Visual;
-        while (visual is not null and not TreeViewItem) visual = visual.GetVisualParent();
-        return (visual as TreeViewItem)?.DataContext as ConnectionNavigationNode;
-    }
+        => NavigationTreeRows.RowAt(eventSource)?.DataContext as ConnectionNavigationNode;
 
     // ── Context menu ──────────────────────────────────────────────────────────
 

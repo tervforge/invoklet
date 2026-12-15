@@ -3,6 +3,14 @@
 Notable changes in each Invoklet release. Downloads are on the
 [releases page](https://github.com/tervforge/invoklet/releases).
 
+## [Unreleased]
+
+### Fixed
+
+- In the Scripts, Samples and Connections trees, one click anywhere on a folder's row, its arrow included, opens or
+  folds it, as in VS Code; a click on a sample's arrow no longer cancels itself, and the pointer stays an arrow over
+  the trees.
+
 ## [0.15.2] — 2026-12-15
 
 ### Added
