@@ -3,7 +3,7 @@
 Notable changes in each Invoklet release. Downloads are on the
 [releases page](https://github.com/tervforge/invoklet/releases).
 
-## [Unreleased]
+## [0.15.3] — 2026-12-15
 
 ### Fixed
 
@@ -1529,3 +1529,4 @@ better choice. RunPad began as DotPad two days after the last commit to the fork
 [0.14.3]: https://github.com/tervforge/invoklet/releases/tag/v0.14.3
 [0.14.2]: https://github.com/tervforge/invoklet/releases/tag/v0.14.2
 [0.15.2]: https://github.com/tervforge/invoklet/releases/tag/v0.15.2
+[0.15.3]: https://github.com/tervforge/invoklet/releases/tag/v0.15.3
