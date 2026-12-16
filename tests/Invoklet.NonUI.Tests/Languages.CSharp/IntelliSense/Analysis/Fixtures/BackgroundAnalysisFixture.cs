@@ -26,8 +26,7 @@ internal sealed class BackgroundAnalysisFixture : IDisposable
 
     public BackgroundAnalysis CreateSut()
     {
-        var context = new ScriptContext(Session, _layout, new ReferenceSet([], [], []), NullLogger.Instance);
-        var sut = new BackgroundAnalysis(Session, Session.Sync, _layout, context,
+        var sut = new BackgroundAnalysis(Session, Session.Sync, _layout,
             new RoslynCodeFixEngine(InvokletRoslynHost.CompositionHost, NullLogger.Instance),
             new RoslynAnalyzerEngine(NullLogger.Instance), () => false);
         sut.DiagnosticsChanged += (_, list) => Diagnostics.Add(list);

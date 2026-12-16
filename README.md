@@ -2,7 +2,8 @@
 
 [![Latest release](https://img.shields.io/github/v/release/tervforge/invoklet?label=release)](https://github.com/tervforge/invoklet/releases/latest)
 [![CI](https://github.com/tervforge/invoklet/actions/workflows/dotnet-desktop.yml/badge.svg?branch=main)](https://github.com/tervforge/invoklet/actions/workflows/dotnet-desktop.yml?query=branch%3Amain)
-[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet)](global.json)
+[![Line coverage](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Ftervforge%2Finvoklet%2Fcommits%2Fmain%2Fstatus&query=%24.statuses%5B%3F%28%40.context%3D%3D%22coverage%2Flines%22%29%5D.description&label=coverage)](https://github.com/tervforge/invoklet/actions/workflows/dotnet-desktop.yml?query=branch%3Amain)
+[![.NET 11](https://img.shields.io/badge/.NET-11-512BD4?logo=dotnet)](global.json)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-475569)](https://github.com/tervforge/invoklet/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
@@ -60,7 +61,7 @@ for the first-launch steps on each OS.
 
 ## 🛠️ Building from source
 
-You need the .NET 10 SDK (`global.json` pins the version).
+You need the .NET 11 SDK (`global.json` pins the version).
 
 ```bash
 dotnet build                                         # whole solution

@@ -164,34 +164,40 @@
         <Setter Property="StrokeJoin" Value="Round"/>
     </Style>
 
-    <!-- Rows of the sidebar's trees (files and connections): a 16 px column for the disclosure
-         chevron and a 12 px step per level, so a tree starts close to the section's edge. Parts keep
-         Fluent's names, so the trees' own hover and selection styles still apply. -->
+    <!-- Rows of the sidebar's trees (files, connections, samples): a 16 px column for the disclosure
+         chevron and a 12 px step per level, so a tree starts close to the section's edge. As in VS Code,
+         the whole row is one click target: a press anywhere on it, indent and chevron included, selects
+         it and opens or folds it (UserControls/NavigationTreeRows). So the chevron is only drawn, and the
+         header presenter is not named PART_HeaderPresenter: under that name TreeViewItem folds the row
+         again on a double click, on the label only. The other parts keep Fluent's names. -->
     <Style Selector="TreeView.navigation TreeViewItem">
         <Setter Property="Template">
             <ControlTemplate TargetType="TreeViewItem">
                 <StackPanel>
-                    <Border x:Name="PART_LayoutRoot"
-                            Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="{DynamicResource Invoklet.Radius.Selection}"
-                            Margin="{TemplateBinding Level, Converter={x:Static conv:TreeRowConverters.SelectionIndent}}"
-                            MinHeight="{TemplateBinding MinHeight}"
-                            Focusable="False">
-                        <Grid x:Name="PART_Header" ColumnDefinitions="16,*">
-                            <ToggleButton x:Name="PART_ExpandCollapseChevron" Classes="tree-chevron"
-                                          IsVisible="{TemplateBinding ItemCount, Converter={x:Static conv:TreeRowConverters.HasItems}}"
-                                          IsChecked="{TemplateBinding IsExpanded, Mode=TwoWay}"
-                                          Focusable="False"/>
-                            <ContentPresenter x:Name="PART_HeaderPresenter" Grid.Column="1"
-                                              Content="{TemplateBinding Header}"
-                                              ContentTemplate="{TemplateBinding HeaderTemplate}"
-                                              Padding="{TemplateBinding Padding}"
-                                              VerticalAlignment="Center"
-                                              HorizontalContentAlignment="Stretch"/>
-                        </Grid>
-                    </Border>
+                    <!-- Transparent, not empty: the indent left of the row's surface is part of the row. -->
+                    <Panel Background="Transparent">
+                        <Border x:Name="PART_LayoutRoot"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{DynamicResource Invoklet.Radius.Selection}"
+                                Margin="{TemplateBinding Level, Converter={x:Static conv:TreeRowConverters.SelectionIndent}}"
+                                MinHeight="{TemplateBinding MinHeight}"
+                                Focusable="False">
+                            <Grid x:Name="PART_Header" ColumnDefinitions="16,*">
+                                <ToggleButton x:Name="PART_ExpandCollapseChevron" Classes="tree-chevron"
+                                              IsVisible="{TemplateBinding ItemCount, Converter={x:Static conv:TreeRowConverters.HasItems}}"
+                                              IsChecked="{TemplateBinding IsExpanded}"
+                                              IsHitTestVisible="False" Focusable="False"/>
+                                <ContentPresenter x:Name="RowHeaderPresenter" Grid.Column="1"
+                                                  Content="{TemplateBinding Header}"
+                                                  ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                                  Padding="{TemplateBinding Padding}"
+                                                  VerticalAlignment="Center"
+                                                  HorizontalContentAlignment="Stretch"/>
+                            </Grid>
+                        </Border>
+                    </Panel>
                     <Grid IsVisible="{TemplateBinding IsExpanded}">
                         <!-- VS Code-style indentation guide: it belongs only to an expanded branch,
                              stays subtle, and does not compete with hover or selection. -->
@@ -211,7 +217,11 @@
         </Setter>
     </Style>
     <!-- Virtualise the top-level items so large trees don't realise every row at once. -->
+    <!-- An arrow over the whole tree, rows and gaps alike, as in VS Code's explorer. Set here rather
+         than left unset: with no cursor of its own, the tree could keep the text caret the pointer
+         brought from the editor. -->
     <Style Selector="TreeView.navigation">
+        <Setter Property="Cursor" Value="Arrow"/>
         <Setter Property="ItemsPanel">
             <ItemsPanelTemplate>
                 <VirtualizingStackPanel/>
@@ -228,7 +238,7 @@
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderBrush" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Cursor" Value="Arrow"/>
         <Setter Property="(DragDrop.AllowDrop)" Value="True"/>
         <Setter Property="ItemsPanel">
             <ItemsPanelTemplate>
@@ -251,10 +261,10 @@
     </Style>
     <!-- The text colour is set on each item's own header, not on "TreeViewItem:selected TextBlock":
          that would also turn the selected item's children white on the light background. -->
-    <Style Selector="TreeView.navigation TreeViewItem /template/ ContentPresenter#PART_HeaderPresenter">
+    <Style Selector="TreeView.navigation TreeViewItem /template/ ContentPresenter#RowHeaderPresenter">
         <Setter Property="Foreground" Value="{DynamicResource Invoklet.Text.PrimaryBrush}"/>
     </Style>
-    <Style Selector="TreeView.navigation TreeViewItem:selected /template/ ContentPresenter#PART_HeaderPresenter">
+    <Style Selector="TreeView.navigation TreeViewItem:selected /template/ ContentPresenter#RowHeaderPresenter">
         <Setter Property="Foreground" Value="{DynamicResource Invoklet.ToolTab.SelectedForegroundBrush}"/>
     </Style>
     <!-- Connections and Samples perform an action rather than represent the active document.
@@ -263,7 +273,7 @@
     <Style Selector="TreeView.navigation.transient-selection TreeViewItem:selected /template/ Border#PART_LayoutRoot">
         <Setter Property="Background" Value="Transparent"/>
     </Style>
-    <Style Selector="TreeView.navigation.transient-selection TreeViewItem:selected /template/ ContentPresenter#PART_HeaderPresenter">
+    <Style Selector="TreeView.navigation.transient-selection TreeViewItem:selected /template/ ContentPresenter#RowHeaderPresenter">
         <Setter Property="Foreground" Value="{DynamicResource Invoklet.Text.PrimaryBrush}"/>
     </Style>
     <Style Selector="TreeView.navigation.transient-selection TreeViewItem:focus-visible /template/ Border#PART_LayoutRoot">
@@ -280,7 +290,6 @@
     <Style Selector="ToggleButton.tree-chevron">
         <Setter Property="Width" Value="16"/>
         <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Template">
             <ControlTemplate TargetType="ToggleButton">
                 <Border Background="{TemplateBinding Background}">

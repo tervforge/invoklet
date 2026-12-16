@@ -3,6 +3,15 @@
 Notable changes in each Invoklet release. Downloads are on the
 [releases page](https://github.com/tervforge/invoklet/releases).
 
+## [0.15.3] — 2026-12-15
+
+### Fixed
+
+- In the Scripts, Samples and Connections trees, one click anywhere on a folder's row, its arrow included, opens or
+  folds it, as in VS Code; a click on a sample's arrow no longer cancels itself, and the pointer stays an arrow over
+  the trees.
+- C# IntelliSense keeps diagnostics when another editor request updates the document during background analysis.
+
 ## [0.15.2] — 2026-12-15
 
 ### Added
@@ -1520,3 +1529,4 @@ better choice. RunPad began as DotPad two days after the last commit to the fork
 [0.14.3]: https://github.com/tervforge/invoklet/releases/tag/v0.14.3
 [0.14.2]: https://github.com/tervforge/invoklet/releases/tag/v0.14.2
 [0.15.2]: https://github.com/tervforge/invoklet/releases/tag/v0.15.2
+[0.15.3]: https://github.com/tervforge/invoklet/releases/tag/v0.15.3

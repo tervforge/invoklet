@@ -24,6 +24,27 @@ public sealed class BackgroundAnalysisTests
     }
 
     [Fact]
+    public async Task AnalyzeAsync_WorkspaceTextMovesPastTheSnapshot_PublishesTheSnapshotsDiagnostic()
+    {
+        // Arrange
+        using var fixture = new BackgroundAnalysisFixture();
+        var sut = fixture.CreateSut();
+        const string code = "int a = \"x\";";
+        sut.SnapshotTakenForTests = () =>
+        {
+            fixture.Session.Sync("int a = 1;");
+            return Task.CompletedTask;
+        };
+
+        // Act
+        await sut.AnalyzeAsync(code, TestContext.Current.CancellationToken);
+
+        // Assert
+        var published = Assert.Single(fixture.Diagnostics);
+        Assert.Contains(published, d => d.StartOffset == code.IndexOf("\"x\"", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task AnalyzeAsync_ValidCode_PublishesNoDiagnosticsAndTheTokensOfTheNames()
     {
         // Arrange

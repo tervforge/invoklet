@@ -184,7 +184,7 @@
                                 <TreeView x:Name="SampleTree" Classes="navigation transient-selection" ItemsSource="{Binding SampleTree}"
                                           Background="Transparent" BorderThickness="0" Padding="4,0,4,0"
                                           SelectionMode="Single" AutomationProperties.Name="Samples"
-                                          Tapped="SampleTree_Tapped" KeyDown="SampleTree_KeyDown">
+                                          KeyDown="SampleTree_KeyDown">
                                     <TreeView.Styles>
                                         <Style Selector="TreeViewItem" x:DataType="ucm:SampleTreeNode">
                                             <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>

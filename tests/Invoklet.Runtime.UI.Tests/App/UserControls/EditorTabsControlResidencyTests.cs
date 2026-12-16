@@ -1,4 +1,5 @@
 using System.Reactive.Linq;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Styling;
@@ -369,21 +370,42 @@ public class EditorTabsControlResidencyTests
         var (tabs, vm, folder, _) = CreateHarness();
         try
         {
-            await FirstTabAsync(tabs, vm);
-            await AddTabAsync(tabs, vm);
-            var (first, second) = (vm.Tabs[0], vm.Tabs[1]);
-            Installation Highlighting(EditorTabItemViewModel tab) => tabs.ControlForTests(tab)!.State.Editor.TextMateInstallation!;
-            await TestWait.WhileAsync(() => tabs.ControlForTests(second)!.State.Editor.TextMateInstallation is null);
+            var first = await FirstTabAsync(tabs, vm);
+            var firstHighlighting = await WaitForHighlightingAsync(first);
 
-            Assert.True(Highlighting(first).IsFrozen);
-            Assert.False(Highlighting(second).IsFrozen);
+            await AddTabAsync(tabs, vm);
+            var secondHighlighting = await WaitForHighlightingAsync(vm.Tabs[1]);
+
+            Assert.True(firstHighlighting.IsFrozen);
+            Assert.False(secondHighlighting.IsFrozen);
 
             await SelectAsync(tabs, vm, first);
 
-            Assert.False(Highlighting(first).IsFrozen);
-            Assert.True(Highlighting(second).IsFrozen);
+            Assert.False(firstHighlighting.IsFrozen);
+            Assert.True(secondHighlighting.IsFrozen);
         }
         finally { tabs.Dispose(); Directory.Delete(folder, true); }
+
+        async Task<Installation> WaitForHighlightingAsync(EditorTabItemViewModel tab)
+        {
+            var control = tabs.ControlForTests(tab);
+            Assert.NotNull(control);
+            var editor = control.State.Editor;
+            if (editor.TextMateInstallation is { } installed) return installed;
+
+            // Creating the tab's control does not attach its editor. The production attachment
+            // handler installs TextMate before this handler runs.
+            var attached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnAttached(object? sender, VisualTreeAttachmentEventArgs args) => attached.TrySetResult();
+
+            editor.AttachedToVisualTree += OnAttached;
+            try
+            {
+                await attached.Task.WaitAsync(TestWait.DefaultTimeout, TestContext.Current.CancellationToken);
+                return Assert.IsType<Installation>(editor.TextMateInstallation);
+            }
+            finally { editor.AttachedToVisualTree -= OnAttached; }
+        }
     }
 
     // A saved script on disk that is edited, and then released by opening more tabs.

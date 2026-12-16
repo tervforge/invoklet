@@ -260,12 +260,35 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      statuses: write
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
 
       - uses: ./.github/actions/build-and-test
+
+      - name: Publish line coverage status
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('node:fs');
+            const { execFileSync } = require('node:child_process');
+            const percentage = execFileSync('python3', [
+              '.github/scripts/line-coverage.py',
+              process.env.RUNNER_TEMP + '/invoklet-coverage',
+            ], { encoding: 'utf8' }).trim();
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Invoklet line coverage (Linux): ${percentage}\n`);
+            await github.rest.repos.createCommitStatus({
+              ...context.repo,
+              sha: context.sha,
+              context: 'coverage/lines',
+              state: 'success',
+              description: percentage,
+              target_url: `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${context.runId}`,
+            });
 
       # Release assets — only built on an actual merge to main, not on every PR. Ships a portable
       # tar.gz (unpack and run), an AppImage (single executable, no unpack/install step, shows up with
