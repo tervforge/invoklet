@@ -703,16 +703,33 @@ public partial class MarkdownViewer : ContentControl
         if (_scrollViewer is null || _sourceBlocks.Count == 0)
             return null;
         var top = _scrollViewer.Offset.Y;
-        foreach (var block in _sourceBlocks)
+        // The blocks are stacked top to bottom: the first one that ends below the top is found by
+        // halving, as this runs at every scroll step and a long document has thousands of blocks.
+        int lo = 0, hi = _sourceBlocks.Count;
+        while (lo < hi)
         {
-            if (BlockBounds(block) is not (double blockTop, double blockBottom))
-                continue;
-            if (top < blockTop)
-                return block.StartLine;
-            if (top < blockBottom)
-                return block.StartLine + (top - blockTop) / (blockBottom - blockTop) * (block.EndLine - block.StartLine);
+            var mid = (lo + hi) / 2;
+            if (LaidOutBlockFrom(mid) is { Bottom: var bottom } && top < bottom)
+                hi = mid;
+            else
+                lo = mid + 1;
         }
-        return _sourceBlocks[^1].EndLine;
+        if (LaidOutBlockFrom(lo) is not (var block, var blockTop, var blockBottom))
+            return _sourceBlocks[^1].EndLine;
+        if (top < blockTop)
+            return block.StartLine;
+        return block.StartLine + (top - blockTop) / (blockBottom - blockTop) * (block.EndLine - block.StartLine);
+    }
+
+    // The block at index, or the first after it that is laid out, with its bounds; null if none is.
+    private (SourceBlock Block, double Top, double Bottom)? LaidOutBlockFrom(int index)
+    {
+        for (var i = index; i < _sourceBlocks.Count; i++)
+        {
+            if (BlockBounds(_sourceBlocks[i]) is (double top, double bottom))
+                return (_sourceBlocks[i], top, bottom);
+        }
+        return null;
     }
 
     /// <summary>
@@ -729,15 +746,28 @@ public partial class MarkdownViewer : ContentControl
         _scrollViewer.UpdateLayout();
 
         double y = 0;
-        foreach (var block in _sourceBlocks)
+        if (_sourceBlocks.Count > 0 && line > _sourceBlocks[0].StartLine)
         {
-            if (block.StartLine > line || (block == _sourceBlocks[0] && line <= block.StartLine))
+            // The last block that starts at or before the line, or the nearest laid out one before it.
+            int lo = 0, hi = _sourceBlocks.Count;
+            while (lo < hi)
+            {
+                var mid = (lo + hi) / 2;
+                if (_sourceBlocks[mid].StartLine <= line)
+                    lo = mid + 1;
+                else
+                    hi = mid;
+            }
+            for (var i = lo - 1; i >= 0; i--)
+            {
+                var block = _sourceBlocks[i];
+                if (BlockBounds(block) is not (double blockTop, double blockBottom))
+                    continue;
+                y = line < block.EndLine
+                    ? blockTop + (line - block.StartLine) / (block.EndLine - block.StartLine) * (blockBottom - blockTop)
+                    : blockBottom;
                 break;
-            if (BlockBounds(block) is not (double blockTop, double blockBottom))
-                continue;
-            y = line < block.EndLine
-                ? blockTop + (line - block.StartLine) / (block.EndLine - block.StartLine) * (blockBottom - blockTop)
-                : blockBottom;
+            }
         }
         _scrollViewer.Offset = new Vector(_scrollViewer.Offset.X, Math.Max(0, y));
     }

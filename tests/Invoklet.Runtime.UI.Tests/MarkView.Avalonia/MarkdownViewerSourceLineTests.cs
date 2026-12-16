@@ -95,6 +95,22 @@ public class MarkdownViewerSourceLineTests
     }
 
     [AvaloniaFact]
+    public void AShortLazyCodeBlock_Should_BeFilledAtOnce()
+    {
+        var (viewer, window) = ShowLazy($"text\n\n```cs\n{Code(20)}```\n");
+        try
+        {
+            var lazy = LazyLines(viewer);
+            Assert.True(lazy.IsFilled(0));
+            Assert.Null(Assert.Single(lazy.Chunks).Text);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void ALazyCodeBlock_Should_StillCopyAllItsLines()
     {
         var (viewer, window) = ShowLazy($"```cs\n{Code(250)}```\n");

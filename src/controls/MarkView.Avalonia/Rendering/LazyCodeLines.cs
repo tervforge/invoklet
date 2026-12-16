@@ -3,6 +3,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Layout;
 using Avalonia.Media;
 
 namespace MarkView.Avalonia.Rendering;
@@ -13,6 +14,9 @@ namespace MarkView.Avalonia.Rendering;
 /// A long block then costs only its text up front, not its highlighting, and no single text block
 /// holds thousands of runs. The plain text has the same lines and characters as the highlighted one,
 /// so heights, scrolling and selection do not change when a chunk is highlighted.
+/// A block of one chunk is highlighted at once, and a longer one stops watching the viewport once
+/// all its chunks are: every control that watches it is visited again at each scroll step, so a page
+/// of many code blocks would otherwise scroll slower the longer it is.
 /// </summary>
 public sealed class LazyCodeLines : StackPanel
 {
@@ -35,21 +39,31 @@ public sealed class LazyCodeLines : StackPanel
         _filled = new bool[(lines.Count + LinesPerChunk - 1) / LinesPerChunk];
         for (var i = 0; i < _filled.Length; i++)
         {
-            var chunk = new TextBlock
+            Children.Add(new TextBlock
             {
                 TextWrapping = TextWrapping.NoWrap,
                 Text = ChunkText(i),
-            };
-            var index = i;
-            chunk.EffectiveViewportChanged += (_, e) =>
-            {
-                // A viewport's height above and below is filled ahead of scrolling into it.
-                if (!_filled[index] && e.EffectiveViewport.Inflate(new Thickness(0, e.EffectiveViewport.Height))
-                        .Intersects(new Rect(chunk.Bounds.Size)))
-                    Fill(index);
-            };
-            Children.Add(chunk);
+            });
         }
+        if (_filled.Length == 1)
+            Fill(0);
+        else
+            EffectiveViewportChanged += OnEffectiveViewportChanged;
+    }
+
+    private void OnEffectiveViewportChanged(object? sender, EffectiveViewportChangedEventArgs e)
+    {
+        // A viewport's height above and below is filled ahead of scrolling into it.
+        var near = e.EffectiveViewport.Inflate(new Thickness(0, e.EffectiveViewport.Height));
+        var allFilled = true;
+        for (var i = 0; i < _filled.Length; i++)
+        {
+            if (!_filled[i] && near.Intersects(Children[i].Bounds))
+                Fill(i);
+            allFilled &= _filled[i];
+        }
+        if (allFilled)
+            EffectiveViewportChanged -= OnEffectiveViewportChanged;
     }
 
     /// <summary>The chunks' text blocks, top to bottom.</summary>

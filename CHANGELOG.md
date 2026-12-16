@@ -12,6 +12,11 @@ Notable changes in each Invoklet release. Downloads are on the
   (`InvokletDatabases.Shop.Database.Customer`), so a type written out in a script keeps its name when the tables or the
   API change.
 
+### Fixed
+
+- The Markdown preview of a long document with many code blocks scrolls smoothly again, also side by side with the
+  editor: scrolling no longer slows down as the document grows.
+
 ## [0.15.3] — 2026-12-15
 
 ### Fixed
