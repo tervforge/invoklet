@@ -103,7 +103,7 @@ public sealed class ConnectionCodeContext
 /// <c>Connections</c> class with a property per connection (<c>Connections.Billing</c>), created on
 /// first use, and each connection's client class nested in it (<c>Connections.BillingClient</c>).
 /// </summary>
-/// <param name="Files">C# files a connection's schema adds, such as a gRPC server's messages and clients.</param>
+/// <param name="Files">C# files a connection's schema or client adds, such as a gRPC server's messages and clients.</param>
 public sealed record GeneratedConnections(string Source, IReadOnlyList<string> Errors, IReadOnlyList<GeneratedSourceFile> Files)
 {
     /// <summary>Literal values sent to the running script separately from its compiled source.</summary>
@@ -202,6 +202,7 @@ public sealed record GeneratedConnections(string Source, IReadOnlyList<string> E
             var context = new ConnectionCodeContext(connection, className, schema, startupValues);
             var client = clientSource.CreateClient(connection, context);
             namespaces.UnionWith(client.Namespaces ?? []);
+            files.AddRange(client.Files.Select(file => file with { Name = $"{codeName}.{file.Name}" }));
             classes.Append(Indent(client.ClassSource.Replace("\r\n", "\n").TrimEnd(), "    ")).Append("\n\n");
             var field = "__" + char.ToLowerInvariant(codeName[0]) + codeName[1..];
             properties

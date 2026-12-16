@@ -135,4 +135,12 @@ public interface ICSharpClientSource
 /// <summary>A connection's client class; the packages it uses are the driver's <see cref="IConnectionDriver.Packages"/>.</summary>
 /// <param name="Namespaces">What the script gets to use without a <c>using</c> of its own, such as the extensions a query is written with
 /// (<c>Include</c> of EF Core).</param>
-public sealed record ConnectionClientCode(string ClassSource, IReadOnlyList<string>? Namespaces = null);
+public sealed record ConnectionClientCode(string ClassSource, IReadOnlyList<string>? Namespaces = null)
+{
+    /// <summary>
+    /// C# files of this connection alone, built with the schema's files into the assembly that is kept between builds rather than with
+    /// the script: types named after the connection, such as a database context in a namespace of the connection's code name, whose
+    /// name then stays the same when the schema changes.
+    /// </summary>
+    public IReadOnlyList<GeneratedSourceFile> Files { get; init; } = [];
+}

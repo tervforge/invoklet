@@ -33,6 +33,14 @@ internal sealed class GeneratedConnectionsFixture
         Driver.As<ICSharpClientSource>().Setup(d => d.CreateClient(It.IsAny<MdRunConnection>(), It.IsAny<ConnectionCodeContext>()))
             .Returns((MdRunConnection _, ConnectionCodeContext context) => new ConnectionClientCode($"public sealed class {context.ClassName} {{ }}", namespaces));
 
+    /// <summary>Each client brings a file named after its connection's code name.</summary>
+    public void ClientsBringFiles() =>
+        Driver.As<ICSharpClientSource>().Setup(d => d.CreateClient(It.IsAny<MdRunConnection>(), It.IsAny<ConnectionCodeContext>()))
+            .Returns((MdRunConnection connection, ConnectionCodeContext context) => new ConnectionClientCode($"public sealed class {context.ClassName} {{ }}")
+            {
+                Files = [new GeneratedSourceFile("Context.cs", $"namespace Db.{MdRunConnection.CodeName(connection.Name)} {{ public class Database {{ }} }}")],
+            });
+
     /// <summary>The last read of <paramref name="connection"/>'s schema failed, for this reason.</summary>
     public void CouldNotRead(MdRunConnection connection, string why) =>
         Schemas.Setup(s => s.ErrorFor(connection, It.IsAny<string?>())).Returns(why);

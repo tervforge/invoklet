@@ -3,6 +3,15 @@
 Notable changes in each Invoklet release. Downloads are on the
 [releases page](https://github.com/tervforge/invoklet/releases).
 
+## [Unreleased]
+
+### Changed
+
+- Plugin contract packages 1.4.0 let a connection's client add files of its own to the assembly kept between builds:
+  database and OpenAPI connections use it to name their generated types after the connection
+  (`InvokletDatabases.Shop.Database.Customer`), so a type written out in a script keeps its name when the tables or the
+  API change.
+
 ## [0.15.3] — 2026-12-15
 
 ### Fixed

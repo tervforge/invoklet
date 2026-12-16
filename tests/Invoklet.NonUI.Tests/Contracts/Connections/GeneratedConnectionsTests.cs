@@ -67,6 +67,27 @@ public sealed class GeneratedConnectionsTests
         Assert.Equal(["Inventory.Shared.cs"], generated.Files.Select(f => f.Name));
     }
 
+    // A client's own files are the connection's alone (a context in a namespace of its code name): each connection adds its own.
+    [Fact]
+    public void For_TwoConnectionsWhoseClientsBringFiles_AddEachUnderItsCodeName()
+    {
+        // Arrange
+        var fixture = new GeneratedConnectionsFixture();
+        var first = GeneratedConnectionsFixture.Connection("inventory");
+        var second = GeneratedConnectionsFixture.Connection("other");
+        fixture.HasSchema(first);
+        fixture.HasSchema(second);
+        fixture.ClientsBringFiles();
+
+        // Act
+        var generated = GeneratedConnections.For([first, second], MdRunLanguage.CSharp, [], fixture.Drivers(), fixture.Schemas.Object)!;
+
+        // Assert
+        Assert.Empty(generated.Errors);
+        Assert.Equal(["Inventory.Context.cs", "Other.Context.cs"], generated.Files.Select(f => f.Name));
+        Assert.Contains("namespace Db.Other ", generated.Files[1].Text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void For_TwoConnectionsWithDifferentFilesOfOneName_SaysTheyConflict()
     {
