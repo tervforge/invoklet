@@ -48,12 +48,16 @@ internal sealed class MemberAccessProvider : ICompletionProvider
 
         var model = request.Model;
         var token = request.Root.FindToken(pos - 1);
-        // x?.Foo: the '.' belongs to a MemberBindingExpression, whose qualifier is on the
-        // ConditionalAccessExpression above it.
-        var memberAccess = token.Parent?.AncestorsAndSelf().OfType<MemberAccessExpressionSyntax>().FirstOrDefault();
-        var memberBinding = token.Parent?.AncestorsAndSelf().OfType<MemberBindingExpressionSyntax>().FirstOrDefault();
-        var qualifier = memberAccess?.Expression
-            ?? (memberBinding?.Parent as ConditionalAccessExpressionSyntax)?.Expression;
+        // Only the dot or the member's identifier requests its receiver. A later link in
+        // a fluent chain can enclose this token even when it belongs to an argument or lambda.
+        var access = token.Parent is SimpleNameSyntax memberName && memberName.Identifier == token
+            ? memberName.Parent
+            : token.Parent;
+        var memberAccess = access as MemberAccessExpressionSyntax;
+        var memberBinding = access as MemberBindingExpressionSyntax;
+        var conditional = memberBinding?.Ancestors().OfType<ConditionalAccessExpressionSyntax>()
+            .FirstOrDefault(node => node.WhenNotNull.Span.Contains(memberBinding.Span));
+        var qualifier = memberAccess?.Expression ?? conditional?.Expression;
 
         // A dot at the end of a line can absorb the next declaration's type, so Roslyn
         // parses "Util.\nvar command" as a local declaration with type "Util.var".

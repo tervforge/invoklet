@@ -24,6 +24,7 @@ Notable changes in each Invoklet release. Downloads are on the
 
 ### Fixed
 
+- C# completion offers local variables while editing arguments and lambdas inside fluent call chains.
 - The Markdown preview of a long document with many code blocks scrolls smoothly again, also side by side with the
   editor: scrolling no longer slows down as the document grows.
 - A click on the chevron of an object in the debugger's value tip opens its members again.

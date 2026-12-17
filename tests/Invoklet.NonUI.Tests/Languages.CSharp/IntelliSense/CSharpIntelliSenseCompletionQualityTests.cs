@@ -11,6 +11,87 @@ namespace Invoklet.NonUI.Tests.Languages.CSharp.IntelliSense;
 [Trait("Platform", "Independent")]
 public class CSharpIntelliSenseCompletionQualityTests
 {
+    [Theory]
+    [InlineData("it", "")]
+    [InlineData("it", ").ToListAsync();")]
+    [InlineData("i", "")]
+    [InlineData("", "")]
+    public async Task GetCompletionsAsync_InsideAnIncompleteLinqPredicate_OffersTheEnclosingForeachVariable(
+        string prefix, string suffix)
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string before = """
+            var result = new { Postings = new[] { new { Id = 1 } } };
+            foreach (var item in result.Postings)
+            {
+                await Connections.Sqlite.Postings
+                    .Where(t => t.Id ==
+            """ + " ";
+        var code = before + prefix + suffix + "\n}";
+        var result = await service.GetCompletionsAsync(code, before.Length + prefix.Length,
+            CompletionTrigger.Invoked, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result);
+        Assert.Contains(result.Items, item => item.DisplayText == "item");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(")).ConfigureAwait(false);")]
+    public async Task GetCompletionsAsync_InsideAnUpdateLambda_OffersTheEnclosingForeachVariable(string suffix)
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string before = """
+            var result = new { Postings = new[] { new Posting() } };
+            foreach (var item in result.Postings)
+            {
+                await Connections.Sqlite.Postings
+                    .Where(t => t.Id == item.Id)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(t => t.Name, i
+            """;
+        const string declarations = """
+
+            }
+            record Posting(int Id = 0, string Name = "");
+            sealed class Setter
+            {
+                public Setter SetProperty<TValue>(Func<Posting, TValue> property, TValue value) => this;
+            }
+            sealed class PostingsQuery
+            {
+                public PostingsQuery Where(Func<Posting, bool> predicate) => this;
+                public Task ExecuteUpdateAsync(Func<Setter, Setter> update) => Task.CompletedTask;
+            }
+            static class Connections
+            {
+                public static class Sqlite
+                {
+                    public static PostingsQuery Postings { get; } = new();
+                }
+            }
+            """;
+        var result = await service.GetCompletionsAsync(before + suffix + declarations, before.Length,
+            CompletionTrigger.Invoked, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result);
+        Assert.Contains(result.Items, item => item.DisplayText == "item");
+    }
+
+    [Fact]
+    public async Task GetCompletionsAsync_OnAConditionalMemberInAChain_UsesItsReceiver()
+    {
+        using var service = new CSharpIntelliSenseFixture().CreateSut();
+        const string before = "string? text = \"value\";\ntext?.Spl";
+
+        var result = await service.GetCompletionsAsync(before + "it().Length;", before.Length,
+            CompletionTrigger.Invoked, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result);
+        Assert.Contains(result.Items, item => item.DisplayText == "Split");
+        Assert.DoesNotContain(result.Items, item => item.DisplayText == "Rank");
+    }
+
     [Fact]
     public async Task GetCompletionsAsync_Should_ReturnNothing_WhenTypingInsideALineComment()
     {
