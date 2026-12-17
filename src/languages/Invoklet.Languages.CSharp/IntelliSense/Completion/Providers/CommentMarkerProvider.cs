@@ -7,9 +7,10 @@ namespace Invoklet.Languages.CSharp.IntelliSense.Completion.Providers;
 
 internal sealed class CommentMarkerProvider : ICompletionProvider
 {
-    private const string Clue = "clue:";
-    private const string Language = "lang";
-    private const string Sql = "sql";
+    private const string Clue = EmbeddedStringHighlighting.ClueName + ":";
+    private const string Language = EmbeddedStringHighlighting.LanguageKey;
+    private const string LanguageAssignment = Language + "=";
+    private static readonly string DirectivePrefix = EmbeddedStringHighlighting.MarkerPrefix[2..];
 
     public SimpleCompletionList? Provide(CompletionRequest request)
     {
@@ -30,9 +31,9 @@ internal sealed class CommentMarkerProvider : ICompletionProvider
             items.Add(Item("TODO:", " TODO: ${0}", length - prefix.Length));
         if (!standalone) return Result(items);
 
-        if ("clue".AsSpan().StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        if (EmbeddedStringHighlighting.ClueName.AsSpan().StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
         {
-            items.Add(Item("clue: `lang=sql`", EmbeddedSql.Marker[2..] + "${0}", length - prefix.Length));
+            items.Add(Item("clue: `lang=sql`", DirectivePrefix + "sql`${0}", length - prefix.Length));
         }
         else if (prefix.StartsWith(Clue, StringComparison.OrdinalIgnoreCase))
         {
@@ -42,13 +43,14 @@ internal sealed class CommentMarkerProvider : ICompletionProvider
             var closingQuote = request.Position < request.Code.Length && request.Code[request.Position] == '`' ? "" : "`";
             if (Language.AsSpan().StartsWith(directive, StringComparison.OrdinalIgnoreCase))
             {
-                items.Add(Item("lang=", "clue: `lang=${0}" + closingQuote, length - directive.Length));
+                items.Add(Item("lang=", DirectivePrefix + "${0}" + closingQuote, length - directive.Length));
             }
-            else if (directive.StartsWith("lang=", StringComparison.OrdinalIgnoreCase))
+            else if (directive.StartsWith(LanguageAssignment, StringComparison.OrdinalIgnoreCase))
             {
-                var value = directive[5..].TrimStart();
-                if (Sql.AsSpan().StartsWith(value, StringComparison.OrdinalIgnoreCase))
-                    items.Add(Item(Sql, "clue: `lang=sql" + closingQuote + "${0}", length - value.Length));
+                var value = directive[LanguageAssignment.Length..].TrimStart();
+                foreach (var language in EmbeddedStringHighlighting.Languages)
+                    if (language.AsSpan().StartsWith(value, StringComparison.OrdinalIgnoreCase))
+                        items.Add(Item(language, DirectivePrefix + language + closingQuote + "${0}", length - value.Length));
             }
         }
         return Result(items);

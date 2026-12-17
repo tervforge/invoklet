@@ -9,36 +9,48 @@ using TextMateSharp.Registry;
 
 namespace Invoklet.Languages.CSharp.IntelliSense.Analysis;
 
-internal static class EmbeddedSql
+internal static class EmbeddedStringHighlighting
 {
-    internal const string Marker = "//clue: `lang=sql`";
-    private static readonly object GrammarGate = new();
-    private static readonly Lazy<IGrammar?> Grammar = new(() =>
+    internal const string ClueName = "clue";
+    internal const string LanguageKey = "lang";
+    internal const string MarkerPrefix = "//" + ClueName + ": `" + LanguageKey + "=";
+    internal static IReadOnlyList<string> Languages { get; } = ["sql", "xml", "html", "json"];
+
+    private static readonly Dictionary<string, Lazy<IGrammar?>> Grammars = Languages.ToDictionary(
+        language => language, language => new Lazy<IGrammar?>(() => LoadGrammar(language)), StringComparer.OrdinalIgnoreCase);
+
+    private static IGrammar? LoadGrammar(string language)
     {
         var options = new RegistryOptions(ThemeName.DarkPlus);
-        var language = options.GetLanguageByExtension(".sql");
-        return language is null ? null : new Registry(options).LoadGrammar(options.GetScopeByLanguageId(language.Id));
-    });
+        var definition = options.GetLanguageByExtension("." + language);
+        return definition is null ? null : new Registry(options).LoadGrammar(options.GetScopeByLanguageId(definition.Id));
+    }
 
     internal static void AddTokens(string code, CSharpParseOptions options, List<ISemanticToken> result, CancellationToken ct)
     {
-        if (!code.Contains(Marker, StringComparison.OrdinalIgnoreCase)) return;
+        if (!code.Contains(MarkerPrefix, StringComparison.OrdinalIgnoreCase)) return;
 
         var source = SourceText.From(code);
         var root = CSharpSyntaxTree.ParseText(source, options, cancellationToken: ct).GetRoot(ct);
-        var targetLines = root.DescendantTrivia()
-            .Where(t => t.IsKind(SyntaxKind.SingleLineCommentTrivia) &&
-                t.ToString().TrimEnd().Equals(Marker, StringComparison.OrdinalIgnoreCase))
-            .Select(t => (Trivia: t, Line: source.Lines.GetLineFromPosition(t.SpanStart)))
-            .Where(x => string.IsNullOrWhiteSpace(source.ToString(TextSpan.FromBounds(x.Line.Start, x.Trivia.SpanStart))))
-            .Select(x => x.Line.LineNumber + 1)
-            .ToHashSet();
+        var targetLines = new Dictionary<int, string>();
+        foreach (var trivia in root.DescendantTrivia())
+        {
+            if (!trivia.IsKind(SyntaxKind.SingleLineCommentTrivia)) continue;
+            var marker = trivia.ToString().TrimEnd();
+            if (!marker.StartsWith(MarkerPrefix, StringComparison.OrdinalIgnoreCase) || !marker.EndsWith('`')) continue;
+
+            var language = marker[MarkerPrefix.Length..^1];
+            if (!Grammars.ContainsKey(language)) continue;
+            var line = source.Lines.GetLineFromPosition(trivia.SpanStart);
+            if (string.IsNullOrWhiteSpace(source.ToString(TextSpan.FromBounds(line.Start, trivia.SpanStart))))
+                targetLines.Add(line.LineNumber + 1, language);
+        }
         if (targetLines.Count == 0) return;
 
         var strings = root.DescendantNodes(node => node is not InterpolatedStringExpressionSyntax)
             .OfType<ExpressionSyntax>()
             .Where(e => e is InterpolatedStringExpressionSyntax || e.IsKind(SyntaxKind.StringLiteralExpression))
-            .Where(e => targetLines.Contains(source.Lines.GetLineFromPosition(e.SpanStart).LineNumber))
+            .Where(e => targetLines.ContainsKey(source.Lines.GetLineFromPosition(e.SpanStart).LineNumber))
             .GroupBy(e => source.Lines.GetLineFromPosition(e.SpanStart).LineNumber);
 
         foreach (var group in strings)
@@ -51,13 +63,14 @@ internal static class EmbeddedSql
             if (statement is not null && statement.DescendantNodes(node => node is not InterpolatedStringExpressionSyntax)
                 .Count(node => node is InterpolatedStringExpressionSyntax || node.IsKind(SyntaxKind.StringLiteralExpression)) != 1)
                 continue;
-            var projection = new SqlProjection();
+            var language = targetLines[group.Key];
+            var projection = new StringProjection(language.Equals("json", StringComparison.OrdinalIgnoreCase) ? "null" : " ");
             projection.AppendExpression(expression, source);
-            projection.AddTokens(result, ct);
+            projection.AddTokens(Grammars[language], result, ct);
         }
     }
 
-    private sealed class SqlProjection
+    private sealed class StringProjection(string interpolationPlaceholder)
     {
         private readonly StringBuilder _text = new();
         private readonly List<int> _offsets = [];
@@ -109,8 +122,8 @@ internal static class EmbeddedSql
             {
                 if (content is not InterpolatedStringTextSyntax part)
                 {
-                    // Keep identifiers on either side of a C# interpolation from merging into one SQL token.
-                    AppendUnmapped(" ");
+                    // Keep surrounding identifiers separate and give JSON a value placeholder.
+                    AppendUnmapped(interpolationPlaceholder);
                     continue;
                 }
                 var token = part.TextToken;
@@ -172,13 +185,13 @@ internal static class EmbeddedSql
             for (var i = 0; i < value.Length; i++) _offsets.Add(-1);
         }
 
-        public void AddTokens(List<ISemanticToken> result, CancellationToken ct)
+        public void AddTokens(Lazy<IGrammar?> grammarSource, List<ISemanticToken> result, CancellationToken ct)
         {
             if (_text.Length is 0 or > 64 * 1024) return;
             var source = SourceText.From(_text.ToString());
-            lock (GrammarGate)
+            lock (grammarSource)
             {
-                var grammar = Grammar.Value;
+                var grammar = grammarSource.Value;
                 if (grammar is null) return;
                 IStateStack? state = null;
                 foreach (var line in source.Lines)
@@ -201,7 +214,7 @@ internal static class EmbeddedSql
                                 i++;
                                 length++;
                             }
-                            result.Add(new SqlToken(from, length, kind == SemanticTokenKind.None ? SemanticTokenKind.EmbeddedText : kind));
+                            result.Add(new EmbeddedToken(from, length, kind == SemanticTokenKind.None ? SemanticTokenKind.EmbeddedText : kind));
                         }
                     }
                 }
@@ -211,11 +224,15 @@ internal static class EmbeddedSql
         private static SemanticTokenKind ScopeKind(string scope) =>
             scope.StartsWith("keyword.", StringComparison.Ordinal) || scope.StartsWith("storage.", StringComparison.Ordinal) ? SemanticTokenKind.Keyword :
             scope.StartsWith("comment.", StringComparison.Ordinal) ? SemanticTokenKind.EmbeddedComment :
+            scope.StartsWith("entity.name.tag.", StringComparison.Ordinal) ? SemanticTokenKind.ClassName :
+            scope.StartsWith("entity.other.attribute-name.", StringComparison.Ordinal) ||
+                scope.StartsWith("support.type.property-name.", StringComparison.Ordinal) ? SemanticTokenKind.PropertyName :
+            scope.StartsWith("constant.language.", StringComparison.Ordinal) ? SemanticTokenKind.Keyword :
             scope.StartsWith("string.", StringComparison.Ordinal) ? SemanticTokenKind.EmbeddedString :
             scope.StartsWith("constant.numeric.", StringComparison.Ordinal) ? SemanticTokenKind.EmbeddedNumber :
             scope.StartsWith("support.function.", StringComparison.Ordinal) ? SemanticTokenKind.MethodName :
             SemanticTokenKind.None;
 
-        private sealed record SqlToken(int StartOffset, int Length, SemanticTokenKind Kind) : ISemanticToken;
+        private sealed record EmbeddedToken(int StartOffset, int Length, SemanticTokenKind Kind) : ISemanticToken;
     }
 }

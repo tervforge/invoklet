@@ -7,7 +7,8 @@ Notable changes in each Invoklet release. Downloads are on the
 
 ### Added
 
-- Press Enter inside a C# string to split it across lines. Add `` //clue: `lang=sql` `` above a string to highlight its SQL.
+- Press Enter inside a C# string to split it across lines. Editor clues such as `` //clue: `lang=json` ``
+  highlight SQL, XML, HTML, and JSON inside strings.
 - The editor highlights `TODO` and its description in code comments. C# comment completion suggests `TODO:`,
   the `clue:` marker and its `lang` and `sql` parts.
 

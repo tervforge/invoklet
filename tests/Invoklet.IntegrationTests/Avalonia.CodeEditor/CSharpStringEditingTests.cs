@@ -88,7 +88,7 @@ public sealed class CSharpStringEditingTests
     public void SqlMarker_ColoursSqlAndLeavesCSharpInterpolationUntouched(string code)
     {
         var result = new List<ISemanticToken>();
-        EmbeddedSql.AddTokens(code, CSharpParseOptions.Default, result, TestContext.Current.CancellationToken);
+        EmbeddedStringHighlighting.AddTokens(code, CSharpParseOptions.Default, result, TestContext.Current.CancellationToken);
 
         Assert.Contains(result, t => t.Kind == SemanticTokenKind.Keyword && code.AsSpan(t.StartOffset, t.Length).SequenceEqual("SELECT"));
         Assert.Contains(result, t => t.Kind == SemanticTokenKind.EmbeddedNumber && code.AsSpan(t.StartOffset, t.Length).SequenceEqual("42"));
@@ -98,6 +98,40 @@ public sealed class CSharpStringEditingTests
     }
 
     [Theory]
+    [InlineData("xml", "<entry id=\"sample\" />", "entry", SemanticTokenKind.ClassName)]
+    [InlineData("xml", "<entry id=\"sample\" />", "id", SemanticTokenKind.PropertyName)]
+    [InlineData("html", "<strong title=\"sample\">Text</strong>", "strong", SemanticTokenKind.ClassName)]
+    [InlineData("html", "<strong title=\"sample\">Text</strong>", "title", SemanticTokenKind.PropertyName)]
+    [InlineData("json", "{ \"name\": \"sample\", \"total\": 42 }", "name", SemanticTokenKind.PropertyName)]
+    [InlineData("json", "{ \"name\": \"sample\", \"total\": 42 }", "42", SemanticTokenKind.EmbeddedNumber)]
+    public void LanguageClue_UsesTheSelectedGrammar(string language, string content, string word, SemanticTokenKind kind)
+    {
+        var code = $"//clue: `lang={language}`\nvar text = \"\"\"{content}\"\"\";";
+        var result = new List<ISemanticToken>();
+
+        EmbeddedStringHighlighting.AddTokens(code, CSharpParseOptions.Default, result, TestContext.Current.CancellationToken);
+
+        var offset = code.IndexOf(word, code.IndexOf("\"\"\"", StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.Contains(result, token => token.Kind == kind && token.StartOffset <= offset
+            && token.StartOffset + token.Length >= offset + word.Length);
+    }
+
+    [Fact]
+    public void JsonClue_SkipsInterpolationAndContinuesHighlightingAfterIt()
+    {
+        const string code = "//clue: `lang=json`\nvar text = $$\"\"\"{ \"first\": {{value}}, \"second\": 42 }\"\"\";";
+        var result = new List<ISemanticToken>();
+
+        EmbeddedStringHighlighting.AddTokens(code, CSharpParseOptions.Default, result, TestContext.Current.CancellationToken);
+
+        var start = code.IndexOf("{{value}}", StringComparison.Ordinal);
+        Assert.DoesNotContain(result, token => token.StartOffset < start + "{{value}}".Length && token.StartOffset + token.Length > start);
+        Assert.Contains(result, token => token.Kind == SemanticTokenKind.EmbeddedNumber
+            && code.AsSpan(token.StartOffset, token.Length).SequenceEqual("42"));
+    }
+
+    [Theory]
+    [InlineData("//clue: `lang=yaml`\nvar text = \"key: 1\";")]
     [InlineData("//clue: `lang=sq`\nvar sql = \"SELECT 1\";")]
     [InlineData("// lang=sql\nvar sql = \"SELECT 1\";")]
     [InlineData("//clue: `lang=sql`\n\nvar sql = \"SELECT 1\";")]
@@ -106,7 +140,7 @@ public sealed class CSharpStringEditingTests
     public void SqlMarker_IgnoresUnattachedAndAmbiguousExpressions(string code)
     {
         var result = new List<ISemanticToken>();
-        EmbeddedSql.AddTokens(code, CSharpParseOptions.Default, result, TestContext.Current.CancellationToken);
+        EmbeddedStringHighlighting.AddTokens(code, CSharpParseOptions.Default, result, TestContext.Current.CancellationToken);
         Assert.Empty(result);
     }
 
@@ -148,6 +182,9 @@ public sealed class CSharpStringEditingTests
     [InlineData("//clue: la|", "//clue: `lang=|`")]
     [InlineData("//clue: `lang=|`", "//clue: `lang=sql|`")]
     [InlineData("//clue: `lang=sq|`", "//clue: `lang=sql|`")]
+    [InlineData("//clue: `lang=|`", "//clue: `lang=xml|`", "x")]
+    [InlineData("//clue: `lang=|`", "//clue: `lang=html|`", "h")]
+    [InlineData("//clue: `lang=|`", "//clue: `lang=json|`", "j")]
     [InlineData("//|", "// TODO: |", "t")]
     [InlineData("//clue: |", "//clue: `lang=|`", "l")]
     [InlineData("//clue: `lang=|`", "//clue: `lang=sql|`", "s")]
