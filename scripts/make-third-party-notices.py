@@ -134,7 +134,9 @@ def main() -> int:
         if lic.startswith("BSD") and bsd_license.is_file():
             bsd_files[package] = normalized(bsd_license.read_text(encoding="utf-8-sig"))
 
-    runtime = sorted(NUGET.glob("microsoft.netcore.app.runtime.*/10.*/THIRD-PARTY-NOTICES.TXT"))
+    # The runtime the app targets (net11.0 -> 11.*), not whichever one happens to be in the package cache.
+    major = re.search(r"<TargetFramework>net(\d+)\.", (ROOT / "Directory.Build.props").read_text()).group(1)
+    runtime = sorted(NUGET.glob(f"microsoft.netcore.app.runtime.*/{major}.*/THIRD-PARTY-NOTICES.TXT"))
     w("")
     w("")
     w("3. .NET runtime")
