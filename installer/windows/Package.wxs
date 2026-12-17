@@ -84,6 +84,8 @@
                     WorkingDirectory="INSTALLFOLDER"
                     Icon="InvokletIcon" />
           <RemoveFolder Id="RemoveApplicationProgramsFolder" On="uninstall" />
+          <!-- Registered by Invoklet itself for its toast notifications (WindowsToasts.cs). -->
+          <RemoveRegistryKey Root="HKCU" Key="Software\Classes\AppUserModelId\Invoklet" Action="removeOnUninstall" />
           <RegistryValue Root="HKCU" Key="Software\coddwrench\Invoklet" Name="installed" Type="integer" Value="1" KeyPath="yes" />
         </Component>
       </Directory>

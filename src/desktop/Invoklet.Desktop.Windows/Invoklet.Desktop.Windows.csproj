@@ -1,6 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Windows desktop integration: system title bars that follow Invoklet's theme. Invoklet
        references this project only in Windows builds. -->
+  <PropertyGroup>
+    <!-- WindowsToasts calls WinRT methods through their vtables. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The toast icon, registered with Invoklet's AppUserModelID; it has to be a file. -->
+    <None Include="..\..\main\Invoklet\Assets\invoklet.png" Link="invoklet.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" />
   </ItemGroup>

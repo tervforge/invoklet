@@ -49,10 +49,11 @@ public sealed class WindowsDesktopIntegration : IDesktopIntegration
         _ = DwmSetWindowAttribute(handle.Handle, UseImmersiveDarkMode, ref dark, sizeof(int));
     }
 
-    // A taskbar flash, which stops once the window comes to the front; a toast would need a registered app id.
+    // A toast banner, and a taskbar flash that stops once the window comes to the front.
     public void Notify(Window window, string title, string message)
     {
         if (!OperatingSystem.IsWindows() || window.TryGetPlatformHandle() is not { } handle) return;
+        WindowsToasts.Show(title, message);
         var info = new FlashInfo
         {
             Size = (uint)Marshal.SizeOf<FlashInfo>(),
