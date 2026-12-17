@@ -1,7 +1,11 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.LogicalTree;
+using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Invoklet.UserControls;
@@ -10,7 +14,7 @@ using Xunit;
 
 namespace Invoklet.Runtime.UI.Tests.App.UserControls;
 
-// The debugger's value tip: members open under their own parent, at any depth, and fold back.
+// The debugger's value tip: a click on a member's chevron opens it under its own parent, at any depth, and members fold back.
 public class DebugValueTipTests
 {
     private static DebugLocal Node(string name, int depth) => new(name, "{T}", "T", depth < 4,
@@ -25,6 +29,8 @@ public class DebugValueTipTests
         var root = Node("c", 0);
         var tip = new DebugValueTip(root);
         var window = new Window { Content = tip, Width = 600, Height = 400 };
+        // The app's sidebar tree rows, as the main window gives them to the tip.
+        window.Styles.Add(new StyleInclude(new Uri("avares://Invoklet/")) { Source = new Uri("avares://Invoklet/Resources/NavigationStyles.axaml") });
         window.Show();
         Dispatcher.UIThread.RunJobs();
 
@@ -34,7 +40,11 @@ public class DebugValueTipTests
             var chevron = Row(tip, node).GetVisualDescendants().OfType<ToggleButton>()
                 .Single(b => b.Name == "PART_ExpandCollapseChevron");
             Assert.True(chevron.IsVisible);
-            chevron.IsChecked = true;
+            // A real press: the row template draws the chevron only, so setting IsChecked would not show a dead chevron.
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick(); // hit testing needs the rows rendered
+            var point = chevron.TranslatePoint(new Point(chevron.Bounds.Width / 2, chevron.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
             Dispatcher.UIThread.RunJobs();
 
             Assert.True(node.IsExpanded);

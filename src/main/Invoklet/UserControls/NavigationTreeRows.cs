@@ -35,6 +35,6 @@ internal static class NavigationTreeRows
         for (var visual = e.Source as Visual; visual is not null and not TreeViewItem; visual = visual.GetVisualParent())
             if (visual is TextBox) return;
         if (RowAt(e.Source) is { ItemCount: > 0 } row)
-            row.IsExpanded = !row.IsExpanded;
+            row.SetCurrentValue(TreeViewItem.IsExpandedProperty, !row.IsExpanded); // keeps a bound IsExpanded bound
     }
 }

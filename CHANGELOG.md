@@ -20,6 +20,7 @@ Notable changes in each Invoklet release. Downloads are on the
 
 - The Markdown preview of a long document with many code blocks scrolls smoothly again, also side by side with the
   editor: scrolling no longer slows down as the document grows.
+- A click on the chevron of an object in the debugger's value tip opens its members again.
 
 ## [0.15.3] — 2026-12-15
 
