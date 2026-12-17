@@ -22,6 +22,7 @@ using Xunit;
 
 namespace AvaloniaEdit.Tests.Highlighting;
 
+[Trait("Platform", "Independent")]
 public class HighlightedLineMergeTests
 {
     IDocument document = new TextDocument(new string(' ', 20));

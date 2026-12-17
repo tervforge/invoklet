@@ -22,6 +22,7 @@ using Xunit;
 
 namespace AvaloniaEdit.Tests.Document;
 
+[Trait("Platform", "Independent")]
 public class HeightTests
 {
     TextDocument document;

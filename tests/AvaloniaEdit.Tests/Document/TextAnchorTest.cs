@@ -21,6 +21,7 @@ using Xunit;
 
 namespace AvaloniaEdit.Tests.Document;
 
+[Trait("Platform", "Independent")]
 public class TextAnchorTest
 {
     TextDocument document;

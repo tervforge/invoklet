@@ -11,6 +11,7 @@ using Xunit;
 namespace AvaloniaEdit.Tests.Utils;
 
 [SuppressMessage("Reliability", "S2930: IDisposables should be disposed", Justification = "Just unit tests")]
+[Trait("Platform", "Independent")]
 public class ValueStringBuilderTests
 {
     [Fact]

@@ -25,6 +25,7 @@ namespace AvaloniaEdit.Tests.Document;
 /// <summary>
 /// A randomized test for the line manager.
 /// </summary>
+[Trait("Platform", "Independent")]
 public class RandomizedLineManagerTest
 {
     TextDocument document;

@@ -21,6 +21,7 @@ using Xunit;
 
 namespace AvaloniaEdit.Tests.Document;
 
+[Trait("Platform", "Independent")]
 public class TextSegmentTreeTest
 {
     // Fixed: with the time as the seed a failure could not be run again; another seed is another test.

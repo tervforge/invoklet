@@ -22,6 +22,7 @@ using Xunit;
 
 namespace AvaloniaEdit.Tests.Utils;
 
+[Trait("Platform", "Independent")]
 public class RopeTests
 {
     [Fact]

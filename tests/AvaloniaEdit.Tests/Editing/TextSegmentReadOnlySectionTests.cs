@@ -22,6 +22,7 @@ using Xunit;
 
 namespace AvaloniaEdit.Tests.Editing;
 
+[Trait("Platform", "Independent")]
 public class TextSegmentReadOnlySectionTests
 {
     TextSegmentCollection<TextSegment> segments;

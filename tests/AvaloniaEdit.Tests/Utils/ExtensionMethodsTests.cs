@@ -21,6 +21,7 @@ using Xunit;
 
 namespace AvaloniaEdit.Tests.Utils;
 
+[Trait("Platform", "Independent")]
 public class ExtensionMethodsTests
 {
     [Fact]

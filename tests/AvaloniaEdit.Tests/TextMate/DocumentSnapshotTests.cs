@@ -5,6 +5,7 @@ using Xunit;
 
 namespace AvaloniaEdit.Tests.TextMate;
 
+[Trait("Platform", "Independent")]
 public class DocumentSnapshotTests
 {
     #region Constructor tests

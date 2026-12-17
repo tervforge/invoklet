@@ -22,6 +22,7 @@ using Xunit;
 
 namespace AvaloniaEdit.Tests.Search;
 
+[Trait("Platform", "Independent")]
 public class FindTests
 {
     [Fact]

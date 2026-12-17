@@ -25,6 +25,7 @@ using Xunit;
 
 namespace AvaloniaEdit.Tests.Utils;
 
+[Trait("Platform", "Independent")]
 public class DequeTests
 {
     #region Construction and Initial State
