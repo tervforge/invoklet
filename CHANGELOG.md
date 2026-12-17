@@ -11,6 +11,8 @@ Notable changes in each Invoklet release. Downloads are on the
   highlight SQL, XML, HTML, and JSON inside strings.
 - The editor highlights `TODO` and its description in code comments. C# comment completion suggests `TODO:`,
   the `clue:` marker and its `lang` and `sql` parts.
+- Code pasted into a `.inv` script moves the `using` (Visual Basic: `Imports`) lines it starts with into the
+  script's namespaces.
 
 ### Changed
 

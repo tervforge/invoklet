@@ -12,6 +12,7 @@ using Avalonia.VisualTree;
 using AvaloniaEdit;
 using AvaloniaEdit.CodeCompletion;
 using AvaloniaEdit.Document;
+using AvaloniaEdit.Editing;
 using AvaloniaEdit.Rendering;
 using Invoklet.Avalonia.CodeTextEditor;
 using Invoklet.Avalonia.CodeTextEditor.Breakpoints;
@@ -199,6 +200,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
             if (e.Text is { Length: 1 } typed && _formatting is { } formatting) _ = formatting.FormatOnTypeAsync(typed[0]);
         };
         editor.TextArea.TextEntered += _textEnteredHandler;
+        editor.TextArea.TextPasted += OnTextPasted;
 
         _selectedKindSub = _vm.WhenAnyValue(x => x.SelectedKind).Subscribe(_settings.ChangeKind);
         _filePath = _vm.FilePath;
@@ -753,6 +755,7 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         if (_textEnteredHandler is { } textEntered)
             State.Editor.TextArea.TextEntered -= textEntered;
         _textEnteredHandler = null;
+        State.Editor.TextArea.TextPasted -= OnTextPasted;
         _formatting?.Dispose();
         _formatting = null;
         if (_intelliSenseTextChangedHandler is { } intelliSenseTextChanged)
@@ -2052,6 +2055,23 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         => _intelliSense?.UpdateKind(State.MdRunDocument?.FrontMatter.Kind ?? MdRunKind.Statements);
 
     private void AddGlobalUsings(IReadOnlyList<string> usings) => _settings.AddUsings(usings);
+
+    // Code pasted into a .inv script brings its `using` lines into the front matter, where the script keeps its
+    // namespaces; in the code they would only compile on top of it. One Undo takes back the paste with the lines.
+    private void OnTextPasted(object? sender, TextEventArgs e)
+    {
+        if (State.MdRunDocument?.FrontMatter is not { } frontMatter || e.Text is not { Length: > 0 } text) return;
+        var (namespaces, length) = PastedUsings.Leading(text, frontMatter.Language);
+        if (namespaces.Count == 0) return;
+
+        var document = State.Editor.Document;
+        var start = State.Editor.CaretOffset - text.Length;
+        if (start < 0 || document.GetText(start, text.Length) != text) return;
+        document.UndoStack.StartContinuedUndoGroup();
+        document.Remove(start, length);
+        document.UndoStack.EndUndoGroup();
+        AddGlobalUsings(namespaces);
+    }
 
     // Switching to Program gives an empty script its Main skeleton and wraps existing statements in
     // Main (the language decides how; see ILanguageHostFactory.CodeForKind) — one replacement, so a
