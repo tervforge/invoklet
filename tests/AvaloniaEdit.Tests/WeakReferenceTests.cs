@@ -57,17 +57,17 @@ namespace AvaloniaEdit
         public void DocumentDoesNotHoldReferenceToTextView()
         {
             TextDocument textDocument = new TextDocument();
-            Assert.Equal(0, textDocument.LineTrackers.Count);
+            Assert.Empty(textDocument.LineTrackers);
 
             var wr = CreateControl<TextView>(t => t.Document = textDocument);
 
             Assert.False(wr.IsAlive);
             // document cannot immediately clear the line tracker
-            Assert.Equal(1, textDocument.LineTrackers.Count);
+            Assert.Single(textDocument.LineTrackers);
 
             // but it should clear it on the next change
             textDocument.Insert(0, "a");
-            Assert.Equal(0, textDocument.LineTrackers.Count);
+            Assert.Empty(textDocument.LineTrackers);
         }
 
         //[AvaloniaFact] // currently fails due to some Avalonia static
