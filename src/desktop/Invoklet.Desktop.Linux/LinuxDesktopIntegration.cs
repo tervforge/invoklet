@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Media;
 
 namespace Invoklet.Desktop.Linux;
@@ -56,5 +58,19 @@ public sealed class LinuxDesktopIntegration : IDesktopIntegration
         // Fluent puts its bundled Inter first; use the desktop's own UI font instead, as VS Code does.
         // $Default is fontconfig's default sans face (Noto Sans on KDE, for one).
         application.Resources["ContentControlThemeFontFamily"] = new FontFamily("$Default");
+    }
+
+    // notify-send (libnotify) is on most desktops; without it nothing is shown.
+    public void Notify(Window window, string title, string message)
+    {
+        try
+        {
+            var start = new ProcessStartInfo("notify-send") { UseShellExecute = false };
+            foreach (var argument in new[] { "--app-name", AppId, "--icon", "invoklet", title, message }) start.ArgumentList.Add(argument);
+            Process.Start(start)?.Dispose();
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+        }
     }
 }

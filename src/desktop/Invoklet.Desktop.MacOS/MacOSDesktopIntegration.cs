@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 
 namespace Invoklet.Desktop.MacOS;
 
@@ -20,4 +21,6 @@ public sealed class MacOSDesktopIntegration : IDesktopIntegration
     }
 
     public void OnApplicationStarted(Application application) => ControlClick.RegisterForApp();
+
+    public void Notify(Window window, string title, string message) => MacOSNotifications.Show(title, message);
 }

@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 
 namespace Invoklet.Desktop;
 
@@ -26,6 +27,12 @@ public interface IDesktopIntegration
 
     /// <summary>Once the application exists and before its first window: app-wide handlers and resources.</summary>
     void OnApplicationStarted(Application application);
+
+    /// <summary>
+    /// Tells the user, through the system, that something finished while no Invoklet window was in front;
+    /// <paramref name="window"/> is the one it happened in. Best effort: does nothing where the system offers no way.
+    /// </summary>
+    void Notify(Window window, string title, string message) { }
 }
 
 /// <summary>The main window's frame and title bar.</summary>

@@ -13,6 +13,8 @@ Notable changes in each Invoklet release. Downloads are on the
   the `clue:` marker and its `lang` and `sql` parts.
 - Code pasted into a `.inv` script moves the `using` (Visual Basic: `Imports`) lines it starts with into the
   script's namespaces.
+- A script that finishes while Invoklet is minimized or in the background is announced by the system: a
+  notification with the script's name and result on macOS and Linux, a flashing taskbar button on Windows.
 
 ### Changed
 

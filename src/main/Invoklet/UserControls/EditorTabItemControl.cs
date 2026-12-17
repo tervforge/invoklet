@@ -2,6 +2,7 @@ using System.Reactive.Linq;
 using System.Web;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Input;
@@ -30,6 +31,7 @@ using Invoklet.Languages.DotnetCommon;
 using Invoklet.Resources;
 using Invoklet.Services;
 using Invoklet.Services.BuildCache;
+using Invoklet.Services.Desktop;
 using Invoklet.Services.Preferences;
 using Invoklet.Services.Recovery;
 using Invoklet.Services.Scaling;
@@ -665,9 +667,19 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         _vm.DebugPanel.ClearStop();
         var failureShown = ShowRunEnd(cancelled, runResult, isSelection, generation);
         UpdateOutputUi();
+        if (!cancelled) NotifyIfInBackground();
         // Also when the script itself failed to compile: the restore before it may have succeeded.
         RefreshIntelliSensePackages();
         return failureShown;
+    }
+
+    // Says through the system that the run ended when no Invoklet window is in front: minimized, or behind another app.
+    private void NotifyIfInBackground()
+    {
+        if (TopLevel.GetTopLevel(this) is not Window window
+            || Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop
+            || desktop.Windows.Any(w => w.IsActive)) return;
+        DesktopIntegration.Current.Notify(window, _vm.FileName, State.ExecStatusText);
     }
 
     // Why the run did not start, in the output and the status; a stop or restart during the checks shows nothing.
