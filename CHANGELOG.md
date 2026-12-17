@@ -5,6 +5,10 @@ Notable changes in each Invoklet release. Downloads are on the
 
 ## [Unreleased]
 
+### Added
+
+- Press Enter inside a C# string to split it across lines. Add `// lang=sql` above a string to highlight its SQL.
+
 ### Changed
 
 - Avalonia 12.2.2 and newer releases of the libraries Invoklet ships with (AngleSharp, Markdig, ICSharpCode.Decompiler,

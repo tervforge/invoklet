@@ -5,6 +5,7 @@ using Invoklet.Languages.CSharp.IntelliSense.Completion;
 using Invoklet.Languages.CSharp.IntelliSense.Features;
 using Invoklet.Languages.CSharp.IntelliSense.Roslyn;
 using Invoklet.Languages.CSharp.IntelliSense.ScriptDocument;
+using Invoklet.Languages.CSharp.IntelliSense.Syntax;
 using Invoklet.Languages.DotnetCommon;
 using Invoklet.Languages.DotnetCommon.Compiler;
 using Microsoft.CodeAnalysis;
@@ -35,6 +36,11 @@ public sealed class CSharpIntelliSenseService : IIntelliSenseService
     private readonly ILogger<CSharpIntelliSenseService> _logger;
     // The text of the analysis document and the offsets into it; holds no workspace.
     private readonly ScriptDocumentLayout _layout = new();
+
+    public (TextEdit Edit, int Caret)? CreateStringLineBreak(string code, int caret, string newline) =>
+        StringLineBreak.Create(code, caret, newline, _layout.ParseOptions) is { } change
+            ? (new TextEdit(change.Span.Start, change.Span.Length, change.Text), change.Caret)
+            : null;
     // The workspace of the analysis, its document and the baseline the sync diffs against.
     private readonly ScriptDocumentSession _session;
     // What the project is compiled against besides the script's text.

@@ -1489,6 +1489,32 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
 
         if (intelliSense is null) return;
 
+        editor.TextArea.TextEntering += (_, e) =>
+        {
+            var area = editor.TextArea;
+            if (e.Handled || e.Text != "\n" || editor.IsCompletionWindowOpen || editor.IsReadOnly || !area.Selection.IsEmpty)
+                return;
+
+            var document = editor.Document;
+            var newline = TextUtilities.GetNewLineFromDocument(document, area.Caret.Line);
+            if (intelliSense.CreateStringLineBreak(document.Text, area.Caret.Offset, newline) is not { } change)
+                return;
+            var segment = new SimpleSegment(change.Edit.Start, change.Edit.Length);
+            var provider = area.ReadOnlySectionProvider;
+            if (!provider.CanInsert(segment.Offset) ||
+                segment.Length > 0 && !provider.GetDeletableSegments(segment).Any(s =>
+                    s.Offset == segment.Offset && s.Length == segment.Length))
+                return;
+
+            using (document.RunUpdate())
+            {
+                document.Replace(segment.Offset, segment.Length, change.Edit.NewText);
+                area.Caret.Offset = change.Caret;
+            }
+            area.Caret.BringCaretToView();
+            e.Handled = true;
+        };
+
         WireEditorProviders(editor, intelliSense);
         var analysis = WireLightbulb(editor, intelliSense);
 

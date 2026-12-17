@@ -8,10 +8,8 @@ public enum SemanticTokenKind
     PropertyName, FieldName, EventName,
     NamespaceName, LocalName, ParameterName,
 
-    // Not produced by background semantic-token analysis (keywords are highlighted by the editor's
-    // TextMate grammar there instead) — only used when building DisplayTextSegment signatures for
-    // completion/signature-help/quick-info tooltips, which render outside the TextMate pipeline.
     Keyword,
+    EmbeddedText, EmbeddedString, EmbeddedComment, EmbeddedNumber,
 }
 
 public interface ISemanticToken

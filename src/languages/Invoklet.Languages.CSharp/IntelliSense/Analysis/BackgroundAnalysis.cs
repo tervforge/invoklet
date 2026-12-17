@@ -111,6 +111,7 @@ internal sealed class BackgroundAnalysis(
             result.Add(new SimpleSemanticToken(start, end - start, kind));
         }
 
+        EmbeddedSql.AddTokens(code, (CSharpParseOptions?)document.Project.ParseOptions ?? CSharpParseOptions.Default, result, ct);
         if (CanPublish(version, ct)) SemanticTokensChanged?.Invoke(code, result);
     }
 

@@ -28,6 +28,10 @@ internal static class SemanticTokenBrushes
             => new SolidColorBrush(Color.FromRgb(0x9C, 0xDC, 0xFE)),
         SemanticTokenKind.Keyword
             => new SolidColorBrush(Color.FromRgb(0x56, 0x9C, 0xD6)),
+        SemanticTokenKind.EmbeddedText => new SolidColorBrush(Color.FromRgb(0xD4, 0xD4, 0xD4)),
+        SemanticTokenKind.EmbeddedString => new SolidColorBrush(Color.FromRgb(0xCE, 0x91, 0x78)),
+        SemanticTokenKind.EmbeddedComment => new SolidColorBrush(Color.FromRgb(0x6A, 0x99, 0x55)),
+        SemanticTokenKind.EmbeddedNumber => new SolidColorBrush(Color.FromRgb(0xB5, 0xCE, 0xA8)),
         _ => null,
     };
 
@@ -45,6 +49,10 @@ internal static class SemanticTokenBrushes
             => new SolidColorBrush(Color.FromRgb(0x00, 0x10, 0x80)),
         SemanticTokenKind.Keyword
             => new SolidColorBrush(Color.FromRgb(0x00, 0x00, 0xFF)),
+        SemanticTokenKind.EmbeddedText => Brushes.Black,
+        SemanticTokenKind.EmbeddedString => new SolidColorBrush(Color.FromRgb(0xA3, 0x15, 0x15)),
+        SemanticTokenKind.EmbeddedComment => new SolidColorBrush(Color.FromRgb(0x00, 0x80, 0x00)),
+        SemanticTokenKind.EmbeddedNumber => new SolidColorBrush(Color.FromRgb(0x09, 0x86, 0x58)),
         _ => null,
     };
 }

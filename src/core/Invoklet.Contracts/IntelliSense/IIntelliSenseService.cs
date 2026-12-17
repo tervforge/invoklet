@@ -8,6 +8,9 @@ public interface IIntelliSenseService : IDisposable
     /// <summary>Changes when the analysis context changes without an edit to the script text.</summary>
     int ContextVersion => 0;
 
+    // Optional atomic document edit for Enter inside a string literal.
+    (TextEdit Edit, int Caret)? CreateStringLineBreak(string code, int caret, string newline) => null;
+
     Task<ICompletionList?> GetCompletionsAsync(
         string code,
         int position,
