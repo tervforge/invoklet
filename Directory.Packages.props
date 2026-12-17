@@ -24,8 +24,8 @@
     <!-- TextMate -->
     <PackageVersion Include="Spectre.Console" Version="0.57.2" />
     <PackageVersion Include="Spectre.Console.Testing" Version="0.57.2" />
-    <PackageVersion Include="TextMateSharp" Version="2.0.4" />
-    <PackageVersion Include="TextMateSharp.Grammars" Version="2.0.4" />
+    <PackageVersion Include="TextMateSharp" Version="3.0.1" />
+    <PackageVersion Include="TextMateSharp.Grammars" Version="3.0.1" />
     <!-- Markdown parser of the MarkView.Avalonia fork (src/controls/MarkView.Avalonia). -->
     <PackageVersion Include="Markdig" Version="1.6.0" />
     <!-- The native SQLite library for the plugin host's native-load tests. -->

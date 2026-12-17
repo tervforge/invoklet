@@ -9,6 +9,8 @@ Notable changes in each Invoklet release. Downloads are on the
 
 - Avalonia 12.2.2 and newer releases of the libraries Invoklet ships with (AngleSharp, Markdig, ICSharpCode.Decompiler,
   .NET 10.0.16 servicing packages).
+- Syntax highlighting uses TextMateSharp 3, which matches grammars in managed code instead of the native Oniguruma
+  library: highlighting is several times faster, and multi-line XML comments are colored as comments throughout.
 - Plugin contract packages 1.4.0 let a connection's client add files of its own to the assembly kept between builds:
   database and OpenAPI connections use it to name their generated types after the connection
   (`InvokletDatabases.Shop.Database.Customer`), so a type written out in a script keeps its name when the tables or the
