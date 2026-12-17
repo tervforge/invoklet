@@ -247,47 +247,47 @@ Newtonsoft.Json 13.0.3 — MIT
   Copyright © James Newton-King 2008
   https://www.newtonsoft.com/json
 
-NuGet.Commands 7.9.0 — Apache-2.0
+NuGet.Commands 8.0.1 — Apache-2.0
   © Microsoft Corporation. All rights reserved.
   https://aka.ms/nugetprj
 
-NuGet.Common 7.9.0 — Apache-2.0
+NuGet.Common 8.0.1 — Apache-2.0
   © Microsoft Corporation. All rights reserved.
   https://aka.ms/nugetprj
 
-NuGet.Configuration 7.9.0 — Apache-2.0
+NuGet.Configuration 8.0.1 — Apache-2.0
   © Microsoft Corporation. All rights reserved.
   https://aka.ms/nugetprj
 
-NuGet.Credentials 7.9.0 — Apache-2.0
+NuGet.Credentials 8.0.1 — Apache-2.0
   © Microsoft Corporation. All rights reserved.
   https://aka.ms/nugetprj
 
-NuGet.DependencyResolver.Core 7.9.0 — Apache-2.0
+NuGet.DependencyResolver.Core 8.0.1 — Apache-2.0
   © Microsoft Corporation. All rights reserved.
   https://aka.ms/nugetprj
 
-NuGet.Frameworks 7.9.0 — Apache-2.0
+NuGet.Frameworks 8.0.1 — Apache-2.0
   © Microsoft Corporation. All rights reserved.
   https://aka.ms/nugetprj
 
-NuGet.LibraryModel 7.9.0 — Apache-2.0
+NuGet.LibraryModel 8.0.1 — Apache-2.0
   © Microsoft Corporation. All rights reserved.
   https://aka.ms/nugetprj
 
-NuGet.Packaging 7.9.0 — Apache-2.0
+NuGet.Packaging 8.0.1 — Apache-2.0
   © Microsoft Corporation. All rights reserved.
   https://aka.ms/nugetprj
 
-NuGet.ProjectModel 7.9.0 — Apache-2.0
+NuGet.ProjectModel 8.0.1 — Apache-2.0
   © Microsoft Corporation. All rights reserved.
   https://aka.ms/nugetprj
 
-NuGet.Protocol 7.9.0 — Apache-2.0
+NuGet.Protocol 8.0.1 — Apache-2.0
   © Microsoft Corporation. All rights reserved.
   https://aka.ms/nugetprj
 
-NuGet.Versioning 7.9.0 — Apache-2.0
+NuGet.Versioning 8.0.1 — Apache-2.0
   © Microsoft Corporation. All rights reserved.
   https://aka.ms/nugetprj
 
