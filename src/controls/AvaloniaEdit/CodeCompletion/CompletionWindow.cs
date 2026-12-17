@@ -150,6 +150,8 @@ public class CompletionWindow : CompletionWindowBase
 
     #endregion
 
+    public bool AcceptsTextInputCommit { get; set; } = true;
+
     private void CompletionList_InsertionRequested(object sender, EventArgs e)
     {
         // A typed commit CHARACTER (not Enter/Tab/click) shouldn't accept a match
@@ -160,7 +162,7 @@ public class CompletionWindow : CompletionWindowBase
         // below) — this only ever declines a TextInputEventArgs-triggered request, leaving the
         // window open and the just-typed character to insert normally, so the list keeps refining
         // as the user keeps typing instead of committing a guess out from under them.
-        if (e is TextInputEventArgs && CompletionList.IsSoftSelected)
+        if (e is TextInputEventArgs && (!AcceptsTextInputCommit || CompletionList.IsSoftSelected))
             return;
 
         Hide();

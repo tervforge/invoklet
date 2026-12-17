@@ -1378,6 +1378,7 @@ public class CodeTextEditor : TextEditor, IDisposable
         // inside (e.g. "Cons|ole" -> accepting "Console" via Tab should produce "Console", not
         // "Consoleole"), while Enter leaves it alone — see CompletionWindow.WordEndOffsetProvider.
         window.WordEndOffsetProvider = GetWordEnd;
+        window.AcceptsTextInputCommit = !args.IsCommentCompletion;
 
         window.Show();
 
@@ -1389,7 +1390,7 @@ public class CodeTextEditor : TextEditor, IDisposable
         // — camelCase/fuzzy matching and pre-selection only kicking in from the
         // second letter onward.
         var alreadyTyped = Document.GetText(window.StartOffset, TextArea.Caret.Offset - window.StartOffset);
-        if (alreadyTyped.Length > 0)
+        if (alreadyTyped.Length > 0 || args.IsCommentCompletion)
         {
             window.CompletionList.SelectItem(alreadyTyped);
 

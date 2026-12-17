@@ -28,6 +28,8 @@ public sealed class CompletionRequestedEventArgs(
     /// provider (which called the language service) knows which case it is.</summary>
     public bool SuppressSnippets { get; set; }
 
+    public bool IsCommentCompletion { get; set; }
+
     /// <summary>Set by the provider to tell <see cref="CodeTextEditor.ShowCompletion"/> to show
     /// overloads instead of a completion list — e.g. because the caret sits in a fresh, not-yet-
     /// typed call argument, where an explicit Ctrl+Space is really asking for

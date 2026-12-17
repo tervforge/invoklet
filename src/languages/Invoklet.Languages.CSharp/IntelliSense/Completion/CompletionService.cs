@@ -23,6 +23,7 @@ internal sealed class CompletionService(
     [
         new ArgumentsContractProvider(context),
         new OverrideStubProvider(),
+        new CommentMarkerProvider(),
         new NoCompletionProvider(),
         new LoopLabelProvider(),
         new MemberAccessProvider(),

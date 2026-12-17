@@ -11,7 +11,7 @@ namespace Invoklet.Languages.CSharp.IntelliSense.Analysis;
 
 internal static class EmbeddedSql
 {
-    private const string Marker = "// lang=sql";
+    internal const string Marker = "//clue: `lang=sql`";
     private static readonly object GrammarGate = new();
     private static readonly Lazy<IGrammar?> Grammar = new(() =>
     {

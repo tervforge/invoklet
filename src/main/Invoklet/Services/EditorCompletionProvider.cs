@@ -65,6 +65,8 @@ internal sealed class EditorCompletionProvider(
             return;
         }
 
+        e.SuppressSnippets = list.IsCommentCompletion;
+        e.IsCommentCompletion = list.IsCommentCompletion;
         foreach (var item in list.Items) e.Items.Add(items.Create(item));
     }
 }

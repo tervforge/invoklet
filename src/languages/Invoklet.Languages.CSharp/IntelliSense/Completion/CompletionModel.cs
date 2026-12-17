@@ -7,6 +7,7 @@ internal enum CompletionContextKind
 {
     /// <summary>Nothing completes here: a comment, a string, a name being declared, a dot after nothing.</summary>
     None,
+    CommentMarker,
     /// <summary>`Arguments.`, from the script's argument contract.</summary>
     ArgumentsContract,
     /// <summary>After `override `: stubs for the base members still open to override.</summary>
@@ -61,4 +62,6 @@ internal sealed class SimpleCompletionList(IReadOnlyList<ICompletionItem> items,
     public IReadOnlyList<ICompletionItem> Items => items;
 
     public CompletionContextKind Context => context;
+
+    public bool IsCommentCompletion => context == CompletionContextKind.CommentMarker;
 }

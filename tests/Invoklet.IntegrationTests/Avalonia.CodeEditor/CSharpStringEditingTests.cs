@@ -80,11 +80,11 @@ public sealed class CSharpStringEditingTests
     }
 
     [Theory]
-    [InlineData("// lang=sql\nvar query = \"SELECT * FROM users WHERE id = 42\";")]
-    [InlineData("// lang=sql\nvar query = \"\"\"\n    SELECT * FROM users WHERE id = 42\n    \"\"\";")]
-    [InlineData("// lang=sql\nvar query = @$\"SELECT * FROM users WHERE id = 42 AND tenant = {tenant}\";")]
-    [InlineData("// lang=sql\nvar query = $@\"SELECT * FROM users WHERE id = 42 AND tenant = {tenant}\";")]
-    [InlineData("// lang=sql\nvar query = $$\"\"\"SELECT * FROM users WHERE id = 42 AND tenant = {{tenant}}\"\"\";")]
+    [InlineData("//clue: `lang=sql`\nvar query = \"SELECT * FROM users WHERE id = 42\";")]
+    [InlineData("//clue: `lang=sql`\nvar query = \"\"\"\n    SELECT * FROM users WHERE id = 42\n    \"\"\";")]
+    [InlineData("//clue: `lang=sql`\nvar query = @$\"SELECT * FROM users WHERE id = 42 AND tenant = {tenant}\";")]
+    [InlineData("//clue: `lang=sql`\nvar query = $@\"SELECT * FROM users WHERE id = 42 AND tenant = {tenant}\";")]
+    [InlineData("//clue: `lang=sql`\nvar query = $$\"\"\"SELECT * FROM users WHERE id = 42 AND tenant = {{tenant}}\"\"\";")]
     public void SqlMarker_ColoursSqlAndLeavesCSharpInterpolationUntouched(string code)
     {
         var result = new List<ISemanticToken>();
@@ -98,10 +98,11 @@ public sealed class CSharpStringEditingTests
     }
 
     [Theory]
-    [InlineData("// lang=sq\nvar sql = \"SELECT 1\";")]
-    [InlineData("// lang=sql\n\nvar sql = \"SELECT 1\";")]
-    [InlineData("var text = \"// lang=sql\";\nvar sql = \"SELECT 1\";")]
-    [InlineData("// lang=sql\nvar sql = \"SELECT \" +\n    \"1\";")]
+    [InlineData("//clue: `lang=sq`\nvar sql = \"SELECT 1\";")]
+    [InlineData("// lang=sql\nvar sql = \"SELECT 1\";")]
+    [InlineData("//clue: `lang=sql`\n\nvar sql = \"SELECT 1\";")]
+    [InlineData("var text = \"//clue: `lang=sql`\";\nvar sql = \"SELECT 1\";")]
+    [InlineData("//clue: `lang=sql`\nvar sql = \"SELECT \" +\n    \"1\";")]
     public void SqlMarker_IgnoresUnattachedAndAmbiguousExpressions(string code)
     {
         var result = new List<ISemanticToken>();
@@ -113,20 +114,9 @@ public sealed class CSharpStringEditingTests
     [AvaloniaFact]
     public void Enter_InTheScriptTab_UpdatesTheLiteralAndUndoesInOneStep()
     {
-        var prefs = new Mock<IPreferencesService>();
-        prefs.Setup(p => p.Editor).Returns(new EditorSettings());
-        prefs.Setup(p => p.CSharp).Returns(new CSharpLanguageSettings());
-        prefs.Setup(p => p.Keyboard).Returns(new KeyboardSettings());
-        prefs.Setup(p => p.Layout).Returns(new LayoutSettings());
-        prefs.Setup(p => p.Session).Returns(new SessionSettings());
-        var theme = new Mock<IThemeService>();
-        theme.Setup(t => t.CurrentTheme).Returns(new ActiveTheme(
-            new InterfaceTheme("Test", ThemeVariant.Dark, true),
-            new EditorTheme("Test", TextMateSharp.Grammars.ThemeName.DarkPlus, true)));
-        using var vm = new EditorTabItemViewModel(null, [], prefs.Object, new Mock<IEditorTabActions>().Object);
-        using var tab = new EditorsTabItemControl(vm, theme.Object, new Mock<IWindowService>().Object,
-            new Mock<ILanguageHostRegistry>().Object, prefs.Object,
-            new CSharpIntelliSenseService([], NullLogger<CSharpIntelliSenseService>.Instance), new Mock<IBuildCacheService>().Object);
+        var (viewModel, control) = CreateScriptTab();
+        using var vm = viewModel;
+        using var tab = control;
         var host = new Window { Width = 800, Height = 600, Content = tab };
         host.Show();
         try
@@ -150,6 +140,70 @@ public sealed class CSharpStringEditingTests
         {
             host.Close();
         }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("//to|", "// TODO: |")]
+    [InlineData("    // cl|", "    //clue: `lang=sql`|")]
+    [InlineData("//clue: la|", "//clue: `lang=|`")]
+    [InlineData("//clue: `lang=|`", "//clue: `lang=sql|`")]
+    [InlineData("//clue: `lang=sq|`", "//clue: `lang=sql|`")]
+    [InlineData("//|", "// TODO: |", "t")]
+    [InlineData("//clue: |", "//clue: `lang=|`", "l")]
+    [InlineData("//clue: `lang=|`", "//clue: `lang=sql|`", "s")]
+    public async Task Completion_InAComment_InsertsTheMarkerOrDirectivePart(string marked, string expected, string? typed = null)
+    {
+        var (viewModel, control) = CreateScriptTab();
+        using var vm = viewModel;
+        using var tab = control;
+        var host = new Window { Width = 800, Height = 600, Content = tab };
+        host.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var editor = tab.State.Editor;
+            var (code, caret) = Unmark(marked);
+            editor.Text = code;
+            editor.TextArea.Caret.Offset = caret;
+            Assert.True(editor.TextArea.Focus());
+
+            editor.CompletionGesture = new KeyGesture(Key.Space, KeyModifiers.Control);
+            if (typed is null)
+                host.KeyPress(Key.Space, RawInputModifiers.Control, PhysicalKey.Space, null);
+            else
+                host.KeyTextInput(typed);
+            await editor.CompletionTask;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(editor.IsCompletionWindowOpen);
+            host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+
+            var (expectedCode, expectedCaret) = Unmark(expected);
+            Assert.Equal(expectedCode, editor.Text);
+            Assert.Equal(expectedCaret, editor.CaretOffset);
+        }
+        finally
+        {
+            host.Close();
+        }
+    }
+
+    private static (EditorTabItemViewModel ViewModel, EditorsTabItemControl Control) CreateScriptTab()
+    {
+        var prefs = new Mock<IPreferencesService>();
+        prefs.Setup(p => p.Editor).Returns(new EditorSettings());
+        prefs.Setup(p => p.CSharp).Returns(new CSharpLanguageSettings());
+        prefs.Setup(p => p.Keyboard).Returns(new KeyboardSettings());
+        prefs.Setup(p => p.Layout).Returns(new LayoutSettings());
+        prefs.Setup(p => p.Session).Returns(new SessionSettings());
+        var theme = new Mock<IThemeService>();
+        theme.Setup(t => t.CurrentTheme).Returns(new ActiveTheme(
+            new InterfaceTheme("Test", ThemeVariant.Dark, true),
+            new EditorTheme("Test", TextMateSharp.Grammars.ThemeName.DarkPlus, true)));
+        var vm = new EditorTabItemViewModel(null, [], prefs.Object, new Mock<IEditorTabActions>().Object);
+        var tab = new EditorsTabItemControl(vm, theme.Object, new Mock<IWindowService>().Object,
+            new Mock<ILanguageHostRegistry>().Object, prefs.Object,
+            new CSharpIntelliSenseService([], NullLogger<CSharpIntelliSenseService>.Instance), new Mock<IBuildCacheService>().Object);
+        return (vm, tab);
     }
 
     private static (string Code, int Caret) Unmark(string input)

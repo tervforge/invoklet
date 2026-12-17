@@ -18,6 +18,7 @@ public enum CompletionItemKind
 public interface ICompletionList
 {
     IReadOnlyList<ICompletionItem> Items { get; }
+    bool IsCommentCompletion => false;
 }
 
 public interface ICompletionItem
