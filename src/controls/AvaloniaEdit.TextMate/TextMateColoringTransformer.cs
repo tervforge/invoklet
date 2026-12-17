@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Text.RegularExpressions;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using AvaloniaEdit.Document;
@@ -15,6 +16,10 @@ public class TextMateColoringTransformer :
     IModelTokensChangedListener,
     IDisposable
 {
+    private static readonly Regex TodoMarker = new(@"\bTODO\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly IBrush DarkTodoBrush = new ImmutableSolidColorBrush(Color.FromRgb(0x80, 0xCB, 0xE8));
+    private static readonly IBrush LightTodoBrush = new ImmutableSolidColorBrush(Color.FromRgb(0x00, 0x65, 0x80));
+
     private readonly object _lock = new object();
     private bool _isDisposed;
     private Theme _theme;
@@ -38,6 +43,7 @@ public class TextMateColoringTransformer :
     // the concurrent read. The old dictionary becomes unreachable once all
     // in-flight readers complete, and is collected by GC naturally.
     private Dictionary<int, IBrush> _brushes;
+    private IBrush _todoBrush;
 
     /// <summary>
     /// Initializes a new instance of the TextMateColoringTransformer class, which applies syntax highlighting to
@@ -202,11 +208,20 @@ public class TextMateColoringTransformer :
             newBrushes[id] = new ImmutableSolidColorBrush(Color.Parse(NormalizeColor(color)));
         }
 
+        var colors = theme.GetGuiColorDictionary();
+        var todoBrush = colors.TryGetValue("editor.todoForeground", out var todo) && Color.TryParse(NormalizeColor(todo), out var todoColor)
+            ? new ImmutableSolidColorBrush(todoColor)
+            : colors.TryGetValue("editor.background", out var background) && Color.TryParse(NormalizeColor(background), out var backgroundColor)
+                && 299 * backgroundColor.R + 587 * backgroundColor.G + 114 * backgroundColor.B >= 128_000
+                ? LightTodoBrush
+                : DarkTodoBrush;
+
         lock (_lock)
         {
             ThrowIfDisposed();
 
             _theme = theme;
+            _todoBrush = todoBrush;
 
             // Atomic reference swap. Any concurrent TransformLine call that
             // already captured the old dictionary continues using it safely -
@@ -259,12 +274,13 @@ public class TextMateColoringTransformer :
         try
         {
             // Capture field snapshots under lock. The lock acquisition is brief -
-            // just 4 reference copies - and the lock is almost never contended
+            // just reference copies - and the lock is almost never contended
             // (only the background tokenizer thread competes via ModelTokensChanged).
             TMModel model;
             TextDocument document;
             Theme theme;
             Dictionary<int, IBrush> brushes;
+            IBrush todoBrush;
 
             lock (_lock)
             {
@@ -275,6 +291,7 @@ public class TextMateColoringTransformer :
                 document = _document;
                 theme = _theme;
                 brushes = _brushes;
+                todoBrush = _todoBrush;
             }
 
             // All work below uses only captured locals - no mutable field reads
@@ -303,6 +320,8 @@ public class TextMateColoringTransformer :
 
                     transformsInLine[i].Transform(this, line);
                 }
+
+                ColorizeTodoComments(line, document, tokens, todoBrush);
             }
             finally
             {
@@ -314,6 +333,33 @@ public class TextMateColoringTransformer :
             _exceptionHandler?.Invoke(ex);
         }
     }
+
+    private void ColorizeTodoComments(DocumentLine line, TextDocument document, List<TMToken> tokens, IBrush brush)
+    {
+        string text = null;
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            if (!IsComment(tokens[i])) continue;
+
+            var start = tokens[i].StartIndex;
+            while (i + 1 < tokens.Count && IsComment(tokens[i + 1])) i++;
+            var end = i + 1 < tokens.Count ? Math.Min(tokens[i + 1].StartIndex, line.Length) : line.Length;
+            if (start >= end) continue;
+
+            text ??= document.GetText(line.Offset, line.Length);
+            var comment = text.AsSpan(start, end - start);
+            if (comment.EndsWith("*/", StringComparison.Ordinal)) comment = comment[..^2];
+            foreach (var marker in TodoMarker.EnumerateMatches(comment))
+            {
+                SetTextStyle(line, start + marker.Index, comment.Length - marker.Index,
+                    brush, null, Avalonia.Media.FontStyle.Normal, FontWeight.Bold, false);
+                break;
+            }
+        }
+    }
+
+    private static bool IsComment(TMToken token) =>
+        token.Scopes?.Any(scope => scope == "comment" || scope.StartsWith("comment.", StringComparison.Ordinal)) == true;
 
     /// <summary>
     /// Generates visual transformation data for each token in the specified line, applying theme-based styling to

@@ -7,6 +7,7 @@ Notable changes in each Invoklet release. Downloads are on the
 
 ### Added
 
+- The editor highlights `TODO` and its description in code comments.
 - Press Enter inside a C# string to split it across lines. Add `// lang=sql` above a string to highlight its SQL.
 
 ### Changed
