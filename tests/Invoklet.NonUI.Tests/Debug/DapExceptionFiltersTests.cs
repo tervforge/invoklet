@@ -22,23 +22,28 @@ public sealed class DapExceptionFiltersTests
     public void Select_AllNotDeclared_FallsBackToUncaughtWithAWarning()
     {
         // Arrange, Act
-        var filters = DapExceptionFilters.Select(["user-unhandled"], breakOnAll: true, breakOnUncaught: false, out var warning);
+        var filters = DapExceptionFilters.Select(["unhandled"], breakOnAll: true, breakOnUncaught: false, out var warning);
 
         // Assert
-        Assert.Equal(["user-unhandled"], filters);
-        Assert.Equal("The debugger doesn't support breaking on all exceptions; breaking on 'user-unhandled' exceptions instead.", warning);
+        Assert.Equal(["unhandled"], filters);
+        Assert.Equal("The debugger doesn't support breaking on all exceptions; breaking on unhandled exceptions only.", warning);
     }
 
-    [Fact]
-    public void Select_UncaughtNotDeclared_DisablesExceptionBreaking()
+    [Theory]
+    [InlineData("user-unhandled,all")]
+    [InlineData("")]
+    public void Select_UncaughtNotDeclared_AsksForNoFilter(string declared)
     {
+        // netcoredbg stops on exceptions that end the process without a filter; its "user-unhandled"
+        // would also stop on exceptions an async method hands to its task and the script then catches.
+
         // Arrange, Act
-        var filters = DapExceptionFilters.Select([], breakOnAll: false, breakOnUncaught: true, out var warning);
+        var filters = DapExceptionFilters.Select(declared.Split(',', StringSplitOptions.RemoveEmptyEntries),
+            breakOnAll: false, breakOnUncaught: true, out var warning);
 
         // Assert
         Assert.Empty(filters);
-        Assert.Equal("The debugger doesn't support breaking on uncaught exceptions; exception breakpoints are disabled (declared filters: none).",
-            warning);
+        Assert.Null(warning);
     }
 
     [Fact]

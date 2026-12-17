@@ -5,14 +5,14 @@ namespace Invoklet.Debug;
 /// <summary>The exception filters of a DAP session: which ones the adapter offers and which of them a run asks for.</summary>
 internal static class DapExceptionFilters
 {
-    // Preference order for "break on uncaught exceptions": the standard DAP/vsdbg id, then netcoredbg's.
-    private static readonly string[] UncaughtExceptionFilterIds = ["unhandled", "user-unhandled"];
-
     /// <summary>
     /// Maps Invoklet's two exception-breaking settings onto filter ids the adapter actually declared.
-    /// "Uncaught" prefers the standard <c>unhandled</c> id and falls back to netcoredbg's
-    /// <c>user-unhandled</c>; a setting with no declared counterpart is dropped with a warning
-    /// rather than sent and rejected.
+    /// "Uncaught" asks for the standard <c>unhandled</c> id when declared and otherwise for nothing:
+    /// netcoredbg declares no such id but stops on every exception that would end the process
+    /// whatever the filters say. Its <c>user-unhandled</c> is not a stand-in: with Just My Code on
+    /// (always, when it attaches) it also stops on an exception that leaves an <c>async</c> method,
+    /// since the task the method returns catches it, even when the script catches it further up.
+    /// "All" with no declared <c>all</c> falls back to "uncaught" with a warning.
     /// </summary>
     public static List<string> Select(
         IReadOnlyCollection<string> declared, bool breakOnAll, bool breakOnUncaught, out string? warning)
@@ -21,25 +21,10 @@ internal static class DapExceptionFilters
         if (breakOnAll)
         {
             if (declared.Contains("all")) return ["all"];
-            warning = "The debugger doesn't support breaking on all exceptions";
+            warning = "The debugger doesn't support breaking on all exceptions; breaking on unhandled exceptions only.";
         }
 
-        if (breakOnAll || breakOnUncaught)
-        {
-            foreach (var id in UncaughtExceptionFilterIds)
-            {
-                if (declared.Contains(id))
-                {
-                    if (warning is not null) warning += $"; breaking on '{id}' exceptions instead.";
-                    return [id];
-                }
-            }
-
-            warning = (warning ?? "The debugger doesn't support breaking on uncaught exceptions")
-                + $"; exception breakpoints are disabled (declared filters: {(declared.Count > 0 ? string.Join(", ", declared) : "none")}).";
-        }
-
-        return [];
+        return (breakOnAll || breakOnUncaught) && declared.Contains("unhandled") ? ["unhandled"] : [];
     }
 
     /// <summary>The exception filter ids an adapter declared in its <c>initialize</c> capabilities.</summary>

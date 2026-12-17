@@ -204,13 +204,14 @@ public class DapSessionLaunchTests
         await runTask;
     }
 
-    // Uncaught → "unhandled" when declared (standard id), else netcoredbg's "user-unhandled";
-    // break-on-all → "all". Never an undeclared id.
+    // Uncaught → "unhandled" when declared (standard id), else nothing: netcoredbg stops on
+    // process-ending exceptions by itself, and its "user-unhandled" also stops on exceptions that
+    // leave an async method and are caught further up. Break-on-all → "all". Never an undeclared id.
     [Theory]
-    [InlineData(new[] { "user-unhandled", "all" }, false, true, new[] { "user-unhandled" })]
+    [InlineData(new[] { "user-unhandled", "all" }, false, true, new string[0])]
     [InlineData(new[] { "unhandled", "user-unhandled", "all" }, false, true, new[] { "unhandled" })]
     [InlineData(new[] { "user-unhandled", "all" }, true, true, new[] { "all" })]
-    [InlineData(new[] { "user-unhandled" }, true, false, new[] { "user-unhandled" })]
+    [InlineData(new[] { "user-unhandled" }, true, false, new string[0])]
     [InlineData(new[] { "user-unhandled", "all" }, false, false, new string[0])]
     [InlineData(new string[0], false, true, new string[0])]
     public async Task RunAsync_Should_SendOnlyDeclaredExceptionFilters(
@@ -249,7 +250,7 @@ public class DapSessionLaunchTests
     }
 
     [Fact]
-    public async Task RunAsync_Should_WarnAndContinue_WhenNoUncaughtFilterIsDeclared()
+    public async Task RunAsync_Should_NotWarn_WhenNoUncaughtFilterIsDeclared()
     {
         var process = new FakeChildProcess();
         var output = new List<(string Data, OutputKind Kind)>();
@@ -263,7 +264,7 @@ public class DapSessionLaunchTests
         await WaitForRequestAsync(process.Input, "configurationDone");
 
         lock (output)
-            Assert.Contains(output, o => o.Kind == OutputKind.StandardError && o.Data.Contains("uncaught exceptions"));
+            Assert.DoesNotContain(output, o => o.Kind == OutputKind.StandardError);
 
         process.Output.Push(Frame(new { seq = 4, type = "event", @event = "exited" }));
         await runTask;

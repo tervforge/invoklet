@@ -25,6 +25,8 @@ Notable changes in each Invoklet release. Downloads are on the
 
 ### Fixed
 
+- *Break on unhandled exceptions* no longer pauses the debugger on an exception that leaves an `async` method when
+  the script catches it further up.
 - C# completion offers local variables while editing arguments and lambdas inside fluent call chains.
 - The Markdown preview of a long document with many code blocks scrolls smoothly again, also side by side with the
   editor: scrolling no longer slows down as the document grows.

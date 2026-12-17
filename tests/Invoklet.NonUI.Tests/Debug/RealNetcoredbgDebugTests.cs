@@ -183,4 +183,42 @@ public class RealNetcoredbgDebugTests : IDisposable
         Assert.Contains("Unhandled exception. System.FormatException", AllOutput());
         Assert.DoesNotContain("unreachable", AllOutput());
     }
+    // netcoredbg attaches with Just My Code on, and its "user-unhandled" filter then stops on every
+    // exception that leaves an async method (the method's task catches it), caught by the script or not.
+    [Fact]
+    public async Task RunDebugAsync_Should_NotStop_OnAnExceptionAnAsyncMethodThrowsAndTheScriptCatches()
+    {
+        var netcoredbg = RequireNetcoredbg();
+        await using var host = CreateHost(netcoredbg, MdRunKind.Statements, breakpointLine: null);
+        var output = new List<string>();
+        var stops = new List<IBreakpointHitContext>();
+        host.BreakpointHit += ctx =>
+        {
+            lock (stops) stops.Add(ctx);
+            ctx.Resume(DebugAction.Continue);
+        };
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromMinutes(2));
+        const string code = """
+            try { await Connect(); }
+            catch (TimeoutException e) { Console.WriteLine("caught " + e.Message); }
+
+            static async Task Connect()
+            {
+                using var timeoutCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+                try { await Task.Delay(TimeSpan.FromSeconds(30), timeoutCts.Token); }
+                catch (OperationCanceledException ex) when (timeoutCts.IsCancellationRequested)
+                {
+                    throw new TimeoutException("timed out", ex);
+                }
+            }
+            """;
+        await host.RunDebugAsync(code, (data, _) => { lock (output) output.Add(data); }, timeout.Token);
+
+        string AllOutput() { lock (output) return string.Join('\n', output); }
+        Assert.False(timeout.IsCancellationRequested, "The session didn't end. Output:\n" + AllOutput());
+        lock (stops) Assert.Empty(stops);
+        Assert.Contains("caught timed out", AllOutput());
+    }
 }
