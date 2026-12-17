@@ -17,24 +17,14 @@
 // DEALINGS IN THE SOFTWARE.
 
 using AvaloniaEdit.Document;
-using NUnit.Framework;
-using Assert = NUnit.Framework.Legacy.ClassicAssert;
+using Xunit;
 
 namespace AvaloniaEdit.Tests.Document;
 
-[TestFixture]
 public class TextSegmentTreeTest
 {
-    Random rnd;
-
-    [OneTimeSetUp]
-    public void FixtureSetup()
-    {
-        // Fixed: with the time as the seed a failure could not be run again; another seed is another test.
-        const int seed = 3049;
-        Console.WriteLine("TextSegmentTreeTest Seed: " + seed);
-        rnd = new Random(seed);
-    }
+    // Fixed: with the time as the seed a failure could not be run again; another seed is another test.
+    readonly Random rnd = new Random(3049);
 
     class TestTextSegment : TextSegment
     {
@@ -52,40 +42,39 @@ public class TextSegmentTreeTest
     TextSegmentCollection<TestTextSegment> tree;
     List<TestTextSegment> expectedSegments;
 
-    [SetUp]
-    public void SetUp()
+    public TextSegmentTreeTest()
     {
         tree = new TextSegmentCollection<TestTextSegment>();
         expectedSegments = new List<TestTextSegment>();
     }
 
-    [Test]
+    [Fact]
     public void FindInEmptyTree()
     {
-        Assert.AreSame(null, tree.FindFirstSegmentWithStartAfter(0));
-        Assert.AreEqual(0, tree.FindSegmentsContaining(0).Count);
-        Assert.AreEqual(0, tree.FindOverlappingSegments(10, 20).Count);
+        Assert.Null(tree.FindFirstSegmentWithStartAfter(0));
+        Assert.Empty(tree.FindSegmentsContaining(0));
+        Assert.Empty(tree.FindOverlappingSegments(10, 20));
     }
 
-    [Test]
+    [Fact]
     public void FindFirstSegmentWithStartAfter()
     {
         var s1 = new TestTextSegment(5, 10);
         var s2 = new TestTextSegment(10, 10);
         tree.Add(s1);
         tree.Add(s2);
-        Assert.AreSame(s1, tree.FindFirstSegmentWithStartAfter(-100));
-        Assert.AreSame(s1, tree.FindFirstSegmentWithStartAfter(0));
-        Assert.AreSame(s1, tree.FindFirstSegmentWithStartAfter(4));
-        Assert.AreSame(s1, tree.FindFirstSegmentWithStartAfter(5));
-        Assert.AreSame(s2, tree.FindFirstSegmentWithStartAfter(6));
-        Assert.AreSame(s2, tree.FindFirstSegmentWithStartAfter(9));
-        Assert.AreSame(s2, tree.FindFirstSegmentWithStartAfter(10));
-        Assert.AreSame(null, tree.FindFirstSegmentWithStartAfter(11));
-        Assert.AreSame(null, tree.FindFirstSegmentWithStartAfter(100));
+        Assert.Same(s1, tree.FindFirstSegmentWithStartAfter(-100));
+        Assert.Same(s1, tree.FindFirstSegmentWithStartAfter(0));
+        Assert.Same(s1, tree.FindFirstSegmentWithStartAfter(4));
+        Assert.Same(s1, tree.FindFirstSegmentWithStartAfter(5));
+        Assert.Same(s2, tree.FindFirstSegmentWithStartAfter(6));
+        Assert.Same(s2, tree.FindFirstSegmentWithStartAfter(9));
+        Assert.Same(s2, tree.FindFirstSegmentWithStartAfter(10));
+        Assert.Null(tree.FindFirstSegmentWithStartAfter(11));
+        Assert.Null(tree.FindFirstSegmentWithStartAfter(100));
     }
 
-    [Test]
+    [Fact]
     public void FindFirstSegmentWithStartAfterWithDuplicates()
     {
         var s1 = new TestTextSegment(5, 10);
@@ -96,20 +85,20 @@ public class TextSegmentTreeTest
         tree.Add(s1b);
         tree.Add(s2);
         tree.Add(s2b);
-        Assert.AreSame(s1b, tree.GetNextSegment(s1));
-        Assert.AreSame(s2b, tree.GetNextSegment(s2));
-        Assert.AreSame(s1, tree.FindFirstSegmentWithStartAfter(-100));
-        Assert.AreSame(s1, tree.FindFirstSegmentWithStartAfter(0));
-        Assert.AreSame(s1, tree.FindFirstSegmentWithStartAfter(4));
-        Assert.AreSame(s1, tree.FindFirstSegmentWithStartAfter(5));
-        Assert.AreSame(s2, tree.FindFirstSegmentWithStartAfter(6));
-        Assert.AreSame(s2, tree.FindFirstSegmentWithStartAfter(9));
-        Assert.AreSame(s2, tree.FindFirstSegmentWithStartAfter(10));
-        Assert.AreSame(null, tree.FindFirstSegmentWithStartAfter(11));
-        Assert.AreSame(null, tree.FindFirstSegmentWithStartAfter(100));
+        Assert.Same(s1b, tree.GetNextSegment(s1));
+        Assert.Same(s2b, tree.GetNextSegment(s2));
+        Assert.Same(s1, tree.FindFirstSegmentWithStartAfter(-100));
+        Assert.Same(s1, tree.FindFirstSegmentWithStartAfter(0));
+        Assert.Same(s1, tree.FindFirstSegmentWithStartAfter(4));
+        Assert.Same(s1, tree.FindFirstSegmentWithStartAfter(5));
+        Assert.Same(s2, tree.FindFirstSegmentWithStartAfter(6));
+        Assert.Same(s2, tree.FindFirstSegmentWithStartAfter(9));
+        Assert.Same(s2, tree.FindFirstSegmentWithStartAfter(10));
+        Assert.Null(tree.FindFirstSegmentWithStartAfter(11));
+        Assert.Null(tree.FindFirstSegmentWithStartAfter(100));
     }
 
-    [Test]
+    [Fact]
     public void FindFirstSegmentWithStartAfterWithDuplicates2()
     {
         var s1 = new TestTextSegment(5, 1);
@@ -120,11 +109,11 @@ public class TextSegmentTreeTest
         tree.Add(s2);
         tree.Add(s3);
         tree.Add(s4);
-        Assert.AreSame(s1, tree.FindFirstSegmentWithStartAfter(0));
-        Assert.AreSame(s1, tree.FindFirstSegmentWithStartAfter(1));
-        Assert.AreSame(s1, tree.FindFirstSegmentWithStartAfter(4));
-        Assert.AreSame(s1, tree.FindFirstSegmentWithStartAfter(5));
-        Assert.AreSame(null, tree.FindFirstSegmentWithStartAfter(6));
+        Assert.Same(s1, tree.FindFirstSegmentWithStartAfter(0));
+        Assert.Same(s1, tree.FindFirstSegmentWithStartAfter(1));
+        Assert.Same(s1, tree.FindFirstSegmentWithStartAfter(4));
+        Assert.Same(s1, tree.FindFirstSegmentWithStartAfter(5));
+        Assert.Null(tree.FindFirstSegmentWithStartAfter(6));
     }
 
     TestTextSegment AddSegment(int offset, int length)
@@ -155,21 +144,21 @@ public class TextSegmentTreeTest
                 continue;
             expected.Add(e);
         }
-        Assert.IsTrue(actual.IsSubsetOf(expected));
-        Assert.IsTrue(expected.IsSubsetOf(actual));
+        Assert.True(actual.IsSubsetOf(expected));
+        Assert.True(expected.IsSubsetOf(actual));
     }
 
     void CheckSegments()
     {
-        Assert.AreEqual(expectedSegments.Count, tree.Count);
+        Assert.Equal(expectedSegments.Count, tree.Count);
         foreach (TestTextSegment s in expectedSegments)
         {
-            Assert.AreEqual(s.ExpectedOffset, s.StartOffset /*, "startoffset for " + s*/);
-            Assert.AreEqual(s.ExpectedLength, s.Length /*, "length for " + s*/);
+            Assert.Equal(s.ExpectedOffset, s.StartOffset);
+            Assert.Equal(s.ExpectedLength, s.Length);
         }
     }
 
-    [Test]
+    [Fact]
     public void AddSegments()
     {
         TestTextSegment s1 = AddSegment(10, 20);
@@ -188,7 +177,7 @@ public class TextSegmentTreeTest
         }
     }
 
-    [Test]
+    [Fact]
     public void InsertionBeforeAllSegments()
     {
         TestTextSegment s1 = AddSegment(10, 20);
@@ -197,7 +186,7 @@ public class TextSegmentTreeTest
         CheckSegments();
     }
 
-    [Test]
+    [Fact]
     public void ReplacementBeforeAllSegmentsTouchingFirstSegment()
     {
         TestTextSegment s1 = AddSegment(10, 20);
@@ -206,7 +195,7 @@ public class TextSegmentTreeTest
         CheckSegments();
     }
 
-    [Test]
+    [Fact]
     public void InsertionAfterAllSegments()
     {
         TestTextSegment s1 = AddSegment(10, 20);
@@ -215,7 +204,7 @@ public class TextSegmentTreeTest
         CheckSegments();
     }
 
-    [Test]
+    [Fact]
     public void ReplacementOverlappingWithStartOfSegment()
     {
         TestTextSegment s1 = AddSegment(10, 20);
@@ -224,7 +213,7 @@ public class TextSegmentTreeTest
         CheckSegments();
     }
 
-    [Test]
+    [Fact]
     public void ReplacementOfWholeSegment()
     {
         TestTextSegment s1 = AddSegment(10, 20);
@@ -233,7 +222,7 @@ public class TextSegmentTreeTest
         CheckSegments();
     }
 
-    [Test]
+    [Fact]
     public void ReplacementAtEndOfSegment()
     {
         TestTextSegment s1 = AddSegment(10, 20);
@@ -242,7 +231,7 @@ public class TextSegmentTreeTest
         CheckSegments();
     }
 
-    [Test]
+    [Fact]
     public void RandomizedNoDocumentChanges()
     {
         for (int i = 0; i < 1000; i++)
@@ -269,7 +258,7 @@ public class TextSegmentTreeTest
         }
     }
 
-    [Test]
+    [Fact]
     public void RandomizedCloseNoDocumentChanges()
     {
         // Lots of segments in a short document. Tests how the tree copes with multiple identical segments.
@@ -294,7 +283,7 @@ public class TextSegmentTreeTest
         }
     }
 
-    [Test]
+    [Fact]
     public void RandomizedRetrievalTest()
     {
         for (int i = 0; i < 1000; i++)
@@ -308,7 +297,7 @@ public class TextSegmentTreeTest
         }
     }
 
-    [Test]
+    [Fact]
     public void RandomizedWithDocumentChanges()
     {
         for (int i = 0; i < 500; i++)
@@ -344,7 +333,7 @@ public class TextSegmentTreeTest
         }
     }
 
-    [Test]
+    [Fact]
     public void RandomizedWithDocumentChangesClose()
     {
         for (int i = 0; i < 500; i++)

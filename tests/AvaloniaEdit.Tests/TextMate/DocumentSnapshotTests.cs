@@ -1,23 +1,21 @@
 using AvaloniaEdit.Document;
 using AvaloniaEdit.TextMate;
+using Xunit;
 
-using NUnit.Framework;
-using Assert = NUnit.Framework.Legacy.ClassicAssert;
 
 namespace AvaloniaEdit.Tests.TextMate;
 
-[TestFixture]
 public class DocumentSnapshotTests
 {
     #region Constructor tests
 
-    [Test]
+    [Fact]
     public void Constructor_Should_Throw_When_Document_Is_Null()
     {
         Assert.Throws<ArgumentNullException>(() => new DocumentSnapshot(null));
     }
 
-    [Test]
+    [Fact]
     public void Constructor_Should_Initialize_LineCount_From_Document()
     {
         TextDocument document = new TextDocument();
@@ -25,21 +23,21 @@ public class DocumentSnapshotTests
 
         DocumentSnapshot snapshot = new DocumentSnapshot(document);
 
-        Assert.AreEqual(3, snapshot.LineCount);
+        Assert.Equal(3, snapshot.LineCount);
     }
 
-    [Test]
+    [Fact]
     public void Constructor_Should_Initialize_With_Empty_Document()
     {
         TextDocument document = new TextDocument();
 
         DocumentSnapshot snapshot = new DocumentSnapshot(document);
 
-        Assert.AreEqual(1, snapshot.LineCount);
-        Assert.AreEqual("", snapshot.GetLineText(0));
+        Assert.Equal(1, snapshot.LineCount);
+        Assert.Equal("", snapshot.GetLineText(0));
     }
 
-    [Test]
+    [Fact]
     public void Constructor_Should_Initialize_With_Single_Line_Document()
     {
         TextDocument document = new TextDocument();
@@ -47,11 +45,11 @@ public class DocumentSnapshotTests
 
         DocumentSnapshot snapshot = new DocumentSnapshot(document);
 
-        Assert.AreEqual(1, snapshot.LineCount);
-        Assert.AreEqual("hello", snapshot.GetLineText(0));
+        Assert.Equal(1, snapshot.LineCount);
+        Assert.Equal("hello", snapshot.GetLineText(0));
     }
 
-    [Test]
+    [Fact]
     public void Constructor_ShouldInitializeSnapshotFromDocument()
     {
         // Arrange
@@ -66,18 +64,18 @@ public class DocumentSnapshotTests
         string thirdLine = snapshot.GetLineText(2);
 
         // Assert
-        Assert.AreEqual(3, lineCount);
-        Assert.AreEqual("alpha\r\nbeta\r\ngamma", text);
-        Assert.AreEqual("alpha", firstLine);
-        Assert.AreEqual("beta", secondLine);
-        Assert.AreEqual("gamma", thirdLine);
+        Assert.Equal(3, lineCount);
+        Assert.Equal("alpha\r\nbeta\r\ngamma", text);
+        Assert.Equal("alpha", firstLine);
+        Assert.Equal("beta", secondLine);
+        Assert.Equal("gamma", thirdLine);
     }
 
     #endregion Constructor tests
 
     #region GetLineText tests
 
-    [Test]
+    [Fact]
     public void DocumentSnaphot_Should_Have_CorrectLineText()
     {
         TextDocument document = new TextDocument();
@@ -85,12 +83,12 @@ public class DocumentSnapshotTests
 
         DocumentSnapshot documentSnaphot = new DocumentSnapshot(document);
 
-        Assert.AreEqual("puppy", documentSnaphot.GetLineText(0));
-        Assert.AreEqual("pussy", documentSnaphot.GetLineText(1));
-        Assert.AreEqual("birdie", documentSnaphot.GetLineText(2));
+        Assert.Equal("puppy", documentSnaphot.GetLineText(0));
+        Assert.Equal("pussy", documentSnaphot.GetLineText(1));
+        Assert.Equal("birdie", documentSnaphot.GetLineText(2));
     }
 
-    [Test]
+    [Fact]
     public void GetLineText_Should_Throw_When_LineIndex_Is_Negative()
     {
         TextDocument document = new TextDocument();
@@ -101,7 +99,7 @@ public class DocumentSnapshotTests
         Assert.Throws<ArgumentOutOfRangeException>(() => snapshot.GetLineText(-1));
     }
 
-    [Test]
+    [Fact]
     public void GetLineText_Should_Throw_When_LineIndex_Equals_LineCount()
     {
         TextDocument document = new TextDocument();
@@ -112,7 +110,7 @@ public class DocumentSnapshotTests
         Assert.Throws<ArgumentOutOfRangeException>(() => snapshot.GetLineText(3));
     }
 
-    [Test]
+    [Fact]
     public void GetLineText_Should_Throw_When_LineIndex_Exceeds_LineCount()
     {
         TextDocument document = new TextDocument();
@@ -127,7 +125,7 @@ public class DocumentSnapshotTests
 
     #region GetLineTextIncludingTerminator tests
 
-    [Test]
+    [Fact]
     public void DocumentSnaphot_Should_Have_CorrectLineText_Including_Terminator()
     {
         TextDocument document = new TextDocument();
@@ -135,12 +133,12 @@ public class DocumentSnapshotTests
 
         DocumentSnapshot documentSnaphot = new DocumentSnapshot(document);
 
-        Assert.AreEqual("puppy\n", documentSnaphot.GetLineTextIncludingTerminator(0));
-        Assert.AreEqual("pussy\n", documentSnaphot.GetLineTextIncludingTerminator(1));
-        Assert.AreEqual("birdie", documentSnaphot.GetLineTextIncludingTerminator(2));
+        Assert.Equal("puppy\n", documentSnaphot.GetLineTextIncludingTerminator(0));
+        Assert.Equal("pussy\n", documentSnaphot.GetLineTextIncludingTerminator(1));
+        Assert.Equal("birdie", documentSnaphot.GetLineTextIncludingTerminator(2));
     }
 
-    [Test]
+    [Fact]
     public void DocumentSnaphot_Should_Have_Correct_Line_Text_Including_Terminator_CR_LF()
     {
         TextDocument document = new TextDocument();
@@ -148,12 +146,12 @@ public class DocumentSnapshotTests
 
         DocumentSnapshot documentSnaphot = new DocumentSnapshot(document);
 
-        Assert.AreEqual("puppy\r\n", documentSnaphot.GetLineTextIncludingTerminator(0));
-        Assert.AreEqual("pussy\r\n", documentSnaphot.GetLineTextIncludingTerminator(1));
-        Assert.AreEqual("birdie", documentSnaphot.GetLineTextIncludingTerminator(2));
+        Assert.Equal("puppy\r\n", documentSnaphot.GetLineTextIncludingTerminator(0));
+        Assert.Equal("pussy\r\n", documentSnaphot.GetLineTextIncludingTerminator(1));
+        Assert.Equal("birdie", documentSnaphot.GetLineTextIncludingTerminator(2));
     }
 
-    [Test]
+    [Fact]
     public void GetLineTextIncludingTerminator_Should_Throw_When_LineIndex_Is_Negative()
     {
         TextDocument document = new TextDocument();
@@ -164,7 +162,7 @@ public class DocumentSnapshotTests
         Assert.Throws<ArgumentOutOfRangeException>(() => snapshot.GetLineTextIncludingTerminator(-1));
     }
 
-    [Test]
+    [Fact]
     public void GetLineTextIncludingTerminator_Should_Throw_When_LineIndex_Equals_LineCount()
     {
         TextDocument document = new TextDocument();
@@ -179,7 +177,7 @@ public class DocumentSnapshotTests
 
     #region GetLineTextIncludingTerminatorAsMemory tests
 
-    [Test]
+    [Fact]
     public void GetLineTextIncludingTerminatorAsMemory_Should_Return_Correct_Content()
     {
         TextDocument document = new TextDocument();
@@ -187,12 +185,12 @@ public class DocumentSnapshotTests
 
         DocumentSnapshot snapshot = new DocumentSnapshot(document);
 
-        Assert.AreEqual("puppy\n", snapshot.GetLineTextIncludingTerminatorAsMemory(0).ToString());
-        Assert.AreEqual("pussy\n", snapshot.GetLineTextIncludingTerminatorAsMemory(1).ToString());
-        Assert.AreEqual("birdie", snapshot.GetLineTextIncludingTerminatorAsMemory(2).ToString());
+        Assert.Equal("puppy\n", snapshot.GetLineTextIncludingTerminatorAsMemory(0).ToString());
+        Assert.Equal("pussy\n", snapshot.GetLineTextIncludingTerminatorAsMemory(1).ToString());
+        Assert.Equal("birdie", snapshot.GetLineTextIncludingTerminatorAsMemory(2).ToString());
     }
 
-    [Test]
+    [Fact]
     public void GetLineTextIncludingTerminatorAsMemory_Should_Throw_When_LineIndex_Is_Negative()
     {
         TextDocument document = new TextDocument();
@@ -203,7 +201,7 @@ public class DocumentSnapshotTests
         Assert.Throws<ArgumentOutOfRangeException>(() => snapshot.GetLineTextIncludingTerminatorAsMemory(-1));
     }
 
-    [Test]
+    [Fact]
     public void GetLineTextIncludingTerminatorAsMemory_Should_Throw_When_LineIndex_Equals_LineCount()
     {
         TextDocument document = new TextDocument();
@@ -218,7 +216,7 @@ public class DocumentSnapshotTests
 
     #region GetLineTerminator tests
 
-    [Test]
+    [Fact]
     public void DocumentSnaphot_Should_Have_Correct_Line_Terminators()
     {
         TextDocument document = new TextDocument();
@@ -226,12 +224,12 @@ public class DocumentSnapshotTests
 
         DocumentSnapshot documentSnaphot = new DocumentSnapshot(document);
 
-        Assert.AreEqual("\r\n", documentSnaphot.GetLineTerminator(0));
-        Assert.AreEqual("\r\n", documentSnaphot.GetLineTerminator(1));
-        Assert.AreEqual("", documentSnaphot.GetLineTerminator(2));
+        Assert.Equal("\r\n", documentSnaphot.GetLineTerminator(0));
+        Assert.Equal("\r\n", documentSnaphot.GetLineTerminator(1));
+        Assert.Equal("", documentSnaphot.GetLineTerminator(2));
     }
 
-    [Test]
+    [Fact]
     public void GetLineTerminator_Should_Return_LF_For_LF_Document()
     {
         TextDocument document = new TextDocument();
@@ -239,12 +237,12 @@ public class DocumentSnapshotTests
 
         DocumentSnapshot snapshot = new DocumentSnapshot(document);
 
-        Assert.AreEqual("\n", snapshot.GetLineTerminator(0));
-        Assert.AreEqual("\n", snapshot.GetLineTerminator(1));
-        Assert.AreEqual("", snapshot.GetLineTerminator(2));
+        Assert.Equal("\n", snapshot.GetLineTerminator(0));
+        Assert.Equal("\n", snapshot.GetLineTerminator(1));
+        Assert.Equal("", snapshot.GetLineTerminator(2));
     }
 
-    [Test]
+    [Fact]
     public void GetLineTerminator_Should_Throw_When_LineIndex_Is_Negative()
     {
         TextDocument document = new TextDocument();
@@ -255,7 +253,7 @@ public class DocumentSnapshotTests
         Assert.Throws<ArgumentOutOfRangeException>(() => snapshot.GetLineTerminator(-1));
     }
 
-    [Test]
+    [Fact]
     public void GetLineTerminator_Should_Throw_When_LineIndex_Equals_LineCount()
     {
         TextDocument document = new TextDocument();
@@ -270,7 +268,7 @@ public class DocumentSnapshotTests
 
     #region GetLineLength tests
 
-    [Test]
+    [Fact]
     public void DocumentSnaphot_Should_Have_Correct_Line_Len()
     {
         TextDocument document = new TextDocument();
@@ -278,12 +276,12 @@ public class DocumentSnapshotTests
 
         DocumentSnapshot documentSnaphot = new DocumentSnapshot(document);
 
-        Assert.AreEqual(5, documentSnaphot.GetLineLength(0));
-        Assert.AreEqual(5, documentSnaphot.GetLineLength(1));
-        Assert.AreEqual(6, documentSnaphot.GetLineLength(2));
+        Assert.Equal(5, documentSnaphot.GetLineLength(0));
+        Assert.Equal(5, documentSnaphot.GetLineLength(1));
+        Assert.Equal(6, documentSnaphot.GetLineLength(2));
     }
 
-    [Test]
+    [Fact]
     public void GetLineLength_Should_Throw_When_LineIndex_Is_Negative()
     {
         TextDocument document = new TextDocument();
@@ -294,7 +292,7 @@ public class DocumentSnapshotTests
         Assert.Throws<ArgumentOutOfRangeException>(() => snapshot.GetLineLength(-1));
     }
 
-    [Test]
+    [Fact]
     public void GetLineLength_Should_Throw_When_LineIndex_Equals_LineCount()
     {
         TextDocument document = new TextDocument();
@@ -309,7 +307,7 @@ public class DocumentSnapshotTests
 
     #region GetTotalLineLength tests
 
-    [Test]
+    [Fact]
     public void DocumentSnaphot_Should_Have_Correct_Line_Total_Len()
     {
         TextDocument document = new TextDocument();
@@ -317,12 +315,12 @@ public class DocumentSnapshotTests
 
         DocumentSnapshot documentSnaphot = new DocumentSnapshot(document);
 
-        Assert.AreEqual(7, documentSnaphot.GetTotalLineLength(0));
-        Assert.AreEqual(7, documentSnaphot.GetTotalLineLength(1));
-        Assert.AreEqual(6, documentSnaphot.GetTotalLineLength(2));
+        Assert.Equal(7, documentSnaphot.GetTotalLineLength(0));
+        Assert.Equal(7, documentSnaphot.GetTotalLineLength(1));
+        Assert.Equal(6, documentSnaphot.GetTotalLineLength(2));
     }
 
-    [Test]
+    [Fact]
     public void GetTotalLineLength_Should_Throw_When_LineIndex_Is_Negative()
     {
         TextDocument document = new TextDocument();
@@ -333,7 +331,7 @@ public class DocumentSnapshotTests
         Assert.Throws<ArgumentOutOfRangeException>(() => snapshot.GetTotalLineLength(-1));
     }
 
-    [Test]
+    [Fact]
     public void GetTotalLineLength_Should_Throw_When_LineIndex_Equals_LineCount()
     {
         TextDocument document = new TextDocument();
@@ -348,7 +346,7 @@ public class DocumentSnapshotTests
 
     #region GetText tests
 
-    [Test]
+    [Fact]
     public void GetText_Should_Return_Full_Document_Text()
     {
         TextDocument document = new TextDocument();
@@ -356,24 +354,24 @@ public class DocumentSnapshotTests
 
         DocumentSnapshot snapshot = new DocumentSnapshot(document);
 
-        Assert.AreEqual("puppy\npussy\nbirdie", snapshot.GetText());
+        Assert.Equal("puppy\npussy\nbirdie", snapshot.GetText());
     }
 
-    [Test]
+    [Fact]
     public void GetText_Should_Return_Empty_String_For_Empty_Document()
     {
         TextDocument document = new TextDocument();
 
         DocumentSnapshot snapshot = new DocumentSnapshot(document);
 
-        Assert.AreEqual("", snapshot.GetText());
+        Assert.Equal("", snapshot.GetText());
     }
 
     #endregion GetText tests
 
     #region RemoveLines validation tests
 
-    [Test]
+    [Fact]
     public void RemoveLines_Should_Throw_When_StartLine_Is_Negative()
     {
         TextDocument document = new TextDocument();
@@ -384,7 +382,7 @@ public class DocumentSnapshotTests
         Assert.Throws<ArgumentOutOfRangeException>(() => snapshot.RemoveLines(-1, 0));
     }
 
-    [Test]
+    [Fact]
     public void RemoveLines_Should_Throw_When_EndLine_Is_Less_Than_StartLine()
     {
         TextDocument document = new TextDocument();
@@ -395,7 +393,7 @@ public class DocumentSnapshotTests
         Assert.Throws<ArgumentOutOfRangeException>(() => snapshot.RemoveLines(2, 1));
     }
 
-    [Test]
+    [Fact]
     public void RemoveLines_Should_Throw_When_EndLine_Equals_LineCount()
     {
         TextDocument document = new TextDocument();
@@ -406,7 +404,7 @@ public class DocumentSnapshotTests
         Assert.Throws<ArgumentOutOfRangeException>(() => snapshot.RemoveLines(0, 4));
     }
 
-    [Test]
+    [Fact]
     public void RemoveLines_Should_Throw_When_EndLine_Exceeds_LineCount()
     {
         TextDocument document = new TextDocument();
@@ -417,7 +415,7 @@ public class DocumentSnapshotTests
         Assert.Throws<ArgumentOutOfRangeException>(() => snapshot.RemoveLines(0, 100));
     }
 
-    [Test]
+    [Fact]
     public void RemoveLines_Should_Throw_When_Both_Parameters_Are_Negative()
     {
         TextDocument document = new TextDocument();
@@ -432,7 +430,7 @@ public class DocumentSnapshotTests
 
     #region RemoveLines functional tests
 
-    [Test]
+    [Fact]
     public void DocumentSnapshot_Should_Have_Correct_Line_Count_After_Remove_All_Lines()
     {
         TextDocument document = new TextDocument();
@@ -442,10 +440,10 @@ public class DocumentSnapshotTests
 
         documentSnaphot.RemoveLines(0, 3);
 
-        Assert.AreEqual(0, documentSnaphot.LineCount);
+        Assert.Equal(0, documentSnaphot.LineCount);
     }
 
-    [Test]
+    [Fact]
     public void DocumentSnapshot_Should_Have_Correct_Line_Count_After_Remove_First_Line()
     {
         TextDocument document = new TextDocument();
@@ -455,10 +453,10 @@ public class DocumentSnapshotTests
 
         documentSnaphot.RemoveLines(0, 0);
 
-        Assert.AreEqual(3, documentSnaphot.LineCount);
+        Assert.Equal(3, documentSnaphot.LineCount);
     }
 
-    [Test]
+    [Fact]
     public void DocumentSnapshot_Should_Have_Correct_Line_Count_After_Remove_Two_First_Lines()
     {
         TextDocument document = new TextDocument();
@@ -468,10 +466,10 @@ public class DocumentSnapshotTests
 
         documentSnaphot.RemoveLines(0, 1);
 
-        Assert.AreEqual(2, documentSnaphot.LineCount);
+        Assert.Equal(2, documentSnaphot.LineCount);
     }
 
-    [Test]
+    [Fact]
     public void DocumentSnapshot_Should_Have_Correct_Line_Count_After_Remove_Last_Line()
     {
         TextDocument document = new TextDocument();
@@ -481,10 +479,10 @@ public class DocumentSnapshotTests
 
         documentSnaphot.RemoveLines(3, 3);
 
-        Assert.AreEqual(3, documentSnaphot.LineCount);
+        Assert.Equal(3, documentSnaphot.LineCount);
     }
 
-    [Test]
+    [Fact]
     public void RemoveLines_Should_Remove_Middle_Lines_And_Preserve_Surrounding()
     {
         TextDocument document = new TextDocument();
@@ -495,10 +493,10 @@ public class DocumentSnapshotTests
         // Remove bravo and charlie (lines 1-2)
         snapshot.RemoveLines(1, 2);
 
-        Assert.AreEqual(3, snapshot.LineCount);
+        Assert.Equal(3, snapshot.LineCount);
     }
 
-    [Test]
+    [Fact]
     public void RemoveLines_Should_Remove_Single_Middle_Line()
     {
         TextDocument document = new TextDocument();
@@ -509,10 +507,10 @@ public class DocumentSnapshotTests
         // Remove charlie (line 2)
         snapshot.RemoveLines(2, 2);
 
-        Assert.AreEqual(4, snapshot.LineCount);
+        Assert.Equal(4, snapshot.LineCount);
     }
 
-    [Test]
+    [Fact]
     public void RemoveLines_Should_Handle_Sequential_Removals()
     {
         TextDocument document = new TextDocument();
@@ -522,14 +520,14 @@ public class DocumentSnapshotTests
 
         // Remove last line first
         snapshot.RemoveLines(3, 3);
-        Assert.AreEqual(3, snapshot.LineCount);
+        Assert.Equal(3, snapshot.LineCount);
 
         // Remove first line
         snapshot.RemoveLines(0, 0);
-        Assert.AreEqual(2, snapshot.LineCount);
+        Assert.Equal(2, snapshot.LineCount);
     }
 
-    [Test]
+    [Fact]
     public void RemoveLines_Should_Throw_After_All_Lines_Removed()
     {
         TextDocument document = new TextDocument();
@@ -538,13 +536,13 @@ public class DocumentSnapshotTests
         DocumentSnapshot snapshot = new DocumentSnapshot(document);
 
         snapshot.RemoveLines(0, 1);
-        Assert.AreEqual(0, snapshot.LineCount);
+        Assert.Equal(0, snapshot.LineCount);
 
         // Any further removal should throw since there are no lines left
         Assert.Throws<ArgumentOutOfRangeException>(() => snapshot.RemoveLines(0, 0));
     }
 
-    [Test]
+    [Fact]
     public void RemoveLines_Should_Throw_When_StartLine_Equals_LineCount_After_Prior_Removal()
     {
         TextDocument document = new TextDocument();
@@ -554,7 +552,7 @@ public class DocumentSnapshotTests
 
         // Remove last line, leaving 2 lines (indices 0-1)
         snapshot.RemoveLines(2, 2);
-        Assert.AreEqual(2, snapshot.LineCount);
+        Assert.Equal(2, snapshot.LineCount);
 
         // startLine=2 is now out of bounds
         Assert.Throws<ArgumentOutOfRangeException>(() => snapshot.RemoveLines(2, 2));
@@ -564,7 +562,7 @@ public class DocumentSnapshotTests
 
     #region Accessor validation after RemoveLines tests
 
-    [Test]
+    [Fact]
     public void GetLineText_Should_Throw_After_All_Lines_Removed()
     {
         TextDocument document = new TextDocument();
@@ -577,7 +575,7 @@ public class DocumentSnapshotTests
         Assert.Throws<ArgumentOutOfRangeException>(() => snapshot.GetLineText(0));
     }
 
-    [Test]
+    [Fact]
     public void GetLineLength_Should_Throw_After_All_Lines_Removed()
     {
         TextDocument document = new TextDocument();
@@ -590,7 +588,7 @@ public class DocumentSnapshotTests
         Assert.Throws<ArgumentOutOfRangeException>(() => snapshot.GetLineLength(0));
     }
 
-    [Test]
+    [Fact]
     public void GetTotalLineLength_Should_Throw_After_All_Lines_Removed()
     {
         TextDocument document = new TextDocument();
@@ -603,7 +601,7 @@ public class DocumentSnapshotTests
         Assert.Throws<ArgumentOutOfRangeException>(() => snapshot.GetTotalLineLength(0));
     }
 
-    [Test]
+    [Fact]
     public void GetLineTerminator_Should_Throw_After_All_Lines_Removed()
     {
         TextDocument document = new TextDocument();
@@ -616,7 +614,7 @@ public class DocumentSnapshotTests
         Assert.Throws<ArgumentOutOfRangeException>(() => snapshot.GetLineTerminator(0));
     }
 
-    [Test]
+    [Fact]
     public void GetLineTextIncludingTerminator_Should_Throw_After_All_Lines_Removed()
     {
         TextDocument document = new TextDocument();
@@ -629,7 +627,7 @@ public class DocumentSnapshotTests
         Assert.Throws<ArgumentOutOfRangeException>(() => snapshot.GetLineTextIncludingTerminator(0));
     }
 
-    [Test]
+    [Fact]
     public void GetLineTextIncludingTerminatorAsMemory_Should_Throw_After_All_Lines_Removed()
     {
         TextDocument document = new TextDocument();
@@ -646,7 +644,7 @@ public class DocumentSnapshotTests
 
     #region Edge case tests
 
-    [Test]
+    [Fact]
     public void GetLineText_Should_Return_Empty_String_For_Empty_Line()
     {
         TextDocument document = new TextDocument();
@@ -654,10 +652,10 @@ public class DocumentSnapshotTests
 
         DocumentSnapshot snapshot = new DocumentSnapshot(document);
 
-        Assert.AreEqual("", snapshot.GetLineText(1));
+        Assert.Equal("", snapshot.GetLineText(1));
     }
 
-    [Test]
+    [Fact]
     public void GetLineTerminator_Should_Return_Empty_For_Last_Line_Without_Terminator()
     {
         TextDocument document = new TextDocument();
@@ -665,10 +663,10 @@ public class DocumentSnapshotTests
 
         DocumentSnapshot snapshot = new DocumentSnapshot(document);
 
-        Assert.AreEqual("", snapshot.GetLineTerminator(1));
+        Assert.Equal("", snapshot.GetLineTerminator(1));
     }
 
-    [Test]
+    [Fact]
     public void GetLineLength_Should_Return_Zero_For_Empty_Line()
     {
         TextDocument document = new TextDocument();
@@ -676,10 +674,10 @@ public class DocumentSnapshotTests
 
         DocumentSnapshot snapshot = new DocumentSnapshot(document);
 
-        Assert.AreEqual(0, snapshot.GetLineLength(1));
+        Assert.Equal(0, snapshot.GetLineLength(1));
     }
 
-    [Test]
+    [Fact]
     public void GetTotalLineLength_Should_Include_Terminator_For_Empty_Line()
     {
         TextDocument document = new TextDocument();
@@ -688,10 +686,10 @@ public class DocumentSnapshotTests
         DocumentSnapshot snapshot = new DocumentSnapshot(document);
 
         // Empty line still has the \n terminator, so TotalLength = 1
-        Assert.AreEqual(1, snapshot.GetTotalLineLength(1));
+        Assert.Equal(1, snapshot.GetTotalLineLength(1));
     }
 
-    [Test]
+    [Fact]
     public void Single_Line_Document_Should_Have_Correct_Line_Properties()
     {
         TextDocument document = new TextDocument();
@@ -699,15 +697,15 @@ public class DocumentSnapshotTests
 
         DocumentSnapshot snapshot = new DocumentSnapshot(document);
 
-        Assert.AreEqual(1, snapshot.LineCount);
-        Assert.AreEqual("hello", snapshot.GetLineText(0));
-        Assert.AreEqual("hello", snapshot.GetLineTextIncludingTerminator(0));
-        Assert.AreEqual("", snapshot.GetLineTerminator(0));
-        Assert.AreEqual(5, snapshot.GetLineLength(0));
-        Assert.AreEqual(5, snapshot.GetTotalLineLength(0));
+        Assert.Equal(1, snapshot.LineCount);
+        Assert.Equal("hello", snapshot.GetLineText(0));
+        Assert.Equal("hello", snapshot.GetLineTextIncludingTerminator(0));
+        Assert.Equal("", snapshot.GetLineTerminator(0));
+        Assert.Equal(5, snapshot.GetLineLength(0));
+        Assert.Equal(5, snapshot.GetTotalLineLength(0));
     }
 
-    [Test]
+    [Fact]
     public void Document_With_Trailing_Newline_Should_Have_Empty_Last_Line()
     {
         TextDocument document = new TextDocument();
@@ -715,14 +713,14 @@ public class DocumentSnapshotTests
 
         DocumentSnapshot snapshot = new DocumentSnapshot(document);
 
-        Assert.AreEqual(2, snapshot.LineCount);
-        Assert.AreEqual("alpha", snapshot.GetLineText(0));
-        Assert.AreEqual("", snapshot.GetLineText(1));
+        Assert.Equal(2, snapshot.LineCount);
+        Assert.Equal("alpha", snapshot.GetLineText(0));
+        Assert.Equal("", snapshot.GetLineText(1));
     }
 
     #endregion Edge case tests
 
-    [Test]
+    [Fact]
     public void GetLineMembers_ShouldReturnExpectedValues_ForLineWithTerminator()
     {
         // Arrange
@@ -738,15 +736,15 @@ public class DocumentSnapshotTests
         int totalLineLength = snapshot.GetTotalLineLength(0);
 
         // Assert
-        Assert.AreEqual("alpha", lineText);
-        Assert.AreEqual("alpha\r\n", lineTextIncludingTerminator);
-        Assert.AreEqual("alpha\r\n", lineMemoryIncludingTerminator.ToString());
-        Assert.AreEqual("\r\n", terminator);
-        Assert.AreEqual(5, lineLength);
-        Assert.AreEqual(7, totalLineLength);
+        Assert.Equal("alpha", lineText);
+        Assert.Equal("alpha\r\n", lineTextIncludingTerminator);
+        Assert.Equal("alpha\r\n", lineMemoryIncludingTerminator.ToString());
+        Assert.Equal("\r\n", terminator);
+        Assert.Equal(5, lineLength);
+        Assert.Equal(7, totalLineLength);
     }
 
-    [Test]
+    [Fact]
     public void GetLineMembers_ShouldReturnExpectedValues_ForLastLineWithoutTerminator()
     {
         // Arrange
@@ -762,15 +760,15 @@ public class DocumentSnapshotTests
         int totalLineLength = snapshot.GetTotalLineLength(2);
 
         // Assert
-        Assert.AreEqual("gamma", lineText);
-        Assert.AreEqual("gamma", lineTextIncludingTerminator);
-        Assert.AreEqual("gamma", lineMemoryIncludingTerminator.ToString());
-        Assert.AreEqual(string.Empty, terminator);
-        Assert.AreEqual(5, lineLength);
-        Assert.AreEqual(5, totalLineLength);
+        Assert.Equal("gamma", lineText);
+        Assert.Equal("gamma", lineTextIncludingTerminator);
+        Assert.Equal("gamma", lineMemoryIncludingTerminator.ToString());
+        Assert.Equal(string.Empty, terminator);
+        Assert.Equal(5, lineLength);
+        Assert.Equal(5, totalLineLength);
     }
 
-    [Test]
+    [Fact]
     public void RemoveLines_ShouldRemoveInclusiveRange_AndUpdateLineCount()
     {
         // Arrange
@@ -785,12 +783,12 @@ public class DocumentSnapshotTests
         string secondRemainingLine = snapshot.GetLineText(1);
 
         // Assert
-        Assert.AreEqual(2, lineCount);
-        Assert.AreEqual("line1", firstRemainingLine);
-        Assert.AreEqual("line4", secondRemainingLine);
+        Assert.Equal(2, lineCount);
+        Assert.Equal("line1", firstRemainingLine);
+        Assert.Equal("line4", secondRemainingLine);
     }
 
-    [Test]
+    [Fact]
     public void Update_WithNullChangeArgs_ShouldRecomputeAllLineRanges()
     {
         // Arrange
@@ -809,14 +807,14 @@ public class DocumentSnapshotTests
         string thirdLine = snapshot.GetLineText(2);
 
         // Assert
-        Assert.AreEqual(3, lineCount);
-        Assert.AreEqual("first\r\nsecond\r\nthird", text);
-        Assert.AreEqual("first", firstLine);
-        Assert.AreEqual("second", secondLine);
-        Assert.AreEqual("third", thirdLine);
+        Assert.Equal(3, lineCount);
+        Assert.Equal("first\r\nsecond\r\nthird", text);
+        Assert.Equal("first", firstLine);
+        Assert.Equal("second", secondLine);
+        Assert.Equal("third", thirdLine);
     }
 
-    [Test]
+    [Fact]
     public void Update_WithSingleLineChange_ShouldRecalculateOffsetsUsingOffsetChangeMap()
     {
         // Arrange
@@ -838,17 +836,17 @@ public class DocumentSnapshotTests
         int secondLineTotalLength = snapshot.GetTotalLineLength(1);
 
         // Assert
-        Assert.AreEqual(3, lineCount);
-        Assert.AreEqual("aXYZb\r\ncd\r\nef", fullText);
-        Assert.AreEqual("aXYZb", firstLine);
-        Assert.AreEqual("cd", secondLine);
-        Assert.AreEqual("ef", thirdLine);
-        Assert.AreEqual("cd\r\n", secondLineWithTerminator);
-        Assert.AreEqual(5, firstLineLength);
-        Assert.AreEqual(4, secondLineTotalLength);
+        Assert.Equal(3, lineCount);
+        Assert.Equal("aXYZb\r\ncd\r\nef", fullText);
+        Assert.Equal("aXYZb", firstLine);
+        Assert.Equal("cd", secondLine);
+        Assert.Equal("ef", thirdLine);
+        Assert.Equal("cd\r\n", secondLineWithTerminator);
+        Assert.Equal(5, firstLineLength);
+        Assert.Equal(4, secondLineTotalLength);
     }
 
-    [Test]
+    [Fact]
     public void Update_WithLineCountChange_ShouldRecomputeAllLineRanges()
     {
         // Arrange
@@ -867,14 +865,14 @@ public class DocumentSnapshotTests
         string thirdLine = snapshot.GetLineText(2);
 
         // Assert
-        Assert.AreEqual(3, lineCount);
-        Assert.AreEqual("ab\r\nxx\r\ncd", fullText);
-        Assert.AreEqual("ab", firstLine);
-        Assert.AreEqual("xx", secondLine);
-        Assert.AreEqual("cd", thirdLine);
+        Assert.Equal(3, lineCount);
+        Assert.Equal("ab\r\nxx\r\ncd", fullText);
+        Assert.Equal("ab", firstLine);
+        Assert.Equal("xx", secondLine);
+        Assert.Equal("cd", thirdLine);
     }
 
-    [Test]
+    [Fact]
     public void Update_AfterRemovingNewline_ShouldRecomputeAllLineRanges_WhenLineCountShrinks()
     {
         // Arrange
@@ -892,10 +890,10 @@ public class DocumentSnapshotTests
         string secondLine = snapshot.GetLineText(1);
 
         // Assert
-        Assert.AreEqual(2, lineCount);
-        Assert.AreEqual("abcd\r\nef", fullText);
-        Assert.AreEqual("abcd", firstLine);
-        Assert.AreEqual("ef", secondLine);
+        Assert.Equal(2, lineCount);
+        Assert.Equal("abcd\r\nef", fullText);
+        Assert.Equal("abcd", firstLine);
+        Assert.Equal("ef", secondLine);
     }
 
     private static DocumentChangeEventArgs CaptureInsertChange(TextDocument document, int offset, string text)
@@ -912,7 +910,7 @@ public class DocumentSnapshotTests
             document.Changed -= recorder.OnDocumentChanged;
         }
 
-        Assert.IsNotNull(recorder.LastChange);
+        Assert.NotNull(recorder.LastChange);
         return recorder.LastChange;
     }
 
@@ -930,7 +928,7 @@ public class DocumentSnapshotTests
             document.Changed -= recorder.OnDocumentChanged;
         }
 
-        Assert.IsNotNull(recorder.LastChange);
+        Assert.NotNull(recorder.LastChange);
         return recorder.LastChange;
     }
 

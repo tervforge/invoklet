@@ -16,28 +16,26 @@
 // OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 // DEALINGS IN THE SOFTWARE.
 
-using Avalonia.Headless.NUnit;
+using Avalonia.Headless.XUnit;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
 using AvaloniaEdit.Snippets;
-using NUnit.Framework;
-using Assert = NUnit.Framework.Legacy.ClassicAssert;
+using Xunit;
 
 namespace AvaloniaEdit.Tests.Snippets;
 
-[TestFixture]
 public class InsertionContextTests
 {
     #region Constructor tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Constructor_ShouldThrow_When_TextAreaIsNull()
     {
         // act & assert
         Assert.Throws<ArgumentNullException>(() => new InsertionContext(null, 0));
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Constructor_ShouldSetTextAreaProperty()
     {
         // arrange
@@ -47,10 +45,10 @@ public class InsertionContextTests
         var context = new InsertionContext(textArea, 0);
 
         // assert
-        Assert.AreSame(textArea, context.TextArea);
+        Assert.Same(textArea, context.TextArea);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Constructor_ShouldSetDocumentProperty()
     {
         // arrange
@@ -60,10 +58,10 @@ public class InsertionContextTests
         var context = new InsertionContext(textArea, 0);
 
         // assert
-        Assert.AreSame(textArea.Document, context.Document);
+        Assert.Same(textArea.Document, context.Document);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Constructor_ShouldSetInsertionPosition()
     {
         // arrange
@@ -73,10 +71,10 @@ public class InsertionContextTests
         var context = new InsertionContext(textArea, 3);
 
         // assert
-        Assert.AreEqual(3, context.InsertionPosition);
+        Assert.Equal(3, context.InsertionPosition);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Constructor_ShouldSetStartPosition()
     {
         // arrange
@@ -86,10 +84,10 @@ public class InsertionContextTests
         var context = new InsertionContext(textArea, 3);
 
         // assert
-        Assert.AreEqual(3, context.StartPosition);
+        Assert.Equal(3, context.StartPosition);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Constructor_ShouldCaptureSelectedText()
     {
         // arrange
@@ -99,10 +97,10 @@ public class InsertionContextTests
         var context = new InsertionContext(textArea, 0);
 
         // assert
-        Assert.AreEqual("", context.SelectedText);
+        Assert.Equal("", context.SelectedText);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Constructor_ShouldSetTabFromOptions()
     {
         // arrange - default: ConvertTabsToSpaces = false, so Tab = "\t"
@@ -110,10 +108,10 @@ public class InsertionContextTests
         var context = new InsertionContext(textArea, 0);
 
         // assert
-        Assert.AreEqual("\t", context.Tab);
+        Assert.Equal("\t", context.Tab);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Constructor_ShouldSetTabToSpaces_When_ConvertTabsToSpaces()
     {
         // arrange
@@ -121,10 +119,10 @@ public class InsertionContextTests
         var context = new InsertionContext(textArea, 0);
 
         // assert
-        Assert.AreEqual("    ", context.Tab);
+        Assert.Equal("    ", context.Tab);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Constructor_ShouldCaptureIndentation_When_InsertedInIndentedLine()
     {
         // arrange - "    hello\n" with insertion at offset 4 (after the whitespace)
@@ -132,10 +130,10 @@ public class InsertionContextTests
         var context = new InsertionContext(textArea, 4);
 
         // assert - captures the whitespace before the insertion position on the same line
-        Assert.AreEqual("    ", context.Indentation);
+        Assert.Equal("    ", context.Indentation);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Constructor_ShouldCaptureEmptyIndentation_When_NoLeadingWhitespace()
     {
         // arrange
@@ -143,10 +141,10 @@ public class InsertionContextTests
         var context = new InsertionContext(textArea, 0);
 
         // assert
-        Assert.AreEqual("", context.Indentation);
+        Assert.Equal("", context.Indentation);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Constructor_ShouldSetLineTerminator_CrLf()
     {
         // arrange - document with \r\n line endings
@@ -154,10 +152,10 @@ public class InsertionContextTests
         var context = new InsertionContext(textArea, 0);
 
         // assert
-        Assert.AreEqual("\r\n", context.LineTerminator);
+        Assert.Equal("\r\n", context.LineTerminator);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Constructor_ShouldSetLineTerminator_Lf()
     {
         // arrange - document with \n line endings
@@ -165,14 +163,14 @@ public class InsertionContextTests
         var context = new InsertionContext(textArea, 0);
 
         // assert
-        Assert.AreEqual("\n", context.LineTerminator);
+        Assert.Equal("\n", context.LineTerminator);
     }
 
     #endregion Constructor tests
 
     #region InsertText - exception ordering tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_ShouldThrowInvalidOperationException_Before_ArgumentNullException()
     {
         // This test verifies the original exception precedence:
@@ -190,7 +188,7 @@ public class InsertionContextTests
         Assert.Throws<InvalidOperationException>(() => context.InsertText(null));
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_ShouldThrow_When_TextIsNull_And_StatusIsInsertion()
     {
         // arrange
@@ -201,7 +199,7 @@ public class InsertionContextTests
         Assert.Throws<ArgumentNullException>(() => context.InsertText(null));
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_ShouldThrow_When_StatusIsNotInsertion()
     {
         // arrange
@@ -219,7 +217,7 @@ public class InsertionContextTests
 
     #region InsertText - fast path tests (no special characters)
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_PlainText_ShouldInsertDirectly()
     {
         // arrange
@@ -230,11 +228,11 @@ public class InsertionContextTests
         context.InsertText("hello world");
 
         // assert
-        Assert.AreEqual("hello world", textArea.Document.Text);
-        Assert.AreEqual(11, context.InsertionPosition);
+        Assert.Equal("hello world", textArea.Document.Text);
+        Assert.Equal(11, context.InsertionPosition);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_PlainText_ShouldInsertAtMiddleOfDocument()
     {
         // arrange
@@ -245,11 +243,11 @@ public class InsertionContextTests
         context.InsertText(" ");
 
         // assert
-        Assert.AreEqual("hello world", textArea.Document.Text);
-        Assert.AreEqual(6, context.InsertionPosition);
+        Assert.Equal("hello world", textArea.Document.Text);
+        Assert.Equal(6, context.InsertionPosition);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_EmptyString_ShouldNotModifyDocument()
     {
         // arrange
@@ -260,11 +258,11 @@ public class InsertionContextTests
         context.InsertText("");
 
         // assert
-        Assert.AreEqual("hello", textArea.Document.Text);
-        Assert.AreEqual(5, context.InsertionPosition);
+        Assert.Equal("hello", textArea.Document.Text);
+        Assert.Equal(5, context.InsertionPosition);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_PlainText_ShouldInsertAtEndOfDocument()
     {
         // arrange
@@ -275,15 +273,15 @@ public class InsertionContextTests
         context.InsertText(" world");
 
         // assert
-        Assert.AreEqual("hello world", textArea.Document.Text);
-        Assert.AreEqual(11, context.InsertionPosition);
+        Assert.Equal("hello world", textArea.Document.Text);
+        Assert.Equal(11, context.InsertionPosition);
     }
 
     #endregion InsertText - fast path tests (no special characters)
 
     #region InsertText - tab replacement tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_SingleTab_ShouldReplaceWithTabString()
     {
         // arrange - default options: ConvertTabsToSpaces = false, so Tab = "\t"
@@ -294,11 +292,11 @@ public class InsertionContextTests
         context.InsertText("\t");
 
         // assert - Tab property is "\t" when ConvertTabsToSpaces is false
-        Assert.AreEqual("\t", textArea.Document.Text);
-        Assert.AreEqual(1, context.InsertionPosition);
+        Assert.Equal("\t", textArea.Document.Text);
+        Assert.Equal(1, context.InsertionPosition);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_Tab_ShouldReplaceWithSpaces_When_ConvertTabsToSpaces()
     {
         // arrange
@@ -309,11 +307,11 @@ public class InsertionContextTests
         context.InsertText("\t");
 
         // assert - Tab property should be "    " (4 spaces)
-        Assert.AreEqual("    ", textArea.Document.Text);
-        Assert.AreEqual(4, context.InsertionPosition);
+        Assert.Equal("    ", textArea.Document.Text);
+        Assert.Equal(4, context.InsertionPosition);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_MultipleTabs_ShouldReplaceEachWithTabString()
     {
         // arrange
@@ -324,11 +322,11 @@ public class InsertionContextTests
         context.InsertText("\t\t");
 
         // assert - each tab becomes "  " (2 spaces)
-        Assert.AreEqual("    ", textArea.Document.Text);
-        Assert.AreEqual(4, context.InsertionPosition);
+        Assert.Equal("    ", textArea.Document.Text);
+        Assert.Equal(4, context.InsertionPosition);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_TabSurroundedByText_ShouldReplaceTabOnly()
     {
         // arrange
@@ -339,15 +337,15 @@ public class InsertionContextTests
         context.InsertText("if\t(true)");
 
         // assert
-        Assert.AreEqual("if    (true)", textArea.Document.Text);
-        Assert.AreEqual(12, context.InsertionPosition);
+        Assert.Equal("if    (true)", textArea.Document.Text);
+        Assert.Equal(12, context.InsertionPosition);
     }
 
     #endregion InsertText - tab replacement tests
 
     #region InsertText - tab with newline characters tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_Tab_ShouldNormalizeNewlines_When_TabContainsLineFeed()
     {
         // arrange - create a TextArea with custom options that returns Tab with newline
@@ -357,8 +355,8 @@ public class InsertionContextTests
         string indent = context.Indentation;
 
         // Verify Tab contains newline
-        Assert.IsTrue(context.Tab.Contains('\n'));
-        Assert.AreEqual("  \n  ", context.Tab);
+        Assert.True(context.Tab.Contains('\n'));
+        Assert.Equal("  \n  ", context.Tab);
 
         // act - input text contains a tab character
         context.InsertText("x\ty");
@@ -366,10 +364,10 @@ public class InsertionContextTests
         // assert - tab should be replaced with Tab string, and its embedded newline normalized
         // Expected: "    " + "x" + "  " + term + indent + "  " + "y" + "code\n"
         string expected = "    x  " + term + indent + "  y" + "code\n";
-        Assert.AreEqual(expected, textArea.Document.Text);
+        Assert.Equal(expected, textArea.Document.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_Tab_ShouldNormalizeNewlines_When_TabContainsCarriageReturn()
     {
         // arrange
@@ -379,18 +377,18 @@ public class InsertionContextTests
         string indent = context.Indentation;
 
         // Verify Tab contains newline
-        Assert.IsTrue(context.Tab.Contains('\r'));
-        Assert.AreEqual("\t\r\t", context.Tab);
+        Assert.True(context.Tab.Contains('\r'));
+        Assert.Equal("\t\r\t", context.Tab);
 
         // act
         context.InsertText("a\tb");
 
         // assert - the \r in Tab should be normalized to term + indent
         string expected = "a\t" + term + indent + "\tb" + "start\n";
-        Assert.AreEqual(expected, textArea.Document.Text);
+        Assert.Equal(expected, textArea.Document.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_Tab_ShouldNormalizeNewlines_When_TabContainsCrLf()
     {
         // arrange
@@ -400,18 +398,18 @@ public class InsertionContextTests
         string indent = context.Indentation;
 
         // Verify Tab contains newline
-        Assert.IsTrue(context.Tab.Contains("\r\n"));
-        Assert.AreEqual("--\r\n++", context.Tab);
+        Assert.Contains("\r\n", context.Tab);
+        Assert.Equal("--\r\n++", context.Tab);
 
         // act
         context.InsertText("\t");
 
         // assert - the \r\n in Tab should be normalized to term + indent
         string expected = "    --" + term + indent + "++" + "\n";
-        Assert.AreEqual(expected, textArea.Document.Text);
+        Assert.Equal(expected, textArea.Document.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_MultipleTabs_ShouldNormalizeNewlines_When_TabContainsNewline()
     {
         // arrange
@@ -420,7 +418,7 @@ public class InsertionContextTests
         string term = context.LineTerminator;
         string indent = context.Indentation;
 
-        Assert.AreEqual(">\n<", context.Tab);
+        Assert.Equal(">\n<", context.Tab);
 
         // act - input contains multiple tabs
         context.InsertText("\t\t");
@@ -428,10 +426,10 @@ public class InsertionContextTests
         // assert - each tab's embedded newline should be normalized
         string expected = ">" + term + indent + "<"
                         + ">" + term + indent + "<";
-        Assert.AreEqual(expected, textArea.Document.Text);
+        Assert.Equal(expected, textArea.Document.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_TabWithSurroundingText_ShouldNormalizeEmbeddedNewlines()
     {
         // arrange
@@ -440,7 +438,7 @@ public class InsertionContextTests
         string term = context.LineTerminator;
         string indent = context.Indentation;
 
-        Assert.AreEqual(" [\n] ", context.Tab);
+        Assert.Equal(" [\n] ", context.Tab);
 
         // act
         context.InsertText("before\tmiddle\tafter");
@@ -450,10 +448,10 @@ public class InsertionContextTests
                         + term + indent + "] middle ["
                         + term + indent + "] after"
                         + "\n";
-        Assert.AreEqual(expected, textArea.Document.Text);
+        Assert.Equal(expected, textArea.Document.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_Tab_ShouldNormalizeMixedNewlines_When_TabContainsMultipleNewlineTypes()
     {
         // arrange
@@ -462,7 +460,7 @@ public class InsertionContextTests
         string term = context.LineTerminator;
         string indent = context.Indentation;
 
-        Assert.IsTrue(context.Tab.Contains('\r') || context.Tab.Contains('\n'));
+        Assert.True(context.Tab.Contains('\r') || context.Tab.Contains('\n'));
 
         // act
         context.InsertText("\t");
@@ -472,10 +470,10 @@ public class InsertionContextTests
                         + "b" + term + indent
                         + "c" + term + indent
                         + "d";
-        Assert.AreEqual(expected, textArea.Document.Text);
+        Assert.Equal(expected, textArea.Document.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_TabAndInputNewline_ShouldNormalizeBoth_When_TabContainsNewline()
     {
         // arrange
@@ -492,10 +490,10 @@ public class InsertionContextTests
                         + term + indent + "<<<"
                         + term + indent + "y"
                         + "\n";
-        Assert.AreEqual(expected, textArea.Document.Text);
+        Assert.Equal(expected, textArea.Document.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_CrLfBoundary_TabEndsWithCr_FollowedByLfInSource()
     {
         // The exact counterexample:
@@ -515,7 +513,7 @@ public class InsertionContextTests
         string term = context.LineTerminator;
         string indent = context.Indentation;
 
-        Assert.AreEqual("\r", context.Tab);
+        Assert.Equal("\r", context.Tab);
 
         // act
         context.InsertText("\t\n");
@@ -523,10 +521,10 @@ public class InsertionContextTests
         // assert - the \r from Tab expansion + \n from source text must form ONE CRLF,
         // producing exactly one LineTerminator + Indentation, not two
         string expected = term + indent;
-        Assert.AreEqual(expected, textArea.Document.Text);
+        Assert.Equal(expected, textArea.Document.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_CrLfBoundary_SourceEndsWithCr_FollowedByTabStartingWithLf()
     {
         // Another boundary case: source text ends with \r, Tab starts with \n.
@@ -539,7 +537,7 @@ public class InsertionContextTests
         string term = context.LineTerminator;
         string indent = context.Indentation;
 
-        Assert.AreEqual("\nX", context.Tab);
+        Assert.Equal("\nX", context.Tab);
 
         // act - "A\r" from source + "\nX" from Tab expansion + "B" from source
         context.InsertText("A\r\tB");
@@ -547,10 +545,10 @@ public class InsertionContextTests
         // assert - \r from source and \n from Tab expansion form one CRLF
         // Then "X" is literal, then "B"
         string expected = "A" + term + indent + "XB";
-        Assert.AreEqual(expected, textArea.Document.Text);
+        Assert.Equal(expected, textArea.Document.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_CrLfBoundary_TabEndsWithCr_FollowedByTabStartingWithCr()
     {
         // Boundary case between two consecutive tab expansions:
@@ -569,14 +567,14 @@ public class InsertionContextTests
 
         // assert - two standalone \r, each producing a newline
         string expected = term + indent + term + indent;
-        Assert.AreEqual(expected, textArea.Document.Text);
+        Assert.Equal(expected, textArea.Document.Text);
     }
 
     #endregion InsertText - tab with newline characters tests
 
     #region InsertText - newline normalization tests (\n)
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_LineFeed_ShouldReplaceWithLineTerminatorAndIndentation()
     {
         // arrange - document with \n line endings, insert at position after indentation
@@ -591,10 +589,10 @@ public class InsertionContextTests
 
         // assert - the existing "code\n" remains after the insertion point
         string expected = "    " + "line1" + term + indent + "line2" + "code\n";
-        Assert.AreEqual(expected, textArea.Document.Text);
+        Assert.Equal(expected, textArea.Document.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_MultipleLineFeeds_ShouldReplaceEach()
     {
         // arrange - insert at offset 0 of "start\n"
@@ -610,15 +608,15 @@ public class InsertionContextTests
         string inserted = "a" + term + indent
                         + "b" + term + indent
                         + "c";
-        Assert.AreEqual(inserted + "start\n", textArea.Document.Text);
-        Assert.AreEqual(inserted.Length, context.InsertionPosition);
+        Assert.Equal(inserted + "start\n", textArea.Document.Text);
+        Assert.Equal(inserted.Length, context.InsertionPosition);
     }
 
     #endregion InsertText - newline normalization tests (\n)
 
     #region InsertText - newline normalization tests (\r)
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_CarriageReturn_ShouldReplaceWithLineTerminatorAndIndentation()
     {
         // arrange
@@ -632,14 +630,14 @@ public class InsertionContextTests
 
         // assert - "start\n" remains after the insertion
         string inserted = "line1" + term + indent + "line2";
-        Assert.AreEqual(inserted + "start\n", textArea.Document.Text);
+        Assert.Equal(inserted + "start\n", textArea.Document.Text);
     }
 
     #endregion InsertText - newline normalization tests (\r)
 
     #region InsertText - newline normalization tests (\r\n)
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_CrLf_ShouldReplaceWithLineTerminatorAndIndentation()
     {
         // arrange
@@ -653,10 +651,10 @@ public class InsertionContextTests
 
         // assert - "start\n" remains after the insertion
         string inserted = "line1" + term + indent + "line2";
-        Assert.AreEqual(inserted + "start\n", textArea.Document.Text);
+        Assert.Equal(inserted + "start\n", textArea.Document.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_MultipleCrLf_ShouldReplaceEach()
     {
         // arrange
@@ -672,14 +670,14 @@ public class InsertionContextTests
         string inserted = "a" + term + indent
                         + "b" + term + indent
                         + "c";
-        Assert.AreEqual(inserted + "start\n", textArea.Document.Text);
+        Assert.Equal(inserted + "start\n", textArea.Document.Text);
     }
 
     #endregion InsertText - newline normalization tests (\r\n)
 
     #region InsertText - mixed newline tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_MixedNewlines_ShouldNormalizeAll()
     {
         // arrange
@@ -696,14 +694,14 @@ public class InsertionContextTests
                         + "b" + term + indent
                         + "c" + term + indent
                         + "d";
-        Assert.AreEqual(inserted + "start\n", textArea.Document.Text);
+        Assert.Equal(inserted + "start\n", textArea.Document.Text);
     }
 
     #endregion InsertText - mixed newline tests
 
     #region InsertText - mixed tabs and newlines tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_TabsAndNewlines_ShouldReplaceAll()
     {
         // arrange - use spaces for tabs so we can verify expansion
@@ -720,10 +718,10 @@ public class InsertionContextTests
         string inserted = tab + "if (true)"
                         + term + indent
                         + tab + tab + "return;";
-        Assert.AreEqual(inserted + "start\n", textArea.Document.Text);
+        Assert.Equal(inserted + "start\n", textArea.Document.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_TabImmediatelyBeforeNewline_ShouldReplaceBoth()
     {
         // arrange
@@ -738,10 +736,10 @@ public class InsertionContextTests
 
         // assert
         string expected = "x" + tab + term + indent + "y";
-        Assert.AreEqual(expected, textArea.Document.Text);
+        Assert.Equal(expected, textArea.Document.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_NewlineImmediatelyBeforeTab_ShouldReplaceBoth()
     {
         // arrange
@@ -756,14 +754,14 @@ public class InsertionContextTests
 
         // assert
         string expected = "x" + term + indent + tab + "y";
-        Assert.AreEqual(expected, textArea.Document.Text);
+        Assert.Equal(expected, textArea.Document.Text);
     }
 
     #endregion InsertText - mixed tabs and newlines tests
 
     #region InsertText - indentation preservation tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_ShouldPreserveIndentation_When_InsertedInIndentedLine()
     {
         // arrange - insert at end of "    hello" (offset 9), before the \n
@@ -771,7 +769,7 @@ public class InsertionContextTests
         var context = CreateContext(textArea, 9);
 
         // The indentation should be "    " (the leading whitespace of the line)
-        Assert.AreEqual("    ", context.Indentation);
+        Assert.Equal("    ", context.Indentation);
 
         string term = context.LineTerminator;
 
@@ -779,10 +777,10 @@ public class InsertionContextTests
         context.InsertText("\nworld");
 
         // assert - newline should include the indentation, then rest of document follows
-        Assert.AreEqual("    hello" + term + "    world\n", textArea.Document.Text);
+        Assert.Equal("    hello" + term + "    world\n", textArea.Document.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_ShouldUseEmptyIndentation_When_InsertedAtLineStart()
     {
         // arrange - insertion at the very start of a non-indented line
@@ -790,7 +788,7 @@ public class InsertionContextTests
         var context = CreateContext(textArea, 0);
 
         // No leading whitespace before position 0
-        Assert.AreEqual("", context.Indentation);
+        Assert.Equal("", context.Indentation);
 
         string term = context.LineTerminator;
 
@@ -798,14 +796,14 @@ public class InsertionContextTests
         context.InsertText("a\nb");
 
         // assert - no indentation added after the newline, "hello\n" remains
-        Assert.AreEqual("a" + term + "b" + "hello\n", textArea.Document.Text);
+        Assert.Equal("a" + term + "b" + "hello\n", textArea.Document.Text);
     }
 
     #endregion InsertText - indentation preservation tests
 
     #region InsertText - consecutive calls tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_MultipleConsecutiveCalls_ShouldAppendCorrectly()
     {
         // arrange
@@ -818,11 +816,11 @@ public class InsertionContextTests
         context.InsertText("world");
 
         // assert
-        Assert.AreEqual("hello world", textArea.Document.Text);
-        Assert.AreEqual(11, context.InsertionPosition);
+        Assert.Equal("hello world", textArea.Document.Text);
+        Assert.Equal(11, context.InsertionPosition);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_MultipleCallsWithNewlines_ShouldMaintainInsertionPosition()
     {
         // arrange
@@ -838,15 +836,15 @@ public class InsertionContextTests
 
         // assert
         string expectedFirstPart = "line1" + term + indent;
-        Assert.AreEqual(expectedFirstPart.Length, posAfterFirst);
-        Assert.AreEqual(expectedFirstPart + "line2", textArea.Document.Text);
+        Assert.Equal(expectedFirstPart.Length, posAfterFirst);
+        Assert.Equal(expectedFirstPart + "line2", textArea.Document.Text);
     }
 
     #endregion InsertText - consecutive calls tests
 
     #region InsertText - InsertionPosition tracking tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_InsertionPosition_ShouldAdvanceByInsertedLength_PlainText()
     {
         // arrange
@@ -858,10 +856,10 @@ public class InsertionContextTests
         context.InsertText("added");
 
         // assert
-        Assert.AreEqual(startPos + 5, context.InsertionPosition);
+        Assert.Equal(startPos + 5, context.InsertionPosition);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_InsertionPosition_ShouldAccountForExpandedTabs()
     {
         // arrange
@@ -872,10 +870,10 @@ public class InsertionContextTests
         context.InsertText("\t");
 
         // assert - tab expanded to 4 spaces
-        Assert.AreEqual(4, context.InsertionPosition);
+        Assert.Equal(4, context.InsertionPosition);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_InsertionPosition_ShouldAccountForExpandedNewlines()
     {
         // arrange
@@ -889,14 +887,14 @@ public class InsertionContextTests
 
         // assert
         int expectedLength = ("a" + term + indent + "b").Length;
-        Assert.AreEqual(4 + expectedLength, context.InsertionPosition);
+        Assert.Equal(4 + expectedLength, context.InsertionPosition);
     }
 
     #endregion InsertText - InsertionPosition tracking tests
 
     #region InsertText - edge case tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_OnlyNewline_ShouldInsertTerminatorAndIndentation()
     {
         // arrange
@@ -910,10 +908,10 @@ public class InsertionContextTests
 
         // assert - "code\n" remains after the insertion
         string expected = "    " + term + indent + "code\n";
-        Assert.AreEqual(expected, textArea.Document.Text);
+        Assert.Equal(expected, textArea.Document.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_OnlyTab_ShouldInsertTabString()
     {
         // arrange
@@ -924,11 +922,11 @@ public class InsertionContextTests
         context.InsertText("\t");
 
         // assert
-        Assert.AreEqual("   ", textArea.Document.Text);
-        Assert.AreEqual(3, context.InsertionPosition);
+        Assert.Equal("   ", textArea.Document.Text);
+        Assert.Equal(3, context.InsertionPosition);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_TrailingNewline_ShouldAppendTerminatorAndIndentation()
     {
         // arrange
@@ -942,11 +940,11 @@ public class InsertionContextTests
 
         // assert
         string expected = "hello" + term + indent;
-        Assert.AreEqual(expected, textArea.Document.Text);
-        Assert.AreEqual(expected.Length, context.InsertionPosition);
+        Assert.Equal(expected, textArea.Document.Text);
+        Assert.Equal(expected.Length, context.InsertionPosition);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_LeadingNewline_ShouldPrependTerminatorAndIndentation()
     {
         // arrange
@@ -960,10 +958,10 @@ public class InsertionContextTests
 
         // assert
         string expected = term + indent + "hello";
-        Assert.AreEqual(expected, textArea.Document.Text);
+        Assert.Equal(expected, textArea.Document.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_ConsecutiveNewlines_ShouldInsertMultipleTerminators()
     {
         // arrange - insert into empty document
@@ -979,10 +977,10 @@ public class InsertionContextTests
         string expected = "a" + term + indent
                               + term + indent
                         + "b";
-        Assert.AreEqual(expected, textArea.Document.Text);
+        Assert.Equal(expected, textArea.Document.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_ConsecutiveTabs_ShouldReplaceEachIndividually()
     {
         // arrange
@@ -993,11 +991,11 @@ public class InsertionContextTests
         context.InsertText("\t\t\t");
 
         // assert - three tabs, each expanded to 2 spaces
-        Assert.AreEqual("      ", textArea.Document.Text);
-        Assert.AreEqual(6, context.InsertionPosition);
+        Assert.Equal("      ", textArea.Document.Text);
+        Assert.Equal(6, context.InsertionPosition);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_CrWithoutLf_ShouldTreatAsSingleNewline()
     {
         // arrange - insert into empty document to avoid stale text confusion
@@ -1011,10 +1009,10 @@ public class InsertionContextTests
 
         // assert
         string expected = "a" + term + indent + "b";
-        Assert.AreEqual(expected, textArea.Document.Text);
+        Assert.Equal(expected, textArea.Document.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_CrLfAsUnitNotTwoNewlines()
     {
         // arrange - verify that \r\n produces exactly ONE newline, not two
@@ -1028,14 +1026,14 @@ public class InsertionContextTests
 
         // assert - should be exactly one line break
         string expected = "a" + term + indent + "b";
-        Assert.AreEqual(expected, textArea.Document.Text);
+        Assert.Equal(expected, textArea.Document.Text);
     }
 
     #endregion InsertText - edge case tests
 
     #region InsertText - document line terminator preservation tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_ShouldUseDocumentLineTerminator_CrLf()
     {
         // arrange - document with \r\n line endings
@@ -1043,38 +1041,38 @@ public class InsertionContextTests
         var context = CreateContext(textArea, 0);
 
         // The LineTerminator should be detected from the document
-        Assert.AreEqual("\r\n", context.LineTerminator);
+        Assert.Equal("\r\n", context.LineTerminator);
 
         // act
         context.InsertText("a\nb");
 
         // assert - the \n in the input should become \r\n in the output,
         // and the existing "hello\r\nworld" remains after the insertion
-        Assert.AreEqual("a\r\nb" + "hello\r\nworld", textArea.Document.Text);
+        Assert.Equal("a\r\nb" + "hello\r\nworld", textArea.Document.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_ShouldUseDocumentLineTerminator_Lf()
     {
         // arrange - document with \n line endings
         var textArea = CreateTextArea("hello\nworld");
         var context = CreateContext(textArea, 0);
 
-        Assert.AreEqual("\n", context.LineTerminator);
+        Assert.Equal("\n", context.LineTerminator);
 
         // act
         context.InsertText("a\r\nb");
 
         // assert - the \r\n in the input should become \n in the output,
         // and the existing "hello\nworld" remains after the insertion
-        Assert.AreEqual("a\nb" + "hello\nworld", textArea.Document.Text);
+        Assert.Equal("a\nb" + "hello\nworld", textArea.Document.Text);
     }
 
     #endregion InsertText - document line terminator preservation tests
 
     #region InsertText - large input tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_LargeInput_ShouldHandleCorrectly()
     {
         // arrange
@@ -1102,8 +1100,8 @@ public class InsertionContextTests
         string documentText = textArea.Document.Text;
 
         // Verify first and last lines are present
-        Assert.IsTrue(documentText.StartsWith("line0"));
-        Assert.IsTrue(documentText.EndsWith("line99"));
+        Assert.StartsWith("line0", documentText);
+        Assert.EndsWith("line99", documentText);
 
         // Verify line count: 100 lines of text means 99 newlines
         int terminatorCount = 0;
@@ -1113,14 +1111,14 @@ public class InsertionContextTests
             terminatorCount++;
             searchPos += term.Length;
         }
-        Assert.AreEqual(99, terminatorCount);
+        Assert.Equal(99, terminatorCount);
     }
 
     #endregion InsertText - large input tests
 
     #region InsertText - tab identity tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_TabEqualsLiteralTab_ShouldProduceCorrectResult()
     {
         // arrange - when ConvertTabsToSpaces is false, Tab == "\t"
@@ -1134,15 +1132,15 @@ public class InsertionContextTests
         context.InsertText("hello\tworld");
 
         // assert - tab is preserved as-is (identity replacement)
-        Assert.AreEqual("hello\tworld", textArea.Document.Text);
-        Assert.AreEqual(11, context.InsertionPosition);
+        Assert.Equal("hello\tworld", textArea.Document.Text);
+        Assert.Equal(11, context.InsertionPosition);
     }
 
     #endregion InsertText - tab identity tests
 
     #region InsertText - RunUpdate event observation tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_ShouldFireUpdateStartedAndFinished_ForPlainText()
     {
         // This test verifies that InsertText wraps its document operation
@@ -1161,11 +1159,11 @@ public class InsertionContextTests
         context.InsertText("hello");
 
         // assert - should have fired exactly one UpdateStarted/UpdateFinished pair
-        Assert.AreEqual(1, updateStartedCount);
-        Assert.AreEqual(1, updateFinishedCount);
+        Assert.Equal(1, updateStartedCount);
+        Assert.Equal(1, updateFinishedCount);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_ShouldFireUpdateStartedAndFinished_ForTextWithNewlines()
     {
         // arrange
@@ -1180,11 +1178,11 @@ public class InsertionContextTests
         context.InsertText("hello\nworld");
 
         // assert
-        Assert.AreEqual(1, updateStartedCount);
-        Assert.AreEqual(1, updateFinishedCount);
+        Assert.Equal(1, updateStartedCount);
+        Assert.Equal(1, updateFinishedCount);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_ShouldGroupAsOneUndoAction()
     {
         // Verifies the RunUpdate scope groups all changes into a single undo action.
@@ -1198,14 +1196,14 @@ public class InsertionContextTests
 
         // assert - one undo should revert the entire insertion
         textArea.Document.UndoStack.Undo();
-        Assert.AreEqual("", textArea.Document.Text);
+        Assert.Equal("", textArea.Document.Text);
     }
 
     #endregion InsertText - RunUpdate event observation tests
 
     #region InsertText - regression parity tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_ShouldProduceSameResult_AsOriginalForSimpleSnippet()
     {
         // This test verifies a realistic snippet insertion scenario:
@@ -1216,7 +1214,7 @@ public class InsertionContextTests
         // Insert at offset 4, which is after "    " indentation on line 1
         var context = CreateContext(textArea, 4);
 
-        Assert.AreEqual("    ", context.Indentation);
+        Assert.Equal("    ", context.Indentation);
         string term = context.LineTerminator;
         string indent = context.Indentation;
         string tab = context.Tab;
@@ -1231,10 +1229,10 @@ public class InsertionContextTests
                         + tab + "statement;" + term + indent
                         + "}"
                         + "\n";
-        Assert.AreEqual(expected, textArea.Document.Text);
+        Assert.Equal(expected, textArea.Document.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_ShouldProduceSameResult_ForMultipleTabsInLine()
     {
         // Simulates: "\t\tint x = 0;\n\t\tint y = 0;"
@@ -1253,14 +1251,14 @@ public class InsertionContextTests
         string expected = tab + tab + "int x = 0;"
                         + term + indent
                         + tab + tab + "int y = 0;";
-        Assert.AreEqual(expected, textArea.Document.Text);
+        Assert.Equal(expected, textArea.Document.Text);
     }
 
     #endregion InsertText - regression parity tests
 
     #region InsertText - StartPosition and anchor tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void InsertText_StartPosition_ShouldRemainAtOriginalOffset()
     {
         // arrange
@@ -1271,14 +1269,14 @@ public class InsertionContextTests
         context.InsertText("inserted text");
 
         // assert - StartPosition should still point to the beginning of the snippet
-        Assert.AreEqual(6, context.StartPosition);
+        Assert.Equal(6, context.StartPosition);
     }
 
     #endregion InsertText - StartPosition and anchor tests
 
     #region RegisterActiveElement tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void RegisterActiveElement_ShouldThrow_When_OwnerIsNull()
     {
         // arrange
@@ -1290,7 +1288,7 @@ public class InsertionContextTests
         Assert.Throws<ArgumentNullException>(() => context.RegisterActiveElement(null, element));
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void RegisterActiveElement_ShouldThrow_When_ElementIsNull()
     {
         // arrange
@@ -1302,7 +1300,7 @@ public class InsertionContextTests
         Assert.Throws<ArgumentNullException>(() => context.RegisterActiveElement(owner, null));
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void RegisterActiveElement_ShouldThrow_When_NotInInsertionStatus()
     {
         // arrange
@@ -1318,7 +1316,7 @@ public class InsertionContextTests
         Assert.Throws<InvalidOperationException>(() => context.RegisterActiveElement(owner, element));
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void RegisterActiveElement_ShouldSucceed_DuringInsertion()
     {
         // arrange
@@ -1331,10 +1329,10 @@ public class InsertionContextTests
         context.RegisterActiveElement(owner, element);
 
         // assert - element should be retrievable
-        Assert.AreSame(element, context.GetActiveElement(owner));
+        Assert.Same(element, context.GetActiveElement(owner));
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void RegisterActiveElement_ShouldThrow_When_DuplicateOwner()
     {
         // arrange
@@ -1354,7 +1352,7 @@ public class InsertionContextTests
 
     #region GetActiveElement tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void GetActiveElement_ShouldThrow_When_OwnerIsNull()
     {
         // arrange
@@ -1365,7 +1363,7 @@ public class InsertionContextTests
         Assert.Throws<ArgumentNullException>(() => context.GetActiveElement(null));
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void GetActiveElement_ShouldReturnNull_When_OwnerNotRegistered()
     {
         // arrange
@@ -1377,10 +1375,10 @@ public class InsertionContextTests
         var result = context.GetActiveElement(owner);
 
         // assert
-        Assert.IsNull(result);
+        Assert.Null(result);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void GetActiveElement_ShouldReturnRegisteredElement()
     {
         // arrange
@@ -1394,10 +1392,10 @@ public class InsertionContextTests
         var result = context.GetActiveElement(owner);
 
         // assert
-        Assert.AreSame(element, result);
+        Assert.Same(element, result);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void GetActiveElement_ShouldReturnCorrectElement_When_MultipleRegistered()
     {
         // arrange
@@ -1411,15 +1409,15 @@ public class InsertionContextTests
         context.RegisterActiveElement(owner2, element2);
 
         // act & assert
-        Assert.AreSame(element1, context.GetActiveElement(owner1));
-        Assert.AreSame(element2, context.GetActiveElement(owner2));
+        Assert.Same(element1, context.GetActiveElement(owner1));
+        Assert.Same(element2, context.GetActiveElement(owner2));
     }
 
     #endregion GetActiveElement tests
 
     #region ActiveElements property tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void ActiveElements_ShouldBeEmpty_Initially()
     {
         // arrange
@@ -1427,10 +1425,10 @@ public class InsertionContextTests
         var context = CreateContext(textArea, 0);
 
         // act & assert
-        Assert.IsFalse(context.ActiveElements.Any());
+        Assert.False(context.ActiveElements.Any());
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void ActiveElements_ShouldReturnRegisteredElements_InOrder()
     {
         // arrange
@@ -1447,16 +1445,16 @@ public class InsertionContextTests
         var elements = context.ActiveElements.ToList();
 
         // assert - should preserve insertion order
-        Assert.AreEqual(2, elements.Count);
-        Assert.AreSame(element1, elements[0]);
-        Assert.AreSame(element2, elements[1]);
+        Assert.Equal(2, elements.Count);
+        Assert.Same(element1, elements[0]);
+        Assert.Same(element2, elements[1]);
     }
 
     #endregion ActiveElements property tests
 
     #region RaiseInsertionCompleted tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void RaiseInsertionCompleted_ShouldThrow_When_NotInInsertionStatus()
     {
         // arrange
@@ -1469,7 +1467,7 @@ public class InsertionContextTests
         Assert.Throws<InvalidOperationException>(() => context.RaiseInsertionCompleted(EventArgs.Empty));
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void RaiseInsertionCompleted_ShouldCallOnInsertionCompleted_OnAllElements()
     {
         // arrange
@@ -1486,11 +1484,11 @@ public class InsertionContextTests
         context.RaiseInsertionCompleted(EventArgs.Empty);
 
         // assert
-        Assert.IsTrue(element1.InsertionCompletedCalled);
-        Assert.IsTrue(element2.InsertionCompletedCalled);
+        Assert.True(element1.InsertionCompletedCalled);
+        Assert.True(element2.InsertionCompletedCalled);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void RaiseInsertionCompleted_ShouldRaiseInsertionCompletedEvent()
     {
         // arrange
@@ -1503,10 +1501,10 @@ public class InsertionContextTests
         context.RaiseInsertionCompleted(EventArgs.Empty);
 
         // assert
-        Assert.IsTrue(eventRaised);
+        Assert.True(eventRaised);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void RaiseInsertionCompleted_ShouldAutoDeactivate_When_NoActiveElements()
     {
         // arrange - no elements registered
@@ -1524,11 +1522,11 @@ public class InsertionContextTests
         context.RaiseInsertionCompleted(EventArgs.Empty);
 
         // assert - should auto-deactivate with NoActiveElements reason
-        Assert.IsTrue(deactivatedRaised);
-        Assert.AreEqual(DeactivateReason.NoActiveElements, reason);
+        Assert.True(deactivatedRaised);
+        Assert.Equal(DeactivateReason.NoActiveElements, reason);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void RaiseInsertionCompleted_ShouldSetStartPosition_ViaWholeSnippetAnchor()
     {
         // arrange
@@ -1540,10 +1538,10 @@ public class InsertionContextTests
         context.RaiseInsertionCompleted(EventArgs.Empty);
 
         // assert - StartPosition should now be backed by the AnchorSegment
-        Assert.AreEqual(6, context.StartPosition);
+        Assert.Equal(6, context.StartPosition);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void RaiseInsertionCompleted_ShouldAcceptNullEventArgs()
     {
         // arrange
@@ -1561,15 +1559,15 @@ public class InsertionContextTests
         context.RaiseInsertionCompleted(null);
 
         // assert
-        Assert.IsTrue(eventRaised);
-        Assert.AreSame(EventArgs.Empty, receivedArgs);
+        Assert.True(eventRaised);
+        Assert.Same(EventArgs.Empty, receivedArgs);
     }
 
     #endregion RaiseInsertionCompleted tests
 
     #region Deactivate tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Deactivate_ShouldThrow_When_NotInInteractiveStatus()
     {
         // arrange - context is still in Insertion status
@@ -1581,7 +1579,7 @@ public class InsertionContextTests
             context.Deactivate(new SnippetEventArgs(DeactivateReason.Unknown)));
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Deactivate_ShouldCallDeactivate_OnAllElements()
     {
         // arrange
@@ -1599,13 +1597,13 @@ public class InsertionContextTests
         context.Deactivate(new SnippetEventArgs(DeactivateReason.EscapePressed));
 
         // assert
-        Assert.IsTrue(element1.DeactivateCalled);
-        Assert.IsTrue(element2.DeactivateCalled);
-        Assert.AreEqual(DeactivateReason.EscapePressed, element1.DeactivateArgs.Reason);
-        Assert.AreEqual(DeactivateReason.EscapePressed, element2.DeactivateArgs.Reason);
+        Assert.True(element1.DeactivateCalled);
+        Assert.True(element2.DeactivateCalled);
+        Assert.Equal(DeactivateReason.EscapePressed, element1.DeactivateArgs.Reason);
+        Assert.Equal(DeactivateReason.EscapePressed, element2.DeactivateArgs.Reason);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Deactivate_ShouldRaiseDeactivatedEvent()
     {
         // arrange
@@ -1628,11 +1626,11 @@ public class InsertionContextTests
         context.Deactivate(new SnippetEventArgs(DeactivateReason.ReturnPressed));
 
         // assert
-        Assert.IsTrue(deactivatedRaised);
-        Assert.AreEqual(DeactivateReason.ReturnPressed, reason);
+        Assert.True(deactivatedRaised);
+        Assert.Equal(DeactivateReason.ReturnPressed, reason);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Deactivate_ShouldBeIdempotent_WhenCalledMultipleTimes()
     {
         // arrange
@@ -1642,10 +1640,10 @@ public class InsertionContextTests
         context.RaiseInsertionCompleted(EventArgs.Empty);
 
         // act & assert - second deactivate should be a no-op (not throw)
-        Assert.DoesNotThrow(() => context.Deactivate(new SnippetEventArgs(DeactivateReason.Unknown)));
+        Assert.Null(Record.Exception(() => context.Deactivate(new SnippetEventArgs(DeactivateReason.Unknown))));
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Deactivate_ShouldUseUnknownReason_When_EventArgsIsNull()
     {
         // arrange
@@ -1660,15 +1658,15 @@ public class InsertionContextTests
         context.Deactivate(null);
 
         // assert
-        Assert.IsTrue(element.DeactivateCalled);
-        Assert.AreEqual(DeactivateReason.Unknown, element.DeactivateArgs.Reason);
+        Assert.True(element.DeactivateCalled);
+        Assert.Equal(DeactivateReason.Unknown, element.DeactivateArgs.Reason);
     }
 
     #endregion Deactivate tests
 
     #region Link tests
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Link_ShouldRegisterActiveElements_ForMainAndBound()
     {
         // arrange - create a document with text that has identifiable segments
@@ -1685,10 +1683,10 @@ public class InsertionContextTests
 
         // assert - should have registered 2 elements (1 main + 1 bound)
         var elements = context.ActiveElements.ToList();
-        Assert.AreEqual(2, elements.Count);
+        Assert.Equal(2, elements.Count);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Link_ShouldRegisterMultipleBoundElements()
     {
         // arrange
@@ -1707,7 +1705,7 @@ public class InsertionContextTests
 
         // assert - should have 3 elements (1 main + 2 bound)
         var elements = context.ActiveElements.ToList();
-        Assert.AreEqual(3, elements.Count);
+        Assert.Equal(3, elements.Count);
     }
 
     #endregion Link tests

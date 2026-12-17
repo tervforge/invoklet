@@ -17,75 +17,73 @@
 // DEALINGS IN THE SOFTWARE.
 
 using AvaloniaEdit.Document;
-using NUnit.Framework;
-using Assert = NUnit.Framework.Legacy.ClassicAssert;
+using Xunit;
 
 namespace AvaloniaEdit.Tests.Document;
 
-[TestFixture]
 public class TextUtilitiesTests
 {
     #region GetWhitespaceAfter
-    [Test]
+    [Fact]
     public void TestGetWhitespaceAfter()
     {
-        Assert.AreEqual(new SimpleSegment(2, 3), TextUtilities.GetWhitespaceAfter(new StringTextSource("a \t \tb"), 2));
+        Assert.Equal(new SimpleSegment(2, 3), TextUtilities.GetWhitespaceAfter(new StringTextSource("a \t \tb"), 2));
     }
 
-    [Test]
+    [Fact]
     public void TestGetWhitespaceAfterDoesNotSkipNewLine()
     {
-        Assert.AreEqual(new SimpleSegment(2, 3), TextUtilities.GetWhitespaceAfter(new StringTextSource("a \t \tb"), 2));
+        Assert.Equal(new SimpleSegment(2, 3), TextUtilities.GetWhitespaceAfter(new StringTextSource("a \t \tb"), 2));
     }
 
-    [Test]
+    [Fact]
     public void TestGetWhitespaceAfterEmptyResult()
     {
-        Assert.AreEqual(new SimpleSegment(2, 0), TextUtilities.GetWhitespaceAfter(new StringTextSource("a b"), 2));
+        Assert.Equal(new SimpleSegment(2, 0), TextUtilities.GetWhitespaceAfter(new StringTextSource("a b"), 2));
     }
 
-    [Test]
+    [Fact]
     public void TestGetWhitespaceAfterEndOfString()
     {
-        Assert.AreEqual(new SimpleSegment(2, 0), TextUtilities.GetWhitespaceAfter(new StringTextSource("a "), 2));
+        Assert.Equal(new SimpleSegment(2, 0), TextUtilities.GetWhitespaceAfter(new StringTextSource("a "), 2));
     }
 
-    [Test]
+    [Fact]
     public void TestGetWhitespaceAfterUntilEndOfString()
     {
-        Assert.AreEqual(new SimpleSegment(2, 3), TextUtilities.GetWhitespaceAfter(new StringTextSource("a \t \t"), 2));
+        Assert.Equal(new SimpleSegment(2, 3), TextUtilities.GetWhitespaceAfter(new StringTextSource("a \t \t"), 2));
     }
     #endregion
 
     #region GetWhitespaceBefore
-    [Test]
+    [Fact]
     public void TestGetWhitespaceBefore()
     {
-        Assert.AreEqual(new SimpleSegment(1, 3), TextUtilities.GetWhitespaceBefore(new StringTextSource("a\t \t b"), 4));
+        Assert.Equal(new SimpleSegment(1, 3), TextUtilities.GetWhitespaceBefore(new StringTextSource("a\t \t b"), 4));
     }
 
-    [Test]
+    [Fact]
     public void TestGetWhitespaceBeforeDoesNotSkipNewLine()
     {
-        Assert.AreEqual(new SimpleSegment(2, 1), TextUtilities.GetWhitespaceBefore(new StringTextSource("a\n b"), 3));
+        Assert.Equal(new SimpleSegment(2, 1), TextUtilities.GetWhitespaceBefore(new StringTextSource("a\n b"), 3));
     }
 
-    [Test]
+    [Fact]
     public void TestGetWhitespaceBeforeEmptyResult()
     {
-        Assert.AreEqual(new SimpleSegment(2, 0), TextUtilities.GetWhitespaceBefore(new StringTextSource(" a b"), 2));
+        Assert.Equal(new SimpleSegment(2, 0), TextUtilities.GetWhitespaceBefore(new StringTextSource(" a b"), 2));
     }
 
-    [Test]
+    [Fact]
     public void TestGetWhitespaceBeforeStartOfString()
     {
-        Assert.AreEqual(new SimpleSegment(0, 0), TextUtilities.GetWhitespaceBefore(new StringTextSource(" a"), 0));
+        Assert.Equal(new SimpleSegment(0, 0), TextUtilities.GetWhitespaceBefore(new StringTextSource(" a"), 0));
     }
 
-    [Test]
+    [Fact]
     public void TestGetWhitespaceBeforeUntilStartOfString()
     {
-        Assert.AreEqual(new SimpleSegment(0, 2), TextUtilities.GetWhitespaceBefore(new StringTextSource(" \t a"), 2));
+        Assert.Equal(new SimpleSegment(0, 2), TextUtilities.GetWhitespaceBefore(new StringTextSource(" \t a"), 2));
     }
     #endregion
 }

@@ -18,36 +18,25 @@
 
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Rendering;
-using NUnit.Framework;
-using Assert = NUnit.Framework.Legacy.ClassicAssert;
+using Xunit;
 
 namespace AvaloniaEdit.Tests.Document;
 
 /// <summary>
 /// A randomized test for the line manager.
 /// </summary>
-[TestFixture]
 public class RandomizedLineManagerTest
 {
     TextDocument document;
-    Random rnd;
+    // Fixed: with the time as the seed a failure could not be run again; another seed is another test.
+    readonly Random rnd = new Random(2027);
 
-    [OneTimeSetUp]
-    public void FixtureSetup()
-    {
-        // Fixed: with the time as the seed a failure could not be run again; another seed is another test.
-        const int seed = 2027;
-        Console.WriteLine("RandomizedLineManagerTest Seed: " + seed);
-        rnd = new Random(seed);
-    }
-
-    [SetUp]
-    public void Setup()
+    public RandomizedLineManagerTest()
     {
         document = new TextDocument();
     }
 
-    [Test]
+    [Fact]
     public void ShortReplacements()
     {
         char[] chars = { 'a', 'b', '\r', '\n' };
@@ -67,7 +56,7 @@ public class RandomizedLineManagerTest
         }
     }
 
-    [Test]
+    [Fact]
     public void LargeReplacements()
     {
         char[] chars = { 'a', 'b', 'c', 'd', 'e', 'f', 'g', '\r', '\n' };
@@ -85,7 +74,7 @@ public class RandomizedLineManagerTest
             string newText = new string(buffer, 0, newTextLength);
             string expectedText = document.Text.Remove(offset, length).Insert(offset, newText);
             document.Replace(offset, length, newText);
-            Assert.AreEqual(expectedText, document.Text);
+            Assert.Equal(expectedText, document.Text);
             CheckLines();
         }
     }
@@ -101,10 +90,10 @@ public class RandomizedLineManagerTest
             if (c == '\r' && i + 1 < text.Length && text[i + 1] == '\n')
             {
                 DocumentLine line = document.GetLineByNumber(lineNumber);
-                Assert.AreEqual(lineNumber, line.LineNumber);
-                Assert.AreEqual(2, line.DelimiterLength);
-                Assert.AreEqual(lineStart, line.Offset);
-                Assert.AreEqual(i - lineStart, line.Length);
+                Assert.Equal(lineNumber, line.LineNumber);
+                Assert.Equal(2, line.DelimiterLength);
+                Assert.Equal(lineStart, line.Offset);
+                Assert.Equal(i - lineStart, line.Length);
                 i++; // consume \n
                 lineNumber++;
                 lineStart = i + 1;
@@ -112,18 +101,18 @@ public class RandomizedLineManagerTest
             else if (c == '\r' || c == '\n')
             {
                 DocumentLine line = document.GetLineByNumber(lineNumber);
-                Assert.AreEqual(lineNumber, line.LineNumber);
-                Assert.AreEqual(1, line.DelimiterLength);
-                Assert.AreEqual(lineStart, line.Offset);
-                Assert.AreEqual(i - lineStart, line.Length);
+                Assert.Equal(lineNumber, line.LineNumber);
+                Assert.Equal(1, line.DelimiterLength);
+                Assert.Equal(lineStart, line.Offset);
+                Assert.Equal(i - lineStart, line.Length);
                 lineNumber++;
                 lineStart = i + 1;
             }
         }
-        Assert.AreEqual(lineNumber, document.LineCount);
+        Assert.Equal(lineNumber, document.LineCount);
     }
 
-    [Test]
+    [Fact]
     public void CollapsingTest()
     {
         char[] chars = { 'a', 'b', '\r', '\n' };
@@ -188,10 +177,10 @@ public class RandomizedLineManagerTest
                 if (cs.Start != null)
                 {
                     expectedCount++;
-                    Assert.IsTrue(treeSections.Contains(cs));
+                    Assert.Contains(cs, treeSections);
                 }
             }
-            Assert.AreEqual(expectedCount, treeSections.Count);
+            Assert.Equal(expectedCount, treeSections.Count);
             CheckLines();
             HeightTests.CheckHeights(document, heightTree);
         }

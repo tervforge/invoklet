@@ -17,37 +17,34 @@
 // DEALINGS IN THE SOFTWARE.
 
 using AvaloniaEdit.Document;
-using NUnit.Framework;
-using Assert = NUnit.Framework.Legacy.ClassicAssert;
+using Xunit;
 
 namespace AvaloniaEdit.Tests.Document;
 
-[TestFixture]
 public class TextAnchorTest
 {
     TextDocument document;
 
-    [SetUp]
-    public void SetUp()
+    public TextAnchorTest()
     {
         document = new TextDocument();
     }
 
-    [Test]
+    [Fact]
     public void AnchorInEmptyDocument()
     {
         TextAnchor a1 = document.CreateAnchor(0);
         TextAnchor a2 = document.CreateAnchor(0);
         a1.MovementType = AnchorMovementType.BeforeInsertion;
         a2.MovementType = AnchorMovementType.AfterInsertion;
-        Assert.AreEqual(0, a1.Offset);
-        Assert.AreEqual(0, a2.Offset);
+        Assert.Equal(0, a1.Offset);
+        Assert.Equal(0, a2.Offset);
         document.Insert(0, "x");
-        Assert.AreEqual(0, a1.Offset);
-        Assert.AreEqual(1, a2.Offset);
+        Assert.Equal(0, a1.Offset);
+        Assert.Equal(1, a2.Offset);
     }
 
-    [Test]
+    [Fact]
     public void AnchorsSurviveDeletion()
     {
         document.Text = new string(' ', 10);
@@ -66,48 +63,39 @@ public class TextAnchorTest
         }
         for (int i = 0; i < 11; i++)
         {
-            Assert.AreEqual(i, a1[i].Offset);
-            Assert.AreEqual(i, a2[i].Offset);
+            Assert.Equal(i, a1[i].Offset);
+            Assert.Equal(i, a2[i].Offset);
         }
         document.Remove(1, 8);
         for (int i = 0; i < 11; i++)
         {
             if (i <= 1)
             {
-                Assert.IsFalse(a1[i].IsDeleted);
-                Assert.IsFalse(a2[i].IsDeleted);
-                Assert.AreEqual(i, a1[i].Offset);
-                Assert.AreEqual(i, a2[i].Offset);
+                Assert.False(a1[i].IsDeleted);
+                Assert.False(a2[i].IsDeleted);
+                Assert.Equal(i, a1[i].Offset);
+                Assert.Equal(i, a2[i].Offset);
             }
             else if (i <= 8)
             {
-                Assert.IsFalse(a1[i].IsDeleted);
-                Assert.IsTrue(a2[i].IsDeleted);
-                Assert.AreEqual(1, a1[i].Offset);
+                Assert.False(a1[i].IsDeleted);
+                Assert.True(a2[i].IsDeleted);
+                Assert.Equal(1, a1[i].Offset);
             }
             else
             {
-                Assert.IsFalse(a1[i].IsDeleted);
-                Assert.IsFalse(a2[i].IsDeleted);
-                Assert.AreEqual(i - 8, a1[i].Offset);
-                Assert.AreEqual(i - 8, a2[i].Offset);
+                Assert.False(a1[i].IsDeleted);
+                Assert.False(a2[i].IsDeleted);
+                Assert.Equal(i - 8, a1[i].Offset);
+                Assert.Equal(i - 8, a2[i].Offset);
             }
         }
     }
 
+    // Fixed: with the time as the seed a failure could not be run again; another seed is another test.
+    readonly Random rnd = new Random(1031);
 
-    Random rnd;
-
-    [OneTimeSetUp]
-    public void FixtureSetup()
-    {
-        // Fixed: with the time as the seed a failure could not be run again; another seed is another test.
-        const int seed = 1031;
-        Console.WriteLine("TextAnchorTest Seed: " + seed);
-        rnd = new Random(seed);
-    }
-
-    [Test]
+    [Fact]
     public void CreateAnchors()
     {
         List<TextAnchor> anchors = new List<TextAnchor>();
@@ -121,12 +109,12 @@ public class TextAnchorTest
         }
         for (int i = 0; i < anchors.Count; i++)
         {
-            Assert.AreEqual(expectedOffsets[i], anchors[i].Offset);
+            Assert.Equal(expectedOffsets[i], anchors[i].Offset);
         }
         GC.KeepAlive(anchors);
     }
 
-    [Test]
+    [Fact]
     public void CreateAndGCAnchors()
     {
         List<TextAnchor> anchors = new List<TextAnchor>();
@@ -152,13 +140,13 @@ public class TextAnchorTest
             }
             for (int j = 0; j < anchors.Count; j++)
             {
-                Assert.AreEqual(expectedOffsets[j], anchors[j].Offset);
+                Assert.Equal(expectedOffsets[j], anchors[j].Offset);
             }
         }
         GC.KeepAlive(anchors);
     }
 
-    [Test]
+    [Fact]
     public void MoveAnchorsDuringReplace()
     {
         document.Text = "abcd";
@@ -173,14 +161,14 @@ public class TextAnchorTest
         TextAnchor end = document.CreateAnchor(3);
         document.Replace(1, 2, "BxC");
 
-        Assert.AreEqual(1, start.Offset);
-        Assert.IsTrue(middleDeletable.IsDeleted);
-        Assert.AreEqual(1, middleSurvivorLeft.Offset);
-        Assert.AreEqual(4, middleSurvivorRight.Offset);
-        Assert.AreEqual(4, end.Offset);
+        Assert.Equal(1, start.Offset);
+        Assert.True(middleDeletable.IsDeleted);
+        Assert.Equal(1, middleSurvivorLeft.Offset);
+        Assert.Equal(4, middleSurvivorRight.Offset);
+        Assert.Equal(4, end.Offset);
     }
 
-    [Test]
+    [Fact]
     public void CreateAndMoveAnchors()
     {
         List<TextAnchor> anchors = new List<TextAnchor>();
@@ -250,7 +238,7 @@ public class TextAnchorTest
                             }
                             else
                             {
-                                Assert.IsTrue(anchors[i].IsDeleted);
+                                Assert.True(anchors[i].IsDeleted);
                                 anchors.RemoveAt(i);
                                 expectedOffsets.RemoveAt(i);
                             }
@@ -280,7 +268,7 @@ public class TextAnchorTest
                             }
                             else
                             {
-                                Assert.IsTrue(anchors[i].IsDeleted);
+                                Assert.True(anchors[i].IsDeleted);
                                 anchors.RemoveAt(i);
                                 expectedOffsets.RemoveAt(i);
                             }
@@ -296,16 +284,16 @@ public class TextAnchorTest
                     }
                     break;
             }
-            Assert.AreEqual(anchors.Count, expectedOffsets.Count);
+            Assert.Equal(anchors.Count, expectedOffsets.Count);
             for (int j = 0; j < anchors.Count; j++)
             {
-                Assert.AreEqual(expectedOffsets[j], anchors[j].Offset);
+                Assert.Equal(expectedOffsets[j], anchors[j].Offset);
             }
         }
         GC.KeepAlive(anchors);
     }
 
-    [Test]
+    [Fact]
     public void RepeatedTextDragDrop()
     {
         document.Text = new string(' ', 1000);
@@ -328,10 +316,10 @@ public class TextAnchorTest
         }
 
         // As many characters went in as came out, and the anchors made on the way did not break the document.
-        Assert.That(document.TextLength, Is.EqualTo(1000));
+        Assert.Equal(1000, document.TextLength);
     }
 
-    [Test]
+    [Fact]
     public void ReplaceSpacesWithTab()
     {
         document.Text = "a    b";
@@ -342,15 +330,15 @@ public class TextAnchorTest
         TextAnchor deletedMiddle = document.CreateAnchor(3);
 
         document.Replace(1, 4, "\t", OffsetChangeMappingType.CharacterReplace);
-        Assert.AreEqual("a\tb", document.Text);
+        Assert.Equal("a\tb", document.Text);
         // yes, the movement is a bit strange; but that's how CharacterReplace works when the text gets shorter
-        Assert.AreEqual(1, before.Offset);
-        Assert.AreEqual(2, after.Offset);
-        Assert.AreEqual(2, survivingMiddle.Offset);
-        Assert.AreEqual(2, deletedMiddle.Offset);
+        Assert.Equal(1, before.Offset);
+        Assert.Equal(2, after.Offset);
+        Assert.Equal(2, survivingMiddle.Offset);
+        Assert.Equal(2, deletedMiddle.Offset);
     }
 
-    [Test]
+    [Fact]
     public void ReplaceTwoCharactersWithThree()
     {
         document.Text = "a12b";
@@ -364,10 +352,10 @@ public class TextAnchorTest
         before.MovementType = AnchorMovementType.AfterInsertion;
 
         document.Replace(1, 2, "123", OffsetChangeMappingType.CharacterReplace);
-        Assert.AreEqual("a123b", document.Text);
-        Assert.AreEqual(1, before.Offset);
-        Assert.AreEqual(4, after.Offset);
-        Assert.AreEqual(2, middleA.Offset);
-        Assert.AreEqual(2, middleB.Offset);
+        Assert.Equal("a123b", document.Text);
+        Assert.Equal(1, before.Offset);
+        Assert.Equal(4, after.Offset);
+        Assert.Equal(2, middleA.Offset);
+        Assert.Equal(2, middleB.Offset);
     }
 }

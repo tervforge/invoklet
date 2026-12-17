@@ -2,21 +2,18 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 // Source taken from: https://github.com/dotnet/runtime/blob/v10.0.105/src/libraries/Common/tests/Tests/System/Text/ValueStringBuilderTests.cs
-// and converted from XUnit to NUnit tests.
 
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using AvaloniaEdit.Utils;
-using NUnit.Framework;
-using Assert = NUnit.Framework.Legacy.ClassicAssert;
+using Xunit;
 
 namespace AvaloniaEdit.Tests.Utils;
 
 [SuppressMessage("Reliability", "S2930: IDisposables should be disposed", Justification = "Just unit tests")]
-[TestFixture]
 public class ValueStringBuilderTests
 {
-    [Test]
+    [Fact]
     public void Ctor_Default_CanAppend()
     {
         // Arrange
@@ -29,12 +26,12 @@ public class ValueStringBuilderTests
         string result = vsb.ToString();
 
         // Assert
-        Assert.AreEqual(0, initialLength);
-        Assert.AreEqual(1, finalLength);
-        Assert.AreEqual("a", result);
+        Assert.Equal(0, initialLength);
+        Assert.Equal(1, finalLength);
+        Assert.Equal("a", result);
     }
 
-    [Test]
+    [Fact]
     public void Ctor_Span_CanAppend()
     {
         // Arrange
@@ -47,12 +44,12 @@ public class ValueStringBuilderTests
         string result = vsb.ToString();
 
         // Assert
-        Assert.AreEqual(0, initialLength);
-        Assert.AreEqual(1, finalLength);
-        Assert.AreEqual("a", result);
+        Assert.Equal(0, initialLength);
+        Assert.Equal(1, finalLength);
+        Assert.Equal("a", result);
     }
 
-    [Test]
+    [Fact]
     public void Ctor_InitialCapacity_CanAppend()
     {
         // Arrange
@@ -65,12 +62,12 @@ public class ValueStringBuilderTests
         string result = vsb.ToString();
 
         // Assert
-        Assert.AreEqual(0, initialLength);
-        Assert.AreEqual(1, finalLength);
-        Assert.AreEqual("a", result);
+        Assert.Equal(0, initialLength);
+        Assert.Equal(1, finalLength);
+        Assert.Equal("a", result);
     }
 
-    [Test]
+    [Fact]
     public void Append_Char_MatchesStringBuilder()
     {
         // Arrange
@@ -90,11 +87,11 @@ public class ValueStringBuilderTests
         string expected = sb.ToString();
 
         // Assert
-        Assert.AreEqual(expectedLength, actualLength);
-        Assert.AreEqual(expected, actual);
+        Assert.Equal(expectedLength, actualLength);
+        Assert.Equal(expected, actual);
     }
 
-    [Test]
+    [Fact]
     public void Append_String_MatchesStringBuilder()
     {
         // Arrange
@@ -115,13 +112,14 @@ public class ValueStringBuilderTests
         string expected = sb.ToString();
 
         // Assert
-        Assert.AreEqual(expectedLength, actualLength);
-        Assert.AreEqual(expected, actual);
+        Assert.Equal(expectedLength, actualLength);
+        Assert.Equal(expected, actual);
     }
 
-    [TestCase(0, 4 * 1024 * 1024)]
-    [TestCase(1025, 4 * 1024 * 1024)]
-    [TestCase(3 * 1024 * 1024, 6 * 1024 * 1024)]
+    [Theory]
+    [InlineData(0, 4 * 1024 * 1024)]
+    [InlineData(1025, 4 * 1024 * 1024)]
+    [InlineData(3 * 1024 * 1024, 6 * 1024 * 1024)]
     public void Append_String_Large_MatchesStringBuilder(int initialLength, int stringLength)
     {
         // Arrange
@@ -139,11 +137,11 @@ public class ValueStringBuilderTests
         string expected = sb.ToString();
 
         // Assert
-        Assert.AreEqual(expectedLength, actualLength);
-        Assert.AreEqual(expected, actual);
+        Assert.Equal(expectedLength, actualLength);
+        Assert.Equal(expected, actual);
     }
 
-    [Test]
+    [Fact]
     public void Append_CharInt_MatchesStringBuilder()
     {
         // Arrange
@@ -163,11 +161,11 @@ public class ValueStringBuilderTests
         string expected = sb.ToString();
 
         // Assert
-        Assert.AreEqual(expectedLength, actualLength);
-        Assert.AreEqual(expected, actual);
+        Assert.Equal(expectedLength, actualLength);
+        Assert.Equal(expected, actual);
     }
 
-    [Test]
+    [Fact]
     public void AppendSpan_Capacity()
     {
         // Arrange
@@ -181,11 +179,11 @@ public class ValueStringBuilderTests
         int capacityAfterSecondAppendSpan = vsb.Capacity;
 
         // Assert
-        Assert.AreEqual(32, capacityAfterFirstAppendSpan);
-        Assert.AreEqual(128, capacityAfterSecondAppendSpan);
+        Assert.Equal(32, capacityAfterFirstAppendSpan);
+        Assert.Equal(128, capacityAfterSecondAppendSpan);
     }
 
-    [Test]
+    [Fact]
     public void AppendSpan_DataAppendedCorrectly()
     {
         // Arrange
@@ -209,11 +207,11 @@ public class ValueStringBuilderTests
         string expected = sb.ToString();
 
         // Assert
-        Assert.AreEqual(expectedLength, actualLength);
-        Assert.AreEqual(expected, actual);
+        Assert.Equal(expectedLength, actualLength);
+        Assert.Equal(expected, actual);
     }
 
-    [Test]
+    [Fact]
     public void Insert_IntCharInt_MatchesStringBuilder()
     {
         // Arrange
@@ -235,11 +233,11 @@ public class ValueStringBuilderTests
         string expected = sb.ToString();
 
         // Assert
-        Assert.AreEqual(expectedLength, actualLength);
-        Assert.AreEqual(expected, actual);
+        Assert.Equal(expectedLength, actualLength);
+        Assert.Equal(expected, actual);
     }
 
-    [Test]
+    [Fact]
     public void Insert_IntString_MatchesStringBuilder()
     {
         // Arrange
@@ -273,23 +271,23 @@ public class ValueStringBuilderTests
         string expected = sb.ToString();
 
         // Assert
-        Assert.AreEqual(6, lengthAfterFirstInsert);
-        Assert.AreEqual(16, capacityAfterFirstInsert);
+        Assert.Equal(6, lengthAfterFirstInsert);
+        Assert.Equal(16, capacityAfterFirstInsert);
 
-        Assert.AreEqual(17, lengthAfterSecondInsert);
-        Assert.AreEqual(32, capacityAfterSecondInsert);
+        Assert.Equal(17, lengthAfterSecondInsert);
+        Assert.Equal(32, capacityAfterSecondInsert);
 
-        Assert.AreEqual(32, lengthAfterThirdInsert);
-        Assert.AreEqual(32, capacityAfterThirdInsert);
+        Assert.Equal(32, lengthAfterThirdInsert);
+        Assert.Equal(32, capacityAfterThirdInsert);
 
-        Assert.AreEqual(64, finalLength);
-        Assert.AreEqual(64, finalCapacity);
+        Assert.Equal(64, finalLength);
+        Assert.Equal(64, finalCapacity);
 
-        Assert.AreEqual(sb.Length, finalLength);
-        Assert.AreEqual(expected, actual);
+        Assert.Equal(sb.Length, finalLength);
+        Assert.Equal(expected, actual);
     }
 
-    [Test]
+    [Fact]
     public void AsSpan_ReturnsCorrectValue_DoesntClearBuilder()
     {
         // Arrange
@@ -311,13 +309,13 @@ public class ValueStringBuilderTests
         string stringBuilderString = sb.ToString();
 
         // Assert
-        Assert.AreEqual(stringBuilderString, resultString);
-        Assert.AreNotEqual(0, stringBuilderLength);
-        Assert.AreEqual(stringBuilderLength, valueStringBuilderLength);
-        Assert.AreEqual(stringBuilderString, valueStringBuilderString);
+        Assert.Equal(stringBuilderString, resultString);
+        Assert.NotEqual(0, stringBuilderLength);
+        Assert.Equal(stringBuilderLength, valueStringBuilderLength);
+        Assert.Equal(stringBuilderString, valueStringBuilderString);
     }
 
-    [Test]
+    [Fact]
     public void ToString_ClearsBuilder_ThenReusable()
     {
         // Arrange
@@ -338,15 +336,15 @@ public class ValueStringBuilderTests
         string finalResult = vsb.ToString();
 
         // Assert
-        Assert.AreEqual(text1.Length, lengthBeforeToString);
-        Assert.AreEqual(text1, firstResult);
-        Assert.AreEqual(0, lengthAfterToString);
-        Assert.AreEqual(string.Empty, secondResult);
-        Assert.AreEqual(text2.Length, finalLength);
-        Assert.AreEqual(text2, finalResult);
+        Assert.Equal(text1.Length, lengthBeforeToString);
+        Assert.Equal(text1, firstResult);
+        Assert.Equal(0, lengthAfterToString);
+        Assert.Equal(string.Empty, secondResult);
+        Assert.Equal(text2.Length, finalLength);
+        Assert.Equal(text2, finalResult);
     }
 
-    [Test]
+    [Fact]
     public void Dispose_ClearsBuilder_ThenReusable()
     {
         // Arrange
@@ -367,14 +365,14 @@ public class ValueStringBuilderTests
         string finalResult = vsb.ToString();
 
         // Assert
-        Assert.AreEqual(text1.Length, lengthBeforeDispose);
-        Assert.AreEqual(0, lengthAfterDispose);
-        Assert.AreEqual(string.Empty, resultAfterDispose);
-        Assert.AreEqual(text2.Length, finalLength);
-        Assert.AreEqual(text2, finalResult);
+        Assert.Equal(text1.Length, lengthBeforeDispose);
+        Assert.Equal(0, lengthAfterDispose);
+        Assert.Equal(string.Empty, resultAfterDispose);
+        Assert.Equal(text2.Length, finalLength);
+        Assert.Equal(text2, finalResult);
     }
 
-    [Test]
+    [Fact]
     public void Indexer()
     {
         // Arrange
@@ -389,11 +387,11 @@ public class ValueStringBuilderTests
         vsb.Dispose();
 
         // Assert
-        Assert.AreEqual('b', originalCharacter);
-        Assert.AreEqual('c', updatedCharacter);
+        Assert.Equal('b', originalCharacter);
+        Assert.Equal('c', updatedCharacter);
     }
 
-    [Test]
+    [Fact]
     public void EnsureCapacity_IfRequestedCapacityWins()
     {
         // Arrange
@@ -406,10 +404,10 @@ public class ValueStringBuilderTests
         int capacity = builder.Capacity;
 
         // Assert
-        Assert.AreEqual(128, capacity);
+        Assert.Equal(128, capacity);
     }
 
-    [Test]
+    [Fact]
     public void EnsureCapacity_IfBufferTimesTwoWins()
     {
         // Arrange
@@ -421,10 +419,10 @@ public class ValueStringBuilderTests
         builder.Dispose();
 
         // Assert
-        Assert.AreEqual(64, capacity);
+        Assert.Equal(64, capacity);
     }
 
-    [Test]
+    [Fact]
     public void EnsureCapacity_NoAllocIfNotNeeded()
     {
         // Arrange
@@ -438,6 +436,6 @@ public class ValueStringBuilderTests
         builder.Dispose();
 
         // Assert
-        Assert.AreEqual(64, capacity);
+        Assert.Equal(64, capacity);
     }
 }

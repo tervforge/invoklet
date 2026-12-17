@@ -18,51 +18,52 @@
 
 using System.Collections;
 using AvaloniaEdit.Utils;
-using NUnit.Framework;
-using Assert = NUnit.Framework.Legacy.ClassicAssert;
+using Xunit;
+
+// The collection's own Count and Contains are under test here, so the asserts call them rather than enumerate.
+#pragma warning disable xUnit2013, xUnit2017
 
 namespace AvaloniaEdit.Tests.Utils;
 
-[TestFixture]
 public class DequeTests
 {
     #region Construction and Initial State
 
-    [Test]
+    [Fact]
     public void NewDeque_ShouldHaveCountZero()
     {
         var deque = new Deque<int>();
-        Assert.AreEqual(0, deque.Count);
+        Assert.Equal(0, deque.Count);
     }
 
-    [Test]
+    [Fact]
     public void NewDeque_Enumeration_ShouldBeEmpty()
     {
         var deque = new Deque<int>();
-        Assert.IsEmpty(deque.ToList());
+        Assert.Empty(deque.ToList());
     }
 
     #endregion
 
     #region PushBack
 
-    [Test]
+    [Fact]
     public void PushBack_SingleElement_ShouldIncrementCount()
     {
         var deque = new Deque<int>();
         deque.PushBack(42);
-        Assert.AreEqual(1, deque.Count);
+        Assert.Equal(1, deque.Count);
     }
 
-    [Test]
+    [Fact]
     public void PushBack_SingleElement_ShouldBeAccessibleAtIndexZero()
     {
         var deque = new Deque<int>();
         deque.PushBack(42);
-        Assert.AreEqual(42, deque[0]);
+        Assert.Equal(42, deque[0]);
     }
 
-    [Test]
+    [Fact]
     public void PushBack_MultipleElements_ShouldMaintainInsertionOrder()
     {
         var deque = new Deque<int>();
@@ -70,13 +71,13 @@ public class DequeTests
         deque.PushBack(2);
         deque.PushBack(3);
 
-        Assert.AreEqual(1, deque[0]);
-        Assert.AreEqual(2, deque[1]);
-        Assert.AreEqual(3, deque[2]);
-        Assert.AreEqual(3, deque.Count);
+        Assert.Equal(1, deque[0]);
+        Assert.Equal(2, deque[1]);
+        Assert.Equal(3, deque[2]);
+        Assert.Equal(3, deque.Count);
     }
 
-    [Test]
+    [Fact]
     public void PushBack_BeyondInitialCapacity_ShouldGrow()
     {
         // Initial capacity is 4, push 10 elements to force multiple grows
@@ -84,42 +85,42 @@ public class DequeTests
         for (int i = 0; i < 10; i++)
             deque.PushBack(i);
 
-        Assert.AreEqual(10, deque.Count);
+        Assert.Equal(10, deque.Count);
         for (int i = 0; i < 10; i++)
-            Assert.AreEqual(i, deque[i]);
+            Assert.Equal(i, deque[i]);
     }
 
-    [Test]
+    [Fact]
     public void PushBack_NullReferenceType_ShouldSucceed()
     {
         var deque = new Deque<string>();
         deque.PushBack(null);
 
-        Assert.AreEqual(1, deque.Count);
-        Assert.IsNull(deque[0]);
+        Assert.Equal(1, deque.Count);
+        Assert.Null(deque[0]);
     }
 
     #endregion
 
     #region PushFront
 
-    [Test]
+    [Fact]
     public void PushFront_SingleElement_ShouldIncrementCount()
     {
         var deque = new Deque<int>();
         deque.PushFront(42);
-        Assert.AreEqual(1, deque.Count);
+        Assert.Equal(1, deque.Count);
     }
 
-    [Test]
+    [Fact]
     public void PushFront_SingleElement_ShouldBeAccessibleAtIndexZero()
     {
         var deque = new Deque<int>();
         deque.PushFront(42);
-        Assert.AreEqual(42, deque[0]);
+        Assert.Equal(42, deque[0]);
     }
 
-    [Test]
+    [Fact]
     public void PushFront_MultipleElements_ShouldMaintainReverseInsertionOrder()
     {
         var deque = new Deque<int>();
@@ -128,30 +129,30 @@ public class DequeTests
         deque.PushFront(3);
 
         // Last pushed to front is at index 0
-        Assert.AreEqual(3, deque[0]);
-        Assert.AreEqual(2, deque[1]);
-        Assert.AreEqual(1, deque[2]);
-        Assert.AreEqual(3, deque.Count);
+        Assert.Equal(3, deque[0]);
+        Assert.Equal(2, deque[1]);
+        Assert.Equal(1, deque[2]);
+        Assert.Equal(3, deque.Count);
     }
 
-    [Test]
+    [Fact]
     public void PushFront_BeyondInitialCapacity_ShouldGrow()
     {
         var deque = new Deque<int>();
         for (int i = 0; i < 10; i++)
             deque.PushFront(i);
 
-        Assert.AreEqual(10, deque.Count);
+        Assert.Equal(10, deque.Count);
         // Elements are in reverse order: 9, 8, 7, ..., 0
         for (int i = 0; i < 10; i++)
-            Assert.AreEqual(9 - i, deque[i]);
+            Assert.Equal(9 - i, deque[i]);
     }
 
     #endregion
 
     #region PopBack
 
-    [Test]
+    [Fact]
     public void PopBack_ShouldReturnLastElement()
     {
         var deque = new Deque<int>();
@@ -159,10 +160,10 @@ public class DequeTests
         deque.PushBack(2);
         deque.PushBack(3);
 
-        Assert.AreEqual(3, deque.PopBack());
+        Assert.Equal(3, deque.PopBack());
     }
 
-    [Test]
+    [Fact]
     public void PopBack_ShouldDecrementCount()
     {
         var deque = new Deque<int>();
@@ -170,10 +171,10 @@ public class DequeTests
         deque.PushBack(2);
         deque.PopBack();
 
-        Assert.AreEqual(1, deque.Count);
+        Assert.Equal(1, deque.Count);
     }
 
-    [Test]
+    [Fact]
     public void PopBack_AllElements_ShouldEmptyDeque()
     {
         var deque = new Deque<int>();
@@ -181,20 +182,20 @@ public class DequeTests
         deque.PushBack(2);
         deque.PushBack(3);
 
-        Assert.AreEqual(3, deque.PopBack());
-        Assert.AreEqual(2, deque.PopBack());
-        Assert.AreEqual(1, deque.PopBack());
-        Assert.AreEqual(0, deque.Count);
+        Assert.Equal(3, deque.PopBack());
+        Assert.Equal(2, deque.PopBack());
+        Assert.Equal(1, deque.PopBack());
+        Assert.Equal(0, deque.Count);
     }
 
-    [Test]
+    [Fact]
     public void PopBack_OnEmptyDeque_ShouldThrowInvalidOperationException()
     {
         var deque = new Deque<int>();
         Assert.Throws<InvalidOperationException>(() => deque.PopBack());
     }
 
-    [Test]
+    [Fact]
     public void PopBack_AfterClear_ShouldThrowInvalidOperationException()
     {
         var deque = new Deque<int>();
@@ -208,7 +209,7 @@ public class DequeTests
 
     #region PopFront
 
-    [Test]
+    [Fact]
     public void PopFront_ShouldReturnFirstElement()
     {
         var deque = new Deque<int>();
@@ -216,10 +217,10 @@ public class DequeTests
         deque.PushBack(2);
         deque.PushBack(3);
 
-        Assert.AreEqual(1, deque.PopFront());
+        Assert.Equal(1, deque.PopFront());
     }
 
-    [Test]
+    [Fact]
     public void PopFront_ShouldDecrementCount()
     {
         var deque = new Deque<int>();
@@ -227,10 +228,10 @@ public class DequeTests
         deque.PushBack(2);
         deque.PopFront();
 
-        Assert.AreEqual(1, deque.Count);
+        Assert.Equal(1, deque.Count);
     }
 
-    [Test]
+    [Fact]
     public void PopFront_AllElements_ShouldEmptyDeque()
     {
         var deque = new Deque<int>();
@@ -238,13 +239,13 @@ public class DequeTests
         deque.PushBack(2);
         deque.PushBack(3);
 
-        Assert.AreEqual(1, deque.PopFront());
-        Assert.AreEqual(2, deque.PopFront());
-        Assert.AreEqual(3, deque.PopFront());
-        Assert.AreEqual(0, deque.Count);
+        Assert.Equal(1, deque.PopFront());
+        Assert.Equal(2, deque.PopFront());
+        Assert.Equal(3, deque.PopFront());
+        Assert.Equal(0, deque.Count);
     }
 
-    [Test]
+    [Fact]
     public void PopFront_OnEmptyDeque_ShouldThrowInvalidOperationException()
     {
         var deque = new Deque<int>();
@@ -255,31 +256,31 @@ public class DequeTests
 
     #region Mixed Push/Pop Operations (Ring Buffer Wrapping)
 
-    [Test]
+    [Fact]
     public void MixedOperations_PushBackPopFront_ShouldBehaveLikeFIFOQueue()
     {
         var deque = new Deque<int>();
         for (int i = 0; i < 100; i++)
         {
             deque.PushBack(i);
-            Assert.AreEqual(i, deque.PopFront());
+            Assert.Equal(i, deque.PopFront());
         }
-        Assert.AreEqual(0, deque.Count);
+        Assert.Equal(0, deque.Count);
     }
 
-    [Test]
+    [Fact]
     public void MixedOperations_PushFrontPopBack_ShouldBehaveLikeFIFOQueue()
     {
         var deque = new Deque<int>();
         for (int i = 0; i < 100; i++)
         {
             deque.PushFront(i);
-            Assert.AreEqual(i, deque.PopBack());
+            Assert.Equal(i, deque.PopBack());
         }
-        Assert.AreEqual(0, deque.Count);
+        Assert.Equal(0, deque.Count);
     }
 
-    [Test]
+    [Fact]
     public void MixedOperations_PushBackPopBack_ShouldBehaveLikeLIFOStack()
     {
         var deque = new Deque<int>();
@@ -287,12 +288,12 @@ public class DequeTests
         deque.PushBack(2);
         deque.PushBack(3);
 
-        Assert.AreEqual(3, deque.PopBack());
-        Assert.AreEqual(2, deque.PopBack());
-        Assert.AreEqual(1, deque.PopBack());
+        Assert.Equal(3, deque.PopBack());
+        Assert.Equal(2, deque.PopBack());
+        Assert.Equal(1, deque.PopBack());
     }
 
-    [Test]
+    [Fact]
     public void MixedOperations_PushFrontPopFront_ShouldBehaveLikeLIFOStack()
     {
         var deque = new Deque<int>();
@@ -300,12 +301,12 @@ public class DequeTests
         deque.PushFront(2);
         deque.PushFront(3);
 
-        Assert.AreEqual(3, deque.PopFront());
-        Assert.AreEqual(2, deque.PopFront());
-        Assert.AreEqual(1, deque.PopFront());
+        Assert.Equal(3, deque.PopFront());
+        Assert.Equal(2, deque.PopFront());
+        Assert.Equal(1, deque.PopFront());
     }
 
-    [Test]
+    [Fact]
     public void MixedOperations_AlternatingPushFrontAndPushBack()
     {
         var deque = new Deque<int>();
@@ -316,14 +317,14 @@ public class DequeTests
         deque.PushFront(3);
         deque.PushBack(4);
 
-        Assert.AreEqual(4, deque.Count);
-        Assert.AreEqual(3, deque[0]);
-        Assert.AreEqual(1, deque[1]);
-        Assert.AreEqual(2, deque[2]);
-        Assert.AreEqual(4, deque[3]);
+        Assert.Equal(4, deque.Count);
+        Assert.Equal(3, deque[0]);
+        Assert.Equal(1, deque[1]);
+        Assert.Equal(2, deque[2]);
+        Assert.Equal(4, deque[3]);
     }
 
-    [Test]
+    [Fact]
     public void MixedOperations_WrapAround_ShouldMaintainCorrectOrder()
     {
         // Force the internal ring buffer to wrap around by
@@ -337,22 +338,22 @@ public class DequeTests
         deque.PushBack(4);
 
         // Drain two from front - head advances
-        Assert.AreEqual(1, deque.PopFront());
-        Assert.AreEqual(2, deque.PopFront());
+        Assert.Equal(1, deque.PopFront());
+        Assert.Equal(2, deque.PopFront());
 
         // Push two more to back - tail wraps around in the ring buffer
         deque.PushBack(5);
         deque.PushBack(6);
 
         // Verify: [3, 4, 5, 6]
-        Assert.AreEqual(4, deque.Count);
-        Assert.AreEqual(3, deque[0]);
-        Assert.AreEqual(4, deque[1]);
-        Assert.AreEqual(5, deque[2]);
-        Assert.AreEqual(6, deque[3]);
+        Assert.Equal(4, deque.Count);
+        Assert.Equal(3, deque[0]);
+        Assert.Equal(4, deque[1]);
+        Assert.Equal(5, deque[2]);
+        Assert.Equal(6, deque[3]);
     }
 
-    [Test]
+    [Fact]
     public void MixedOperations_HeavyWrapping_StressTest()
     {
         // Simulate UndoStack-like pattern: push many, pop some, push more
@@ -376,34 +377,33 @@ public class DequeTests
                 case 2: // PopBack
                     if (deque.Count > 0)
                     {
-                        Assert.AreEqual(reference.Last.Value, deque.PopBack());
+                        Assert.Equal(reference.Last.Value, deque.PopBack());
                         reference.RemoveLast();
                     }
                     break;
                 case 3: // PopFront
                     if (deque.Count > 0)
                     {
-                        Assert.AreEqual(reference.First.Value, deque.PopFront());
+                        Assert.Equal(reference.First.Value, deque.PopFront());
                         reference.RemoveFirst();
                     }
                     break;
             }
 
-            Assert.AreEqual(reference.Count, deque.Count,
-                $"Count mismatch at iteration {i}");
+            Assert.Equal(reference.Count, deque.Count);
         }
 
         // Final verification: all remaining elements match
         var refArray = reference.ToArray();
         for (int i = 0; i < deque.Count; i++)
-            Assert.AreEqual(refArray[i], deque[i], $"Element mismatch at index {i}");
+            Assert.Equal(refArray[i], deque[i]);
     }
 
     #endregion
 
     #region Indexer
 
-    [Test]
+    [Fact]
     public void Indexer_Get_ValidIndex_ShouldReturnCorrectElement()
     {
         var deque = new Deque<string>();
@@ -411,12 +411,12 @@ public class DequeTests
         deque.PushBack("b");
         deque.PushBack("c");
 
-        Assert.AreEqual("a", deque[0]);
-        Assert.AreEqual("b", deque[1]);
-        Assert.AreEqual("c", deque[2]);
+        Assert.Equal("a", deque[0]);
+        Assert.Equal("b", deque[1]);
+        Assert.Equal("c", deque[2]);
     }
 
-    [Test]
+    [Fact]
     public void Indexer_Set_ValidIndex_ShouldUpdateElement()
     {
         var deque = new Deque<int>();
@@ -426,12 +426,12 @@ public class DequeTests
 
         deque[1] = 99;
 
-        Assert.AreEqual(1, deque[0]);
-        Assert.AreEqual(99, deque[1]);
-        Assert.AreEqual(3, deque[2]);
+        Assert.Equal(1, deque[0]);
+        Assert.Equal(99, deque[1]);
+        Assert.Equal(3, deque[2]);
     }
 
-    [Test]
+    [Fact]
     public void Indexer_Get_NegativeIndex_ShouldThrow()
     {
         var deque = new Deque<int>();
@@ -440,7 +440,7 @@ public class DequeTests
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = deque[-1]; });
     }
 
-    [Test]
+    [Fact]
     public void Indexer_Get_IndexEqualToCount_ShouldThrow()
     {
         var deque = new Deque<int>();
@@ -449,14 +449,14 @@ public class DequeTests
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = deque[1]; });
     }
 
-    [Test]
+    [Fact]
     public void Indexer_Get_OnEmptyDeque_ShouldThrow()
     {
         var deque = new Deque<int>();
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = deque[0]; });
     }
 
-    [Test]
+    [Fact]
     public void Indexer_Set_NegativeIndex_ShouldThrow()
     {
         var deque = new Deque<int>();
@@ -465,7 +465,7 @@ public class DequeTests
         Assert.Throws<ArgumentOutOfRangeException>(() => { deque[-1] = 99; });
     }
 
-    [Test]
+    [Fact]
     public void Indexer_Set_IndexEqualToCount_ShouldThrow()
     {
         var deque = new Deque<int>();
@@ -474,7 +474,7 @@ public class DequeTests
         Assert.Throws<ArgumentOutOfRangeException>(() => { deque[1] = 99; });
     }
 
-    [Test]
+    [Fact]
     public void Indexer_AfterWrapAround_ShouldReturnCorrectElements()
     {
         var deque = new Deque<int>();
@@ -492,17 +492,17 @@ public class DequeTests
         deque.PushBack(6);
 
         // Indexer should logically see [3, 4, 5, 6]
-        Assert.AreEqual(3, deque[0]);
-        Assert.AreEqual(4, deque[1]);
-        Assert.AreEqual(5, deque[2]);
-        Assert.AreEqual(6, deque[3]);
+        Assert.Equal(3, deque[0]);
+        Assert.Equal(4, deque[1]);
+        Assert.Equal(5, deque[2]);
+        Assert.Equal(6, deque[3]);
     }
 
     #endregion
 
     #region Clear
 
-    [Test]
+    [Fact]
     public void Clear_ShouldResetCountToZero()
     {
         var deque = new Deque<int>();
@@ -512,10 +512,10 @@ public class DequeTests
 
         deque.Clear();
 
-        Assert.AreEqual(0, deque.Count);
+        Assert.Equal(0, deque.Count);
     }
 
-    [Test]
+    [Fact]
     public void Clear_ShouldAllowSubsequentPush()
     {
         var deque = new Deque<int>();
@@ -525,19 +525,19 @@ public class DequeTests
 
         deque.PushBack(99);
 
-        Assert.AreEqual(1, deque.Count);
-        Assert.AreEqual(99, deque[0]);
+        Assert.Equal(1, deque.Count);
+        Assert.Equal(99, deque[0]);
     }
 
-    [Test]
+    [Fact]
     public void Clear_OnEmptyDeque_ShouldBeNoOp()
     {
         var deque = new Deque<int>();
         deque.Clear();
-        Assert.AreEqual(0, deque.Count);
+        Assert.Equal(0, deque.Count);
     }
 
-    [Test]
+    [Fact]
     public void Clear_ThenRefill_ShouldWorkCorrectly()
     {
         // Exercises the in-place clear path (buffer is reused)
@@ -550,12 +550,12 @@ public class DequeTests
         for (int i = 100; i < 120; i++)
             deque.PushBack(i);
 
-        Assert.AreEqual(20, deque.Count);
+        Assert.Equal(20, deque.Count);
         for (int i = 0; i < 20; i++)
-            Assert.AreEqual(100 + i, deque[i]);
+            Assert.Equal(100 + i, deque[i]);
     }
 
-    [Test]
+    [Fact]
     public void Clear_WithWrappedBuffer_ShouldClearCorrectly()
     {
         var deque = new Deque<string>();
@@ -572,19 +572,19 @@ public class DequeTests
 
         deque.Clear();
 
-        Assert.AreEqual(0, deque.Count);
+        Assert.Equal(0, deque.Count);
 
         // Push new elements and verify clean state
         deque.PushBack("x");
-        Assert.AreEqual(1, deque.Count);
-        Assert.AreEqual("x", deque[0]);
+        Assert.Equal(1, deque.Count);
+        Assert.Equal("x", deque[0]);
     }
 
     #endregion
 
     #region Contains
 
-    [Test]
+    [Fact]
     public void Contains_ExistingElement_ShouldReturnTrue()
     {
         var deque = new Deque<int>();
@@ -592,10 +592,10 @@ public class DequeTests
         deque.PushBack(2);
         deque.PushBack(3);
 
-        Assert.IsTrue(deque.Contains(2));
+        Assert.True(deque.Contains(2));
     }
 
-    [Test]
+    [Fact]
     public void Contains_NonExistingElement_ShouldReturnFalse()
     {
         var deque = new Deque<int>();
@@ -603,17 +603,17 @@ public class DequeTests
         deque.PushBack(2);
         deque.PushBack(3);
 
-        Assert.IsFalse(deque.Contains(99));
+        Assert.False(deque.Contains(99));
     }
 
-    [Test]
+    [Fact]
     public void Contains_OnEmptyDeque_ShouldReturnFalse()
     {
         var deque = new Deque<int>();
-        Assert.IsFalse(deque.Contains(0));
+        Assert.False(deque.Contains(0));
     }
 
-    [Test]
+    [Fact]
     public void Contains_NullInReferenceTypeDeque_ShouldReturnTrue()
     {
         var deque = new Deque<string>();
@@ -621,20 +621,20 @@ public class DequeTests
         deque.PushBack(null);
         deque.PushBack("b");
 
-        Assert.IsTrue(deque.Contains(null));
+        Assert.True(deque.Contains(null));
     }
 
-    [Test]
+    [Fact]
     public void Contains_NullNotPresent_ShouldReturnFalse()
     {
         var deque = new Deque<string>();
         deque.PushBack("a");
         deque.PushBack("b");
 
-        Assert.IsFalse(deque.Contains(null));
+        Assert.False(deque.Contains(null));
     }
 
-    [Test]
+    [Fact]
     public void Contains_AfterWrapAround_ShouldFindElement()
     {
         var deque = new Deque<int>();
@@ -648,17 +648,17 @@ public class DequeTests
         deque.PushBack(6);
 
         // Logical content: [3, 4, 5, 6]
-        Assert.IsTrue(deque.Contains(3));
-        Assert.IsTrue(deque.Contains(6));
-        Assert.IsFalse(deque.Contains(1));
-        Assert.IsFalse(deque.Contains(2));
+        Assert.True(deque.Contains(3));
+        Assert.True(deque.Contains(6));
+        Assert.False(deque.Contains(1));
+        Assert.False(deque.Contains(2));
     }
 
     #endregion
 
     #region CopyTo
 
-    [Test]
+    [Fact]
     public void CopyTo_ShouldCopyAllElementsInOrder()
     {
         var deque = new Deque<int>();
@@ -669,10 +669,10 @@ public class DequeTests
         var arr = new int[3];
         deque.CopyTo(arr, 0);
 
-        Assert.AreEqual(new[] { 10, 20, 30 }, arr);
+        Assert.Equal(new[] { 10, 20, 30 }, arr);
     }
 
-    [Test]
+    [Fact]
     public void CopyTo_WithOffset_ShouldCopyToCorrectPosition()
     {
         var deque = new Deque<int>();
@@ -682,10 +682,10 @@ public class DequeTests
         var arr = new int[5];
         deque.CopyTo(arr, 2);
 
-        Assert.AreEqual(new[] { 0, 0, 10, 20, 0 }, arr);
+        Assert.Equal(new[] { 0, 0, 10, 20, 0 }, arr);
     }
 
-    [Test]
+    [Fact]
     public void CopyTo_EmptyDeque_ShouldNotModifyArray()
     {
         var deque = new Deque<int>();
@@ -693,10 +693,10 @@ public class DequeTests
 
         deque.CopyTo(arr, 0);
 
-        Assert.AreEqual(new[] { 1, 2, 3 }, arr);
+        Assert.Equal(new[] { 1, 2, 3 }, arr);
     }
 
-    [Test]
+    [Fact]
     public void CopyTo_NullArray_ShouldThrowArgumentNullException()
     {
         var deque = new Deque<int>();
@@ -705,7 +705,7 @@ public class DequeTests
         Assert.Throws<ArgumentNullException>(() => deque.CopyTo(null, 0));
     }
 
-    [Test]
+    [Fact]
     public void CopyTo_AfterWrapAround_ShouldCopyInLogicalOrder()
     {
         var deque = new Deque<int>();
@@ -722,14 +722,14 @@ public class DequeTests
         deque.CopyTo(arr, 0);
 
         // Logical order: [3, 4, 5, 6]
-        Assert.AreEqual(new[] { 3, 4, 5, 6 }, arr);
+        Assert.Equal(new[] { 3, 4, 5, 6 }, arr);
     }
 
     #endregion
 
     #region Enumeration
 
-    [Test]
+    [Fact]
     public void GetEnumerator_ShouldYieldElementsInOrder()
     {
         var deque = new Deque<int>();
@@ -741,10 +741,10 @@ public class DequeTests
         foreach (var item in deque)
             result.Add(item);
 
-        Assert.AreEqual(new[] { 1, 2, 3 }, result.ToArray());
+        Assert.Equal(new[] { 1, 2, 3 }, result.ToArray());
     }
 
-    [Test]
+    [Fact]
     public void GetEnumerator_EmptyDeque_ShouldYieldNothing()
     {
         var deque = new Deque<int>();
@@ -752,10 +752,10 @@ public class DequeTests
         foreach (var item in deque)
             result.Add(item);
 
-        Assert.IsEmpty(result);
+        Assert.Empty(result);
     }
 
-    [Test]
+    [Fact]
     public void GetEnumerator_AfterWrapAround_ShouldYieldLogicalOrder()
     {
         var deque = new Deque<int>();
@@ -769,10 +769,10 @@ public class DequeTests
         deque.PushBack(6);
 
         var result = deque.ToList();
-        Assert.AreEqual(new[] { 3, 4, 5, 6 }, result.ToArray());
+        Assert.Equal(new[] { 3, 4, 5, 6 }, result.ToArray());
     }
 
-    [Test]
+    [Fact]
     public void GetEnumerator_ViaIEnumerable_ShouldYieldSameElements()
     {
         var deque = new Deque<int>();
@@ -786,10 +786,10 @@ public class DequeTests
         foreach (int item in enumerable)
             result.Add(item);
 
-        Assert.AreEqual(new[] { 10, 20, 30 }, result.ToArray());
+        Assert.Equal(new[] { 10, 20, 30 }, result.ToArray());
     }
 
-    [Test]
+    [Fact]
     public void GetEnumerator_ViaIEnumerableOfT_ShouldYieldSameElements()
     {
         var deque = new Deque<int>();
@@ -803,34 +803,34 @@ public class DequeTests
         foreach (var item in enumerable)
             result.Add(item);
 
-        Assert.AreEqual(new[] { 10, 20, 30 }, result.ToArray());
+        Assert.Equal(new[] { 10, 20, 30 }, result.ToArray());
     }
 
-    [Test]
+    [Fact]
     public void LinqOperations_ShouldWorkWithDeque()
     {
         var deque = new Deque<int>();
         for (int i = 1; i <= 10; i++)
             deque.PushBack(i);
 
-        Assert.AreEqual(55, deque.Sum());
-        Assert.AreEqual(10, deque.Max());
-        Assert.AreEqual(1, deque.Min());
-        Assert.AreEqual(5, deque.Count(x => x > 5));
+        Assert.Equal(55, deque.Sum());
+        Assert.Equal(10, deque.Max());
+        Assert.Equal(1, deque.Min());
+        Assert.Equal(5, deque.Count(x => x > 5));
     }
 
     #endregion
 
     #region ICollection<T> Interface
 
-    [Test]
+    [Fact]
     public void ICollection_IsReadOnly_ShouldReturnFalse()
     {
         ICollection<int> deque = new Deque<int>();
-        Assert.IsFalse(deque.IsReadOnly);
+        Assert.False(deque.IsReadOnly);
     }
 
-    [Test]
+    [Fact]
     public void ICollection_Add_ShouldDelegateToPushBack()
     {
         ICollection<int> deque = new Deque<int>();
@@ -838,14 +838,14 @@ public class DequeTests
         deque.Add(2);
         deque.Add(3);
 
-        Assert.AreEqual(3, deque.Count);
+        Assert.Equal(3, deque.Count);
 
         // Verify order via enumeration
         var result = deque.ToList();
-        Assert.AreEqual(new[] { 1, 2, 3 }, result.ToArray());
+        Assert.Equal(new[] { 1, 2, 3 }, result.ToArray());
     }
 
-    [Test]
+    [Fact]
     public void ICollection_Remove_ShouldThrowNotSupportedException()
     {
         ICollection<int> deque = new Deque<int>();
@@ -858,7 +858,7 @@ public class DequeTests
 
     #region Growth and Capacity (Power-of-2 Invariant)
 
-    [Test]
+    [Fact]
     public void Growth_CapacityShouldAlwaysBePowerOf2()
     {
         // We can't directly inspect capacity, but we can infer it:
@@ -872,16 +872,16 @@ public class DequeTests
         for (int i = 0; i < 64; i++)
         {
             deque.PushBack(i);
-            Assert.AreEqual(i + 1, deque.Count);
-            Assert.AreEqual(i, deque[i]);
+            Assert.Equal(i + 1, deque.Count);
+            Assert.Equal(i, deque[i]);
         }
 
         // Verify all elements are intact
         for (int i = 0; i < 64; i++)
-            Assert.AreEqual(i, deque[i]);
+            Assert.Equal(i, deque[i]);
     }
 
-    [Test]
+    [Fact]
     public void Growth_AfterMultipleGrows_ElementOrderPreserved()
     {
         var deque = new Deque<int>();
@@ -891,10 +891,10 @@ public class DequeTests
             deque.PushBack(i);
 
         for (int i = 0; i < 100; i++)
-            Assert.AreEqual(i, deque[i]);
+            Assert.Equal(i, deque[i]);
     }
 
-    [Test]
+    [Fact]
     public void Growth_WithWrappedBuffer_ShouldUnwrapCorrectlyOnGrow()
     {
         // This is the critical test: when the ring buffer is wrapped
@@ -920,19 +920,19 @@ public class DequeTests
         deque.PushBack(6);
 
         // Logical content should be [2, 3, 4, 5, 6]
-        Assert.AreEqual(5, deque.Count);
-        Assert.AreEqual(2, deque[0]);
-        Assert.AreEqual(3, deque[1]);
-        Assert.AreEqual(4, deque[2]);
-        Assert.AreEqual(5, deque[3]);
-        Assert.AreEqual(6, deque[4]);
+        Assert.Equal(5, deque.Count);
+        Assert.Equal(2, deque[0]);
+        Assert.Equal(3, deque[1]);
+        Assert.Equal(4, deque[2]);
+        Assert.Equal(5, deque[3]);
+        Assert.Equal(6, deque[4]);
     }
 
     #endregion
 
     #region Value Type vs Reference Type Behavior
 
-    [Test]
+    [Fact]
     public void ValueType_PopBack_ShouldReturnCorrectValues()
     {
         // Exercises the IsReferenceOrContainsReferences<T>() == false path
@@ -941,12 +941,12 @@ public class DequeTests
         deque.PushBack(2.2);
         deque.PushBack(3.3);
 
-        Assert.AreEqual(3.3, deque.PopBack(), 0.001);
-        Assert.AreEqual(2.2, deque.PopBack(), 0.001);
-        Assert.AreEqual(1.1, deque.PopBack(), 0.001);
+        Assert.Equal(3.3, deque.PopBack(), 0.001);
+        Assert.Equal(2.2, deque.PopBack(), 0.001);
+        Assert.Equal(1.1, deque.PopBack(), 0.001);
     }
 
-    [Test]
+    [Fact]
     public void StructWithReferenceField_ShouldClearOnPop()
     {
         // A struct containing a reference field exercises the
@@ -956,51 +956,51 @@ public class DequeTests
         deque.PushBack(new KeyValuePair<string, int>("b", 2));
 
         var result = deque.PopBack();
-        Assert.AreEqual("b", result.Key);
-        Assert.AreEqual(2, result.Value);
+        Assert.Equal("b", result.Key);
+        Assert.Equal(2, result.Value);
     }
 
     #endregion
 
     #region Edge Cases
 
-    [Test]
+    [Fact]
     public void SingleElement_PushBackPopBack()
     {
         var deque = new Deque<int>();
         deque.PushBack(42);
-        Assert.AreEqual(42, deque.PopBack());
-        Assert.AreEqual(0, deque.Count);
+        Assert.Equal(42, deque.PopBack());
+        Assert.Equal(0, deque.Count);
     }
 
-    [Test]
+    [Fact]
     public void SingleElement_PushBackPopFront()
     {
         var deque = new Deque<int>();
         deque.PushBack(42);
-        Assert.AreEqual(42, deque.PopFront());
-        Assert.AreEqual(0, deque.Count);
+        Assert.Equal(42, deque.PopFront());
+        Assert.Equal(0, deque.Count);
     }
 
-    [Test]
+    [Fact]
     public void SingleElement_PushFrontPopBack()
     {
         var deque = new Deque<int>();
         deque.PushFront(42);
-        Assert.AreEqual(42, deque.PopBack());
-        Assert.AreEqual(0, deque.Count);
+        Assert.Equal(42, deque.PopBack());
+        Assert.Equal(0, deque.Count);
     }
 
-    [Test]
+    [Fact]
     public void SingleElement_PushFrontPopFront()
     {
         var deque = new Deque<int>();
         deque.PushFront(42);
-        Assert.AreEqual(42, deque.PopFront());
-        Assert.AreEqual(0, deque.Count);
+        Assert.Equal(42, deque.PopFront());
+        Assert.Equal(0, deque.Count);
     }
 
-    [Test]
+    [Fact]
     public void RepeatedClearAndRefill_ShouldNotCorruptState()
     {
         var deque = new Deque<int>();
@@ -1010,16 +1010,16 @@ public class DequeTests
             for (int i = 0; i < 20; i++)
                 deque.PushBack(cycle * 100 + i);
 
-            Assert.AreEqual(20, deque.Count);
-            Assert.AreEqual(cycle * 100, deque[0]);
-            Assert.AreEqual(cycle * 100 + 19, deque[19]);
+            Assert.Equal(20, deque.Count);
+            Assert.Equal(cycle * 100, deque[0]);
+            Assert.Equal(cycle * 100 + 19, deque[19]);
 
             deque.Clear();
-            Assert.AreEqual(0, deque.Count);
+            Assert.Equal(0, deque.Count);
         }
     }
 
-    [Test]
+    [Fact]
     public void LargeDeque_ShouldHandleManyElements()
     {
         var deque = new Deque<int>();
@@ -1028,18 +1028,18 @@ public class DequeTests
         for (int i = 0; i < count; i++)
             deque.PushBack(i);
 
-        Assert.AreEqual(count, deque.Count);
-        Assert.AreEqual(0, deque[0]);
-        Assert.AreEqual(count - 1, deque[count - 1]);
+        Assert.Equal(count, deque.Count);
+        Assert.Equal(0, deque[0]);
+        Assert.Equal(count - 1, deque[count - 1]);
 
         // Drain from front
         for (int i = 0; i < count; i++)
-            Assert.AreEqual(i, deque.PopFront());
+            Assert.Equal(i, deque.PopFront());
 
-        Assert.AreEqual(0, deque.Count);
+        Assert.Equal(0, deque.Count);
     }
 
-    [Test]
+    [Fact]
     public void PushFront_ThenGrow_ShouldPreserveOrder()
     {
         // PushFront moves head backward; when grow happens, the
@@ -1051,10 +1051,10 @@ public class DequeTests
 
         // Expected: [9, 8, 7, 6, 5, 4, 3, 2, 1, 0]
         for (int i = 0; i < 10; i++)
-            Assert.AreEqual(9 - i, deque[i]);
+            Assert.Equal(9 - i, deque[i]);
     }
 
-    [Test]
+    [Fact]
     public void AlternatingPushFrontAndPopBack_ShouldWorkCorrectly()
     {
         // This exercises the scenario where head keeps moving backward
@@ -1066,15 +1066,15 @@ public class DequeTests
             deque.PushFront(i);
             deque.PushFront(i + 100);
 
-            Assert.AreEqual(i, deque.PopBack());
+            Assert.Equal(i, deque.PopBack());
             // deque still has one element: i + 100
-            Assert.AreEqual(1, deque.Count);
-            Assert.AreEqual(i + 100, deque[0]);
+            Assert.Equal(1, deque.Count);
+            Assert.Equal(i + 100, deque[0]);
 
             deque.PopFront();
         }
 
-        Assert.AreEqual(0, deque.Count);
+        Assert.Equal(0, deque.Count);
     }
 
     #endregion
@@ -1084,7 +1084,7 @@ public class DequeTests
     // These tests verify behaviors that existed in the original Deque<T>
     // to ensure the optimized version is a drop-in replacement.
 
-    [Test]
+    [Fact]
     public void Parity_ICollection_Add_SameAsPushBack()
     {
         var dequeViaAdd = new Deque<int>();
@@ -1096,12 +1096,12 @@ public class DequeTests
             dequeViaPush.PushBack(i);
         }
 
-        Assert.AreEqual(dequeViaPush.Count, dequeViaAdd.Count);
+        Assert.Equal(dequeViaPush.Count, dequeViaAdd.Count);
         for (int i = 0; i < dequeViaPush.Count; i++)
-            Assert.AreEqual(dequeViaPush[i], dequeViaAdd[i]);
+            Assert.Equal(dequeViaPush[i], dequeViaAdd[i]);
     }
 
-    [Test]
+    [Fact]
     public void Parity_CopyToAndEnumeration_ShouldMatchIndexer()
     {
         var deque = new Deque<int>();
@@ -1125,11 +1125,11 @@ public class DequeTests
         // Collect via enumeration
         var viaEnumeration = deque.ToArray();
 
-        Assert.AreEqual(viaIndexer, viaCopyTo, "CopyTo should match indexer order");
-        Assert.AreEqual(viaIndexer, viaEnumeration, "Enumeration should match indexer order");
+        Assert.Equal(viaIndexer, viaCopyTo);
+        Assert.Equal(viaIndexer, viaEnumeration);
     }
 
-    [Test]
+    [Fact]
     public void Parity_UndoStackPattern_PushBackWithSizeLimitTrim()
     {
         // Simulates the UndoStack's pattern:
@@ -1144,10 +1144,10 @@ public class DequeTests
                 deque.PopFront();
         }
 
-        Assert.AreEqual(sizeLimit, deque.Count);
+        Assert.Equal(sizeLimit, deque.Count);
         // Should contain the last 10 elements: 40..49
         for (int i = 0; i < sizeLimit; i++)
-            Assert.AreEqual(40 + i, deque[i]);
+            Assert.Equal(40 + i, deque[i]);
     }
 
     #endregion

@@ -17,18 +17,16 @@
 // DEALINGS IN THE SOFTWARE.
 
 using System.Text;
-using Avalonia.Headless.NUnit;
+using Avalonia.Headless.XUnit;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
-using NUnit.Framework;
-using Assert = NUnit.Framework.Legacy.ClassicAssert;
+using Xunit;
 
 namespace AvaloniaEdit.Tests.Editing;
 
-[TestFixture]
 public class ChangeDocumentTests
 {
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void ClearCaretAndSelectionOnDocumentChange()
     {
         TextArea textArea = new TextArea();
@@ -36,12 +34,12 @@ public class ChangeDocumentTests
         textArea.Caret.Offset = 6;
         textArea.Selection = Selection.Create(textArea, 3, 6);
         textArea.Document = new TextDocument("1\n2nd");
-        Assert.AreEqual(0, textArea.Caret.Offset);
-        Assert.AreEqual(new TextLocation(1, 1), textArea.Caret.Location);
-        Assert.IsTrue(textArea.Selection.IsEmpty);
+        Assert.Equal(0, textArea.Caret.Offset);
+        Assert.Equal(new TextLocation(1, 1), textArea.Caret.Location);
+        Assert.True(textArea.Selection.IsEmpty);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void SetDocumentToNull()
     {
         TextArea textArea = new TextArea();
@@ -49,12 +47,12 @@ public class ChangeDocumentTests
         textArea.Caret.Offset = 6;
         textArea.Selection = Selection.Create(textArea, 3, 6);
         textArea.Document = null;
-        Assert.AreEqual(0, textArea.Caret.Offset);
-        Assert.AreEqual(new TextLocation(1, 1), textArea.Caret.Location);
-        Assert.IsTrue(textArea.Selection.IsEmpty);
+        Assert.Equal(0, textArea.Caret.Offset);
+        Assert.Equal(new TextLocation(1, 1), textArea.Caret.Location);
+        Assert.True(textArea.Selection.IsEmpty);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void CheckEventOrderOnDocumentChange()
     {
         TextArea textArea = new TextArea();
@@ -63,16 +61,16 @@ public class ChangeDocumentTests
         textArea.TextView.DocumentChanged += delegate
         {
             b.Append("TextView.DocumentChanged;");
-            Assert.AreSame(newDocument, textArea.TextView.Document);
-            Assert.AreSame(newDocument, textArea.Document);
+            Assert.Same(newDocument, textArea.TextView.Document);
+            Assert.Same(newDocument, textArea.Document);
         };
         textArea.DocumentChanged += delegate
         {
             b.Append("TextArea.DocumentChanged;");
-            Assert.AreSame(newDocument, textArea.TextView.Document);
-            Assert.AreSame(newDocument, textArea.Document);
+            Assert.Same(newDocument, textArea.TextView.Document);
+            Assert.Same(newDocument, textArea.Document);
         };
         textArea.Document = newDocument;
-        Assert.AreEqual("TextView.DocumentChanged;TextArea.DocumentChanged;", b.ToString());
+        Assert.Equal("TextView.DocumentChanged;TextArea.DocumentChanged;", b.ToString());
     }
 }

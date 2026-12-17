@@ -19,16 +19,15 @@
 #if !DEBUG
 using System;
 using System.Runtime.CompilerServices;
-using Avalonia.Headless.NUnit;
+using Avalonia.Headless.XUnit;
 using AvaloniaEdit.Tests.AvaloniaMocks;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
 using AvaloniaEdit.Rendering;
-using NUnit.Framework;
+using Xunit;
 
 namespace AvaloniaEdit
 {
-    [TestFixture]
     public class WeakReferenceTests
     {
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -47,49 +46,49 @@ namespace AvaloniaEdit
             return wr;
         }
 
-        //[AvaloniaTest] currently failing due to Headless platform doesn't behave as the previous UnitTestApplication
+        //[AvaloniaFact] currently failing due to Headless platform doesn't behave as the previous UnitTestApplication
         public void TextViewCanBeCollectedTest()
         {
             var wr = CreateControl<TextView>();
-            Assert.IsFalse(wr.IsAlive);
+            Assert.False(wr.IsAlive);
         }
 
-        //[AvaloniaTest] currently failing due to Headless platform doesn't behave as the previous UnitTestApplication
+        //[AvaloniaFact] currently failing due to Headless platform doesn't behave as the previous UnitTestApplication
         public void DocumentDoesNotHoldReferenceToTextView()
         {
             TextDocument textDocument = new TextDocument();
-            Assert.AreEqual(0, textDocument.LineTrackers.Count);
+            Assert.Equal(0, textDocument.LineTrackers.Count);
 
             var wr = CreateControl<TextView>(t => t.Document = textDocument);
 
-            Assert.IsFalse(wr.IsAlive);
+            Assert.False(wr.IsAlive);
             // document cannot immediately clear the line tracker
-            Assert.AreEqual(1, textDocument.LineTrackers.Count);
+            Assert.Equal(1, textDocument.LineTrackers.Count);
 
             // but it should clear it on the next change
             textDocument.Insert(0, "a");
-            Assert.AreEqual(0, textDocument.LineTrackers.Count);
+            Assert.Equal(0, textDocument.LineTrackers.Count);
         }
 
-        //[AvaloniaTest] // currently fails due to some Avalonia static
+        //[AvaloniaFact] // currently fails due to some Avalonia static
         void DocumentDoesNotHoldReferenceToTextArea()
         {
             var textDocument = new TextDocument();
             var wr = CreateControl<TextArea>(t => t.Document = textDocument);
-            Assert.IsFalse(wr.IsAlive);
+            Assert.False(wr.IsAlive);
             GC.KeepAlive(textDocument);
         }
 
-        //[AvaloniaTest] // currently fails due to some Avalonia static
+        //[AvaloniaFact] // currently fails due to some Avalonia static
         void DocumentDoesNotHoldReferenceToTextEditor()
         {
             var textDocument = new TextDocument();
             var wr = CreateControl<TextEditor>(t => t.Document = textDocument);
-            Assert.IsFalse(wr.IsAlive);
+            Assert.False(wr.IsAlive);
             GC.KeepAlive(textDocument);
         }
 
-        //[AvaloniaTest] currently failing due to Headless platform doesn't behave as the previous UnitTestApplication
+        //[AvaloniaFact] currently failing due to Headless platform doesn't behave as the previous UnitTestApplication
         public void DocumentDoesNotHoldReferenceToLineMargin()
         {
             TextDocument textDocument = new TextDocument();
@@ -99,7 +98,7 @@ namespace AvaloniaEdit
                 new LineNumberMargin { TextView = t };
             });
 
-            Assert.IsFalse(wr.IsAlive);
+            Assert.False(wr.IsAlive);
             GC.KeepAlive(textDocument);
         }
 

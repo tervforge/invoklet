@@ -18,36 +18,34 @@
 
 using System.Text;
 using AvaloniaEdit.Utils;
-using NUnit.Framework;
-using Assert = NUnit.Framework.Legacy.ClassicAssert;
+using Xunit;
 
 namespace AvaloniaEdit.Tests.Utils;
 
-[TestFixture]
 public class RopeTests
 {
-    [Test]
+    [Fact]
     public void EmptyRope()
     {
         Rope<char> empty = new Rope<char>();
-        Assert.AreEqual(0, empty.Length);
-        Assert.AreEqual("", empty.ToString());
+        Assert.Equal(0, empty.Length);
+        Assert.Equal("", empty.ToString());
     }
 
-    [Test]
+    [Fact]
     public void EmptyRopeFromString()
     {
         Rope<char> empty = new Rope<char>(string.Empty);
-        Assert.AreEqual(0, empty.Length);
-        Assert.AreEqual("", empty.ToString());
+        Assert.Equal(0, empty.Length);
+        Assert.Equal("", empty.ToString());
     }
 
-    [Test]
+    [Fact]
     public void InitializeRopeFromShortString()
     {
         Rope<char> rope = new Rope<char>("Hello, World");
-        Assert.AreEqual(12, rope.Length);
-        Assert.AreEqual("Hello, World", rope.ToString());
+        Assert.Equal(12, rope.Length);
+        Assert.Equal("Hello, World", rope.ToString());
     }
 
     private static string BuildLongString(int lines)
@@ -61,17 +59,17 @@ public class RopeTests
         return w.ToString();
     }
 
-    [Test]
+    [Fact]
     public void InitializeRopeFromLongString()
     {
         string text = BuildLongString(1000);
         Rope<char> rope = new Rope<char>(text);
-        Assert.AreEqual(text.Length, rope.Length);
-        Assert.AreEqual(text, rope.ToString());
-        Assert.AreEqual(text.ToCharArray(), rope.ToArray());
+        Assert.Equal(text.Length, rope.Length);
+        Assert.Equal(text, rope.ToString());
+        Assert.Equal(text.ToCharArray(), rope.ToArray());
     }
 
-    [Test]
+    [Fact]
     public void TestToArrayAndToStringWithParts()
     {
         string text = BuildLongString(1000);
@@ -79,15 +77,15 @@ public class RopeTests
 
         string textPart = text.Substring(1200, 600);
         char[] arrayPart = textPart.ToCharArray();
-        Assert.AreEqual(textPart, rope.ToString(1200, 600));
-        Assert.AreEqual(arrayPart, rope.ToArray(1200, 600));
+        Assert.Equal(textPart, rope.ToString(1200, 600));
+        Assert.Equal(arrayPart, rope.ToArray(1200, 600));
 
         Rope<char> partialRope = rope.GetRange(1200, 600);
-        Assert.AreEqual(textPart, partialRope.ToString());
-        Assert.AreEqual(arrayPart, partialRope.ToArray());
+        Assert.Equal(textPart, partialRope.ToString());
+        Assert.Equal(arrayPart, partialRope.ToArray());
     }
 
-    [Test]
+    [Fact]
     public void ConcatenateStringToRope()
     {
         StringBuilder b = new StringBuilder();
@@ -99,10 +97,10 @@ public class RopeTests
             b.Append(' ');
             rope.Add(' ');
         }
-        Assert.AreEqual(b.ToString(), rope.ToString());
+        Assert.Equal(b.ToString(), rope.ToString());
     }
 
-    [Test]
+    [Fact]
     public void ConcatenateSmallRopesToRope()
     {
         StringBuilder b = new StringBuilder();
@@ -113,19 +111,19 @@ public class RopeTests
             b.Append(' ');
             rope.AddRange(CharRope.Create(i.ToString() + " "));
         }
-        Assert.AreEqual(b.ToString(), rope.ToString());
+        Assert.Equal(b.ToString(), rope.ToString());
     }
 
-    [Test]
+    [Fact]
     public void AppendLongTextToEmptyRope()
     {
         string text = BuildLongString(1000);
         Rope<char> rope = new Rope<char>();
         rope.AddText(text);
-        Assert.AreEqual(text, rope.ToString());
+        Assert.Equal(text, rope.ToString());
     }
 
-    [Test]
+    [Fact]
     public void ConcatenateStringToRopeBackwards()
     {
         StringBuilder b = new StringBuilder();
@@ -140,10 +138,10 @@ public class RopeTests
             rope.Insert(0, ' ');
             rope.InsertText(0, i.ToString());
         }
-        Assert.AreEqual(b.ToString(), rope.ToString());
+        Assert.Equal(b.ToString(), rope.ToString());
     }
 
-    [Test]
+    [Fact]
     public void ConcatenateSmallRopesToRopeBackwards()
     {
         StringBuilder b = new StringBuilder();
@@ -157,10 +155,10 @@ public class RopeTests
         {
             rope.InsertRange(0, CharRope.Create(i.ToString() + " "));
         }
-        Assert.AreEqual(b.ToString(), rope.ToString());
+        Assert.Equal(b.ToString(), rope.ToString());
     }
 
-    [Test]
+    [Fact]
     public void ConcatenateStringToRopeByInsertionInMiddle()
     {
         StringBuilder b = new StringBuilder();
@@ -180,10 +178,10 @@ public class RopeTests
             rope.InsertText(middle, (999 - i).ToString("d3"));
             rope.Insert(middle + 3, ' ');
         }
-        Assert.AreEqual(b.ToString(), rope.ToString());
+        Assert.Equal(b.ToString(), rope.ToString());
     }
 
-    [Test]
+    [Fact]
     public void ConcatenateSmallRopesByInsertionInMiddle()
     {
         StringBuilder b = new StringBuilder();
@@ -200,6 +198,6 @@ public class RopeTests
             middle += 4;
             rope.InsertRange(middle, CharRope.Create((1001 - i).ToString("d3") + " "));
         }
-        Assert.AreEqual(b.ToString(), rope.ToString());
+        Assert.Equal(b.ToString(), rope.ToString());
     }
 }

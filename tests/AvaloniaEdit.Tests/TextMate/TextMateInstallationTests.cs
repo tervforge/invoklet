@@ -1,26 +1,18 @@
-using AvaloniaEdit.Tests.AvaloniaMocks;
-using NUnit.Framework;
+using Avalonia.Headless.XUnit;
 using TextMateSharp.Grammars;
 using TextMateSharp.Registry;
 using TextMateSharp.Themes;
-using Assert = NUnit.Framework.Legacy.ClassicAssert;
+using Xunit;
 
 namespace AvaloniaEdit.Tests.TextMate;
 
-[TestFixture]
-internal class TextMateInstallationTests
+public class TextMateInstallationTests
 {
     private const string MockScopeName = "source.mock";
     private const ThemeName MockThemeName = ThemeName.Abbys;
 
-    [OneTimeSetUp]
-    public void RunBeforeAnyTests()
-    {
-        UnitTestApplication.BuildAvaloniaApp().SetupWithoutStarting();
-    }
-
     #region Constructor tests
-    [Test]
+    [AvaloniaFact]
     public void Constructor_ShouldThrow_When_TextEditor_IsNull()
     {
         // arrange
@@ -31,7 +23,7 @@ internal class TextMateInstallationTests
             new AvaloniaEdit.TextMate.TextMate.Installation(null, registryOptions));
     }
 
-    [Test]
+    [AvaloniaFact]
     public void Constructor_ShouldThrow_When_RegistryOptions_IsNull()
     {
         // arrange
@@ -44,7 +36,7 @@ internal class TextMateInstallationTests
     #endregion Constructor tests
 
     #region SetGrammar tests
-    [Test]
+    [AvaloniaFact]
     public void SetGrammar_ShouldThrow_When_Disposed()
     {
         // arrange
@@ -60,7 +52,7 @@ internal class TextMateInstallationTests
     #endregion SetGrammar tests
 
     #region SetGrammarFile tests
-    [Test]
+    [AvaloniaFact]
     public void SetGrammarFile_ShouldThrow_When_Disposed()
     {
         // arrange
@@ -76,7 +68,7 @@ internal class TextMateInstallationTests
     #endregion SetGrammarFile tests
 
     #region SetTheme tests
-    [Test]
+    [AvaloniaFact]
     public void SetTheme_ShouldThrow_When_Disposed()
     {
         // arrange
@@ -93,7 +85,7 @@ internal class TextMateInstallationTests
     #endregion SetTheme tests
 
     #region TryGetThemeColor tests
-    [Test]
+    [AvaloniaFact]
     public void TryGetThemeColor_ShouldThrow_When_Disposed()
     {
         // arrange
@@ -110,7 +102,7 @@ internal class TextMateInstallationTests
     #endregion TryGetThemeColor tests
 
     #region Dispose tests
-    [Test]
+    [AvaloniaFact]
     public void Dispose_Should_Be_Idempotent()
     {
         // arrange
@@ -120,15 +112,15 @@ internal class TextMateInstallationTests
             textEditor, registryOptions);
 
         // act & assert
-        Assert.DoesNotThrow(() =>
+        Assert.Null(Record.Exception(() =>
         {
             installation.Dispose();
             installation.Dispose();
-        });
+        }));
     }
     #endregion Dispose tests
 
-    [Test]
+    [AvaloniaFact]
     public void RegistryOptions_ShouldReturn_The_RegistryOptions_Passed_In_Constructor()
     {
         // arrange
@@ -141,6 +133,6 @@ internal class TextMateInstallationTests
         IRegistryOptions result = installation.RegistryOptions;
 
         // assert
-        Assert.AreSame(registryOptions, result);
+        Assert.Same(registryOptions, result);
     }
 }

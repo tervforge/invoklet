@@ -17,35 +17,33 @@
 // DEALINGS IN THE SOFTWARE.
 
 using AvaloniaEdit.Utils;
-using NUnit.Framework;
-using Assert = NUnit.Framework.Legacy.ClassicAssert;
+using Xunit;
 
 namespace AvaloniaEdit.Tests.Utils;
 
-[TestFixture]
 public class ExtensionMethodsTests
 {
-    [Test]
+    [Fact]
     public void ZeroIsNotCloseToOne()
     {
-        Assert.IsFalse(0.0.IsClose(1));
+        Assert.False(0.0.IsClose(1));
     }
 
-    [Test]
+    [Fact]
     public void ZeroIsCloseToZero()
     {
-        Assert.IsTrue(0.0.IsClose(0));
+        Assert.True(0.0.IsClose(0));
     }
 
-    [Test]
+    [Fact]
     public void InfinityIsCloseToInfinity()
     {
-        Assert.IsTrue(double.PositiveInfinity.IsClose(double.PositiveInfinity));
+        Assert.True(double.PositiveInfinity.IsClose(double.PositiveInfinity));
     }
 
-    [Test]
+    [Fact]
     public void NaNIsNotCloseToNaN()
     {
-        Assert.IsFalse(double.NaN.IsClose(double.NaN));
+        Assert.False(double.NaN.IsClose(double.NaN));
     }
 }

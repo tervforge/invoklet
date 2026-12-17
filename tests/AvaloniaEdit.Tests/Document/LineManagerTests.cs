@@ -17,139 +17,136 @@
 // DEALINGS IN THE SOFTWARE.
 
 using AvaloniaEdit.Document;
-using NUnit.Framework;
-using Assert = NUnit.Framework.Legacy.ClassicAssert;
+using Xunit;
 
 namespace AvaloniaEdit.Tests.Document;
 
-[TestFixture]
 public class LineManagerTests
 {
     TextDocument document;
 
-    [SetUp]
-    public void SetUp()
+    public LineManagerTests()
     {
         document = new TextDocument();
     }
 
-    [Test]
+    [Fact]
     public void CheckEmptyDocument()
     {
-        Assert.AreEqual("", document.Text);
-        Assert.AreEqual(0, document.TextLength);
-        Assert.AreEqual(1, document.LineCount);
+        Assert.Equal("", document.Text);
+        Assert.Equal(0, document.TextLength);
+        Assert.Equal(1, document.LineCount);
     }
 
-    [Test]
+    [Fact]
     public void CheckClearingDocument()
     {
         document.Text = "Hello,\nWorld!";
-        Assert.AreEqual(2, document.LineCount);
+        Assert.Equal(2, document.LineCount);
         var oldLines = document.Lines.ToArray();
         document.Text = "";
-        Assert.AreEqual("", document.Text);
-        Assert.AreEqual(0, document.TextLength);
-        Assert.AreEqual(1, document.LineCount);
-        Assert.AreSame(oldLines[0], document.Lines.Single());
-        Assert.IsFalse(oldLines[0].IsDeleted);
-        Assert.IsTrue(oldLines[1].IsDeleted);
-        Assert.IsNull(oldLines[0].NextLine);
-        Assert.IsNull(oldLines[1].PreviousLine);
+        Assert.Equal("", document.Text);
+        Assert.Equal(0, document.TextLength);
+        Assert.Equal(1, document.LineCount);
+        Assert.Same(oldLines[0], document.Lines.Single());
+        Assert.False(oldLines[0].IsDeleted);
+        Assert.True(oldLines[1].IsDeleted);
+        Assert.Null(oldLines[0].NextLine);
+        Assert.Null(oldLines[1].PreviousLine);
     }
 
-    [Test]
+    [Fact]
     public void CheckGetLineInEmptyDocument()
     {
-        Assert.AreEqual(1, document.Lines.Count);
+        Assert.Single(document.Lines);
         List<DocumentLine> lines = new List<DocumentLine>(document.Lines);
-        Assert.AreEqual(1, lines.Count);
+        Assert.Single(lines);
         DocumentLine line = document.Lines[0];
-        Assert.AreSame(line, lines[0]);
-        Assert.AreSame(line, document.GetLineByNumber(1));
-        Assert.AreSame(line, document.GetLineByOffset(0));
+        Assert.Same(line, lines[0]);
+        Assert.Same(line, document.GetLineByNumber(1));
+        Assert.Same(line, document.GetLineByOffset(0));
     }
 
-    [Test]
+    [Fact]
     public void CheckLineSegmentInEmptyDocument()
     {
         DocumentLine line = document.GetLineByNumber(1);
-        Assert.AreEqual(1, line.LineNumber);
-        Assert.AreEqual(0, line.Offset);
-        Assert.IsFalse(line.IsDeleted);
-        Assert.AreEqual(0, line.Length);
-        Assert.AreEqual(0, line.TotalLength);
-        Assert.AreEqual(0, line.DelimiterLength);
+        Assert.Equal(1, line.LineNumber);
+        Assert.Equal(0, line.Offset);
+        Assert.False(line.IsDeleted);
+        Assert.Equal(0, line.Length);
+        Assert.Equal(0, line.TotalLength);
+        Assert.Equal(0, line.DelimiterLength);
     }
 
-    [Test]
+    [Fact]
     public void LineIndexOfTest()
     {
         DocumentLine line = document.GetLineByNumber(1);
-        Assert.AreEqual(0, document.Lines.IndexOf(line));
+        Assert.Equal(0, document.Lines.IndexOf(line));
         DocumentLine lineFromOtherDocument = new TextDocument().GetLineByNumber(1);
-        Assert.AreEqual(-1, document.Lines.IndexOf(lineFromOtherDocument));
+        Assert.Equal(-1, document.Lines.IndexOf(lineFromOtherDocument));
         document.Text = "a\nb\nc";
         DocumentLine middleLine = document.GetLineByNumber(2);
-        Assert.AreEqual(1, document.Lines.IndexOf(middleLine));
+        Assert.Equal(1, document.Lines.IndexOf(middleLine));
         document.Remove(1, 3);
-        Assert.IsTrue(middleLine.IsDeleted);
-        Assert.AreEqual(-1, document.Lines.IndexOf(middleLine));
+        Assert.True(middleLine.IsDeleted);
+        Assert.Equal(-1, document.Lines.IndexOf(middleLine));
     }
 
-    [Test]
+    [Fact]
     public void InsertInEmptyDocument()
     {
         document.Insert(0, "a");
-        Assert.AreEqual(document.LineCount, 1);
+        Assert.Equal(1, document.LineCount);
         DocumentLine line = document.GetLineByNumber(1);
-        Assert.AreEqual("a", document.GetText(line));
+        Assert.Equal("a", document.GetText(line));
     }
 
-    [Test]
+    [Fact]
     public void SetText()
     {
         document.Text = "a";
-        Assert.AreEqual(document.LineCount, 1);
+        Assert.Equal(1, document.LineCount);
         DocumentLine line = document.GetLineByNumber(1);
-        Assert.AreEqual("a", document.GetText(line));
+        Assert.Equal("a", document.GetText(line));
     }
 
-    [Test]
+    [Fact]
     public void InsertNothing()
     {
         document.Insert(0, "");
-        Assert.AreEqual(document.LineCount, 1);
-        Assert.AreEqual(document.TextLength, 0);
+        Assert.Equal(1, document.LineCount);
+        Assert.Equal(0, document.TextLength);
     }
 
-    [Test]
+    [Fact]
     public void InsertNull()
     {
         Assert.Throws<ArgumentNullException>(() => document.Insert(0, (string)null));
     }
 
-    [Test]
+    [Fact]
     public void SetTextNull()
     {
         Assert.Throws<ArgumentNullException>(() => document.Text = null);
     }
 
-    [Test]
+    [Fact]
     public void RemoveNothing()
     {
         document.Remove(0, 0);
-        Assert.AreEqual(document.LineCount, 1);
-        Assert.AreEqual(document.TextLength, 0);
+        Assert.Equal(1, document.LineCount);
+        Assert.Equal(0, document.TextLength);
     }
 
-    [Test]
+    [Fact]
     public void GetCharAt0EmptyDocument()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => document.GetCharAt(0));
     }
 
-    [Test]
+    [Fact]
     public void GetCharAtNegativeOffset()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
@@ -159,7 +156,7 @@ public class LineManagerTests
         });
     }
 
-    [Test]
+    [Fact]
     public void GetCharAtEndOffset()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
@@ -169,7 +166,7 @@ public class LineManagerTests
         });
     }
 
-    [Test]
+    [Fact]
     public void InsertAtNegativeOffset()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
@@ -179,7 +176,7 @@ public class LineManagerTests
         });
     }
 
-    [Test]
+    [Fact]
     public void InsertAfterEndOffset()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
@@ -189,7 +186,7 @@ public class LineManagerTests
         });
     }
 
-    [Test]
+    [Fact]
     public void RemoveNegativeAmount()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
@@ -199,7 +196,7 @@ public class LineManagerTests
         });
     }
 
-    [Test]
+    [Fact]
     public void RemoveTooMuch()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
@@ -209,7 +206,7 @@ public class LineManagerTests
         });
     }
 
-    [Test]
+    [Fact]
     public void GetLineByNumberNegative()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
@@ -219,7 +216,7 @@ public class LineManagerTests
         });
     }
 
-    [Test]
+    [Fact]
     public void GetLineByNumberTooHigh()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
@@ -229,7 +226,7 @@ public class LineManagerTests
         });
     }
 
-    [Test]
+    [Fact]
     public void GetLineByOffsetNegative()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
@@ -240,7 +237,7 @@ public class LineManagerTests
     }
 
 
-    [Test]
+    [Fact]
     public void GetLineByOffsetToHigh()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
@@ -250,7 +247,7 @@ public class LineManagerTests
         });
     }
 
-    [Test]
+    [Fact]
     public void InsertAtEndOffset()
     {
         document.Text = "a\nb";
@@ -261,323 +258,323 @@ public class LineManagerTests
                            "btext");
     }
 
-    [Test]
+    [Fact]
     public void GetCharAt()
     {
         document.Text = "a\r\nb";
-        Assert.AreEqual('a', document.GetCharAt(0));
-        Assert.AreEqual('\r', document.GetCharAt(1));
-        Assert.AreEqual('\n', document.GetCharAt(2));
-        Assert.AreEqual('b', document.GetCharAt(3));
+        Assert.Equal('a', document.GetCharAt(0));
+        Assert.Equal('\r', document.GetCharAt(1));
+        Assert.Equal('\n', document.GetCharAt(2));
+        Assert.Equal('b', document.GetCharAt(3));
     }
 
-    [Test]
+    [Fact]
     public void CheckMixedNewLineTest()
     {
         const string mixedNewlineText = "line 1\nline 2\r\nline 3\rline 4";
         document.Text = mixedNewlineText;
-        Assert.AreEqual(mixedNewlineText, document.Text);
-        Assert.AreEqual(4, document.LineCount);
+        Assert.Equal(mixedNewlineText, document.Text);
+        Assert.Equal(4, document.LineCount);
         for (int i = 1; i < 4; i++)
         {
             DocumentLine line = document.GetLineByNumber(i);
-            Assert.AreEqual(i, line.LineNumber);
-            Assert.AreEqual("line " + i, document.GetText(line));
+            Assert.Equal(i, line.LineNumber);
+            Assert.Equal("line " + i, document.GetText(line));
         }
-        Assert.AreEqual(1, document.GetLineByNumber(1).DelimiterLength);
-        Assert.AreEqual(2, document.GetLineByNumber(2).DelimiterLength);
-        Assert.AreEqual(1, document.GetLineByNumber(3).DelimiterLength);
-        Assert.AreEqual(0, document.GetLineByNumber(4).DelimiterLength);
+        Assert.Equal(1, document.GetLineByNumber(1).DelimiterLength);
+        Assert.Equal(2, document.GetLineByNumber(2).DelimiterLength);
+        Assert.Equal(1, document.GetLineByNumber(3).DelimiterLength);
+        Assert.Equal(0, document.GetLineByNumber(4).DelimiterLength);
     }
 
-    [Test]
+    [Fact]
     public void LfCrIsTwoNewLinesTest()
     {
         document.Text = "a\n\rb";
-        Assert.AreEqual("a\n\rb", document.Text);
+        Assert.Equal("a\n\rb", document.Text);
         CheckDocumentLines("a",
                            "",
                            "b");
     }
 
-    [Test]
+    [Fact]
     public void RemoveFirstPartOfDelimiter()
     {
         document.Text = "a\r\nb";
         document.Remove(1, 1);
-        Assert.AreEqual("a\nb", document.Text);
+        Assert.Equal("a\nb", document.Text);
         CheckDocumentLines("a",
                            "b");
     }
 
-    [Test]
+    [Fact]
     public void RemoveLineContentAndJoinDelimiters()
     {
         document.Text = "a\rb\nc";
         document.Remove(2, 1);
-        Assert.AreEqual("a\r\nc", document.Text);
+        Assert.Equal("a\r\nc", document.Text);
         CheckDocumentLines("a",
                            "c");
     }
 
-    [Test]
+    [Fact]
     public void RemoveLineContentAndJoinDelimiters2()
     {
         document.Text = "a\rb\nc\nd";
         document.Remove(2, 3);
-        Assert.AreEqual("a\r\nd", document.Text);
+        Assert.Equal("a\r\nd", document.Text);
         CheckDocumentLines("a",
                            "d");
     }
 
-    [Test]
+    [Fact]
     public void RemoveLineContentAndJoinDelimiters3()
     {
         document.Text = "a\rb\r\nc";
         document.Remove(2, 2);
-        Assert.AreEqual("a\r\nc", document.Text);
+        Assert.Equal("a\r\nc", document.Text);
         CheckDocumentLines("a",
                            "c");
     }
 
-    [Test]
+    [Fact]
     public void RemoveLineContentAndJoinNonMatchingDelimiters()
     {
         document.Text = "a\nb\nc";
         document.Remove(2, 1);
-        Assert.AreEqual("a\n\nc", document.Text);
+        Assert.Equal("a\n\nc", document.Text);
         CheckDocumentLines("a",
                            "",
                            "c");
     }
 
-    [Test]
+    [Fact]
     public void RemoveLineContentAndJoinNonMatchingDelimiters2()
     {
         document.Text = "a\nb\rc";
         document.Remove(2, 1);
-        Assert.AreEqual("a\n\rc", document.Text);
+        Assert.Equal("a\n\rc", document.Text);
         CheckDocumentLines("a",
                            "",
                            "c");
     }
 
-    [Test]
+    [Fact]
     public void RemoveMultilineUpToFirstPartOfDelimiter()
     {
         document.Text = "0\n1\r\n2";
         document.Remove(1, 3);
-        Assert.AreEqual("0\n2", document.Text);
+        Assert.Equal("0\n2", document.Text);
         CheckDocumentLines("0",
                            "2");
     }
 
-    [Test]
+    [Fact]
     public void RemoveSecondPartOfDelimiter()
     {
         document.Text = "a\r\nb";
         document.Remove(2, 1);
-        Assert.AreEqual("a\rb", document.Text);
+        Assert.Equal("a\rb", document.Text);
         CheckDocumentLines("a",
                            "b");
     }
 
-    [Test]
+    [Fact]
     public void RemoveFromSecondPartOfDelimiter()
     {
         document.Text = "a\r\nb\nc";
         document.Remove(2, 3);
-        Assert.AreEqual("a\rc", document.Text);
+        Assert.Equal("a\rc", document.Text);
         CheckDocumentLines("a",
                            "c");
     }
 
-    [Test]
+    [Fact]
     public void RemoveFromSecondPartOfDelimiterToDocumentEnd()
     {
         document.Text = "a\r\nb";
         document.Remove(2, 2);
-        Assert.AreEqual("a\r", document.Text);
+        Assert.Equal("a\r", document.Text);
         CheckDocumentLines("a",
                            "");
     }
 
-    [Test]
+    [Fact]
     public void RemoveUpToMatchingDelimiter1()
     {
         document.Text = "a\r\nb\nc";
         document.Remove(2, 2);
-        Assert.AreEqual("a\r\nc", document.Text);
+        Assert.Equal("a\r\nc", document.Text);
         CheckDocumentLines("a",
                            "c");
     }
 
-    [Test]
+    [Fact]
     public void RemoveUpToMatchingDelimiter2()
     {
         document.Text = "a\r\nb\r\nc";
         document.Remove(2, 3);
-        Assert.AreEqual("a\r\nc", document.Text);
+        Assert.Equal("a\r\nc", document.Text);
         CheckDocumentLines("a",
                            "c");
     }
 
-    [Test]
+    [Fact]
     public void RemoveUpToNonMatchingDelimiter()
     {
         document.Text = "a\r\nb\rc";
         document.Remove(2, 2);
-        Assert.AreEqual("a\r\rc", document.Text);
+        Assert.Equal("a\r\rc", document.Text);
         CheckDocumentLines("a",
                            "",
                            "c");
     }
 
-    [Test]
+    [Fact]
     public void RemoveTwoCharDelimiter()
     {
         document.Text = "a\r\nb";
         document.Remove(1, 2);
-        Assert.AreEqual("ab", document.Text);
+        Assert.Equal("ab", document.Text);
         CheckDocumentLines("ab");
     }
 
-    [Test]
+    [Fact]
     public void RemoveOneCharDelimiter()
     {
         document.Text = "a\nb";
         document.Remove(1, 1);
-        Assert.AreEqual("ab", document.Text);
+        Assert.Equal("ab", document.Text);
         CheckDocumentLines("ab");
     }
 
     void CheckDocumentLines(params string[] lines)
     {
-        Assert.AreEqual(lines.Length, document.LineCount, "LineCount");
+        Assert.Equal(lines.Length, document.LineCount);
         for (int i = 0; i < lines.Length; i++)
         {
-            Assert.AreEqual(lines[i], document.GetText(document.Lines[i]), "Text of line " + (i + 1));
+            Assert.Equal(lines[i], document.GetText(document.Lines[i]));
         }
     }
 
-    [Test]
+    [Fact]
     public void FixUpFirstPartOfDelimiter()
     {
         document.Text = "a\n\nb";
         document.Replace(1, 1, "\r");
-        Assert.AreEqual("a\r\nb", document.Text);
+        Assert.Equal("a\r\nb", document.Text);
         CheckDocumentLines("a",
                            "b");
     }
 
-    [Test]
+    [Fact]
     public void FixUpSecondPartOfDelimiter()
     {
         document.Text = "a\r\rb";
         document.Replace(2, 1, "\n");
-        Assert.AreEqual("a\r\nb", document.Text);
+        Assert.Equal("a\r\nb", document.Text);
         CheckDocumentLines("a",
                            "b");
     }
 
-    [Test]
+    [Fact]
     public void InsertInsideDelimiter()
     {
         document.Text = "a\r\nc";
         document.Insert(2, "b");
-        Assert.AreEqual("a\rb\nc", document.Text);
+        Assert.Equal("a\rb\nc", document.Text);
         CheckDocumentLines("a",
                            "b",
                            "c");
     }
 
-    [Test]
+    [Fact]
     public void InsertInsideDelimiter2()
     {
         document.Text = "a\r\nd";
         document.Insert(2, "b\nc");
-        Assert.AreEqual("a\rb\nc\nd", document.Text);
+        Assert.Equal("a\rb\nc\nd", document.Text);
         CheckDocumentLines("a",
                            "b",
                            "c",
                            "d");
     }
 
-    [Test]
+    [Fact]
     public void InsertInsideDelimiter3()
     {
         document.Text = "a\r\nc";
         document.Insert(2, "b\r");
-        Assert.AreEqual("a\rb\r\nc", document.Text);
+        Assert.Equal("a\rb\r\nc", document.Text);
         CheckDocumentLines("a",
                            "b",
                            "c");
     }
 
-    [Test]
+    [Fact]
     public void ExtendDelimiter1()
     {
         document.Text = "a\nc";
         document.Insert(1, "b\r");
-        Assert.AreEqual("ab\r\nc", document.Text);
+        Assert.Equal("ab\r\nc", document.Text);
         CheckDocumentLines("ab",
                            "c");
     }
 
-    [Test]
+    [Fact]
     public void ExtendDelimiter2()
     {
         document.Text = "a\rc";
         document.Insert(2, "\nb");
-        Assert.AreEqual("a\r\nbc", document.Text);
+        Assert.Equal("a\r\nbc", document.Text);
         CheckDocumentLines("a",
                            "bc");
     }
 
-    [Test]
+    [Fact]
     public void ReplaceLineContentBetweenMatchingDelimiters()
     {
         document.Text = "a\rb\nc";
         document.Replace(2, 1, "x");
-        Assert.AreEqual("a\rx\nc", document.Text);
+        Assert.Equal("a\rx\nc", document.Text);
         CheckDocumentLines("a",
                            "x",
                            "c");
     }
 
-    [Test]
+    [Fact]
     public void GetOffset()
     {
         document.Text = "Hello,\nWorld!";
-        Assert.AreEqual(0, document.GetOffset(1, 1));
-        Assert.AreEqual(1, document.GetOffset(1, 2));
-        Assert.AreEqual(5, document.GetOffset(1, 6));
-        Assert.AreEqual(6, document.GetOffset(1, 7));
-        Assert.AreEqual(7, document.GetOffset(2, 1));
-        Assert.AreEqual(8, document.GetOffset(2, 2));
-        Assert.AreEqual(12, document.GetOffset(2, 6));
-        Assert.AreEqual(13, document.GetOffset(2, 7));
+        Assert.Equal(0, document.GetOffset(1, 1));
+        Assert.Equal(1, document.GetOffset(1, 2));
+        Assert.Equal(5, document.GetOffset(1, 6));
+        Assert.Equal(6, document.GetOffset(1, 7));
+        Assert.Equal(7, document.GetOffset(2, 1));
+        Assert.Equal(8, document.GetOffset(2, 2));
+        Assert.Equal(12, document.GetOffset(2, 6));
+        Assert.Equal(13, document.GetOffset(2, 7));
     }
 
-    [Test]
+    [Fact]
     public void GetOffsetIgnoreNegativeColumns()
     {
         document.Text = "Hello,\nWorld!";
-        Assert.AreEqual(0, document.GetOffset(1, -1));
-        Assert.AreEqual(0, document.GetOffset(1, -100));
-        Assert.AreEqual(0, document.GetOffset(1, 0));
-        Assert.AreEqual(7, document.GetOffset(2, -1));
-        Assert.AreEqual(7, document.GetOffset(2, -100));
-        Assert.AreEqual(7, document.GetOffset(2, 0));
+        Assert.Equal(0, document.GetOffset(1, -1));
+        Assert.Equal(0, document.GetOffset(1, -100));
+        Assert.Equal(0, document.GetOffset(1, 0));
+        Assert.Equal(7, document.GetOffset(2, -1));
+        Assert.Equal(7, document.GetOffset(2, -100));
+        Assert.Equal(7, document.GetOffset(2, 0));
     }
 
-    [Test]
+    [Fact]
     public void GetOffsetIgnoreTooHighColumns()
     {
         document.Text = "Hello,\nWorld!";
-        Assert.AreEqual(6, document.GetOffset(1, 8));
-        Assert.AreEqual(6, document.GetOffset(1, 100));
-        Assert.AreEqual(13, document.GetOffset(2, 8));
-        Assert.AreEqual(13, document.GetOffset(2, 100));
+        Assert.Equal(6, document.GetOffset(1, 8));
+        Assert.Equal(6, document.GetOffset(1, 100));
+        Assert.Equal(13, document.GetOffset(2, 8));
+        Assert.Equal(13, document.GetOffset(2, 100));
     }
 }

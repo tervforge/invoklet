@@ -16,35 +16,34 @@
 // OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 // DEALINGS IN THE SOFTWARE.
 
-using NUnit.Framework;
-using Assert = NUnit.Framework.Legacy.ClassicAssert;
+
+using Xunit;
 
 namespace AvaloniaEdit.Tests.Utils;
 
-[TestFixture]
 public class IndentationStringTests
 {
-    [Test]
+    [Fact]
     public void IndentWithSingleTab()
     {
         var options = new TextEditorOptions { IndentationSize = 4, ConvertTabsToSpaces = false };
-        Assert.AreEqual("\t", options.IndentationString);
-        Assert.AreEqual("\t", options.GetIndentationString(2));
-        Assert.AreEqual("\t", options.GetIndentationString(3));
-        Assert.AreEqual("\t", options.GetIndentationString(4));
-        Assert.AreEqual("\t", options.GetIndentationString(5));
-        Assert.AreEqual("\t", options.GetIndentationString(6));
+        Assert.Equal("\t", options.IndentationString);
+        Assert.Equal("\t", options.GetIndentationString(2));
+        Assert.Equal("\t", options.GetIndentationString(3));
+        Assert.Equal("\t", options.GetIndentationString(4));
+        Assert.Equal("\t", options.GetIndentationString(5));
+        Assert.Equal("\t", options.GetIndentationString(6));
     }
 
-    [Test]
+    [Fact]
     public void IndentWith4Spaces()
     {
         var options = new TextEditorOptions { IndentationSize = 4, ConvertTabsToSpaces = true };
-        Assert.AreEqual("    ", options.IndentationString);
-        Assert.AreEqual("   ", options.GetIndentationString(2));
-        Assert.AreEqual("  ", options.GetIndentationString(3));
-        Assert.AreEqual(" ", options.GetIndentationString(4));
-        Assert.AreEqual("    ", options.GetIndentationString(5));
-        Assert.AreEqual("   ", options.GetIndentationString(6));
+        Assert.Equal("    ", options.IndentationString);
+        Assert.Equal("   ", options.GetIndentationString(2));
+        Assert.Equal("  ", options.GetIndentationString(3));
+        Assert.Equal(" ", options.GetIndentationString(4));
+        Assert.Equal("    ", options.GetIndentationString(5));
+        Assert.Equal("   ", options.GetIndentationString(6));
     }
 }

@@ -18,17 +18,15 @@
 
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Highlighting;
-using NUnit.Framework;
-using Assert = NUnit.Framework.Legacy.ClassicAssert;
+using Xunit;
 
 namespace AvaloniaEdit.Tests.Highlighting;
 
-[TestFixture]
 public class HighlightedLineMergeTests
 {
     IDocument document = new TextDocument(new string(' ', 20));
 
-    [Test]
+    [Fact]
     public void SimpleMerge1()
     {
         HighlightedLine baseLine = new HighlightedLine(document, document.GetLineByNumber(1));
@@ -39,15 +37,14 @@ public class HighlightedLineMergeTests
 
         baseLine.MergeWith(additionalLine);
         // The additional section gets split up so that it fits into the tree structure
-        Assert.That(baseLine.Sections, Is.EqualTo(
-            new[] {
+        Assert.Equal(new[] {
                 MakeSection(0, 1, "B"),
                 MakeSection(0, 1, "A"),
                 MakeSection(1, 2, "A")
-            }).Using(new SectionComparer()));
+            }, baseLine.Sections, new SectionComparer());
     }
 
-    [Test]
+    [Fact]
     public void SimpleMerge2()
     {
         HighlightedLine baseLine = new HighlightedLine(document, document.GetLineByNumber(1));
@@ -59,13 +56,12 @@ public class HighlightedLineMergeTests
 
         baseLine.MergeWith(additionalLine);
         // The additional section gets split up so that it fits into the tree structure
-        Assert.That(baseLine.Sections, Is.EqualTo(
-            new[] {
+        Assert.Equal(new[] {
                 MakeSection(0, 1, "B"),
                 MakeSection(0, 1, "BN"),
                 MakeSection(0, 1, "A"),
                 MakeSection(1, 2, "A")
-            }).Using(new SectionComparer()));
+            }, baseLine.Sections, new SectionComparer());
     }
 
     HighlightedSection MakeSection(int start, int end, string name)
@@ -121,7 +117,7 @@ public class HighlightedLineMergeTests
 			int cDistance = GetNum(ref num, 3); // distance from end of B to start of C
 			int cStart = bStart + bLength + cDistance;
 			int cLength = 1;
-			Assert.AreEqual(0, num);
+			Assert.Equal(0, num);
 			
 			var documentLine = document.GetLineByNumber(1);
 			HighlightedLine line = new HighlightedLine(document, documentLine);
@@ -143,7 +139,7 @@ public class HighlightedLineMergeTests
 			return result;
 		}
 		
-		[Test]
+		[Fact]
 		public void TestAll()
 		{
 			for (int c1 = 0; c1 < combinations; c1++) {
@@ -161,7 +157,7 @@ public class HighlightedLineMergeTests
 					
 					HighlightingColor[] actualPerCharColors = new HighlightingColor[document.TextLength];
 					ApplyColors(actualPerCharColors, line2);
-					Assert.AreEqual(expectedPerCharColors, actualPerCharColors, string.Format("c1 = {0}, c2 = {1}", c1, c2));
+					Assert.Equal(expectedPerCharColors, actualPerCharColors);
 				}
 			}
 		}

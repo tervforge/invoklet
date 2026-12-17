@@ -18,165 +18,162 @@
 
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
-using NUnit.Framework;
-using Assert = NUnit.Framework.Legacy.ClassicAssert;
+using Xunit;
 
 namespace AvaloniaEdit.Tests.Editing;
 
-[TestFixture]
 public class TextSegmentReadOnlySectionTests
 {
     TextSegmentCollection<TextSegment> segments;
     TextSegmentReadOnlySectionProvider<TextSegment> provider;
 
-    [SetUp]
-    public void SetUp()
+    public TextSegmentReadOnlySectionTests()
     {
         segments = new TextSegmentCollection<TextSegment>();
         provider = new TextSegmentReadOnlySectionProvider<TextSegment>(segments);
     }
 
-    [Test]
+    [Fact]
     public void InsertionPossibleWhenNothingIsReadOnly()
     {
-        Assert.IsTrue(provider.CanInsert(0));
-        Assert.IsTrue(provider.CanInsert(100));
+        Assert.True(provider.CanInsert(0));
+        Assert.True(provider.CanInsert(100));
     }
 
-    [Test]
+    [Fact]
     public void DeletionPossibleWhenNothingIsReadOnly()
     {
         var result = provider.GetDeletableSegments(new SimpleSegment(10, 20)).ToList();
-        Assert.AreEqual(1, result.Count);
-        Assert.AreEqual(10, result[0].Offset);
-        Assert.AreEqual(20, result[0].Length);
+        Assert.Single(result);
+        Assert.Equal(10, result[0].Offset);
+        Assert.Equal(20, result[0].Length);
     }
 
-    [Test]
+    [Fact]
     public void EmptyDeletionPossibleWhenNothingIsReadOnly()
     {
         var result = provider.GetDeletableSegments(new SimpleSegment(10, 0)).ToList();
-        Assert.AreEqual(1, result.Count);
-        Assert.AreEqual(10, result[0].Offset);
-        Assert.AreEqual(0, result[0].Length);
+        Assert.Single(result);
+        Assert.Equal(10, result[0].Offset);
+        Assert.Equal(0, result[0].Length);
     }
 
-    [Test]
+    [Fact]
     public void InsertionPossibleBeforeReadOnlySegment()
     {
         segments.Add(new TextSegment { StartOffset = 10, EndOffset = 15 });
-        Assert.IsTrue(provider.CanInsert(5));
+        Assert.True(provider.CanInsert(5));
     }
 
-    [Test]
+    [Fact]
     public void InsertionPossibleAtStartOfReadOnlySegment()
     {
         segments.Add(new TextSegment { StartOffset = 10, EndOffset = 15 });
-        Assert.IsTrue(provider.CanInsert(10));
+        Assert.True(provider.CanInsert(10));
     }
 
-    [Test]
+    [Fact]
     public void InsertionImpossibleInsideReadOnlySegment()
     {
         segments.Add(new TextSegment { StartOffset = 10, EndOffset = 15 });
-        Assert.IsFalse(provider.CanInsert(11));
-        Assert.IsFalse(provider.CanInsert(12));
-        Assert.IsFalse(provider.CanInsert(13));
-        Assert.IsFalse(provider.CanInsert(14));
+        Assert.False(provider.CanInsert(11));
+        Assert.False(provider.CanInsert(12));
+        Assert.False(provider.CanInsert(13));
+        Assert.False(provider.CanInsert(14));
     }
 
-    [Test]
+    [Fact]
     public void InsertionPossibleAtEndOfReadOnlySegment()
     {
         segments.Add(new TextSegment { StartOffset = 10, EndOffset = 15 });
-        Assert.IsTrue(provider.CanInsert(15));
+        Assert.True(provider.CanInsert(15));
     }
 
-    [Test]
+    [Fact]
     public void InsertionPossibleBetweenReadOnlySegments()
     {
         segments.Add(new TextSegment { StartOffset = 10, EndOffset = 15 });
         segments.Add(new TextSegment { StartOffset = 15, EndOffset = 20 });
-        Assert.IsTrue(provider.CanInsert(15));
+        Assert.True(provider.CanInsert(15));
     }
 
-    [Test]
+    [Fact]
     public void DeletionImpossibleInReadOnlySegment()
     {
         segments.Add(new TextSegment { StartOffset = 10, Length = 5 });
         var result = provider.GetDeletableSegments(new SimpleSegment(11, 2)).ToList();
-        Assert.AreEqual(0, result.Count);
+        Assert.Empty(result);
     }
 
-    [Test]
+    [Fact]
     public void EmptyDeletionImpossibleInReadOnlySegment()
     {
         segments.Add(new TextSegment { StartOffset = 10, Length = 5 });
         var result = provider.GetDeletableSegments(new SimpleSegment(11, 0)).ToList();
-        Assert.AreEqual(0, result.Count);
+        Assert.Empty(result);
     }
 
-    [Test]
+    [Fact]
     public void EmptyDeletionPossibleAtStartOfReadOnlySegment()
     {
         segments.Add(new TextSegment { StartOffset = 10, Length = 5 });
         var result = provider.GetDeletableSegments(new SimpleSegment(10, 0)).ToList();
-        Assert.AreEqual(1, result.Count);
-        Assert.AreEqual(10, result[0].Offset);
-        Assert.AreEqual(0, result[0].Length);
+        Assert.Single(result);
+        Assert.Equal(10, result[0].Offset);
+        Assert.Equal(0, result[0].Length);
     }
 
-    [Test]
+    [Fact]
     public void EmptyDeletionPossibleAtEndOfReadOnlySegment()
     {
         segments.Add(new TextSegment { StartOffset = 10, Length = 5 });
         var result = provider.GetDeletableSegments(new SimpleSegment(15, 0)).ToList();
-        Assert.AreEqual(1, result.Count);
-        Assert.AreEqual(15, result[0].Offset);
-        Assert.AreEqual(0, result[0].Length);
+        Assert.Single(result);
+        Assert.Equal(15, result[0].Offset);
+        Assert.Equal(0, result[0].Length);
     }
 
-    [Test]
+    [Fact]
     public void DeletionAroundReadOnlySegment()
     {
         segments.Add(new TextSegment { StartOffset = 20, Length = 5 });
         var result = provider.GetDeletableSegments(new SimpleSegment(15, 16)).ToList();
-        Assert.AreEqual(2, result.Count);
-        Assert.AreEqual(15, result[0].Offset);
-        Assert.AreEqual(5, result[0].Length);
-        Assert.AreEqual(25, result[1].Offset);
-        Assert.AreEqual(6, result[1].Length);
+        Assert.Equal(2, result.Count);
+        Assert.Equal(15, result[0].Offset);
+        Assert.Equal(5, result[0].Length);
+        Assert.Equal(25, result[1].Offset);
+        Assert.Equal(6, result[1].Length);
     }
 
-    [Test]
+    [Fact]
     public void DeleteLastCharacterInReadOnlySegment()
     {
         segments.Add(new TextSegment { StartOffset = 20, Length = 5 });
         var result = provider.GetDeletableSegments(new SimpleSegment(24, 1)).ToList();
-        Assert.AreEqual(0, result.Count);
+        Assert.Empty(result);
         /* // we would need this result for the old Backspace code so that the last character doesn't get selected:
-			Assert.AreEqual(1, result.Count);
-			Assert.AreEqual(25, result[0].Offset);
-			Assert.AreEqual(0, result[0].Length);*/
+			Assert.Equal(1, result.Count);
+			Assert.Equal(25, result[0].Offset);
+			Assert.Equal(0, result[0].Length);*/
     }
 
-    [Test]
+    [Fact]
     public void DeleteFirstCharacterInReadOnlySegment()
     {
         segments.Add(new TextSegment { StartOffset = 20, Length = 5 });
         var result = provider.GetDeletableSegments(new SimpleSegment(20, 1)).ToList();
-        Assert.AreEqual(0, result.Count);
+        Assert.Empty(result);
         /* // we would need this result for the old Delete code so that the first character doesn't get selected:
-			Assert.AreEqual(1, result.Count);
-			Assert.AreEqual(2, result[0].Offset);
-			Assert.AreEqual(0, result[0].Length);*/
+			Assert.Equal(1, result.Count);
+			Assert.Equal(2, result[0].Offset);
+			Assert.Equal(0, result[0].Length);*/
     }
 
-    [Test]
+    [Fact]
     public void DeleteWholeReadOnlySegment()
     {
         segments.Add(new TextSegment { StartOffset = 20, Length = 5 });
         var result = provider.GetDeletableSegments(new SimpleSegment(20, 5)).ToList();
-        Assert.AreEqual(0, result.Count);
+        Assert.Empty(result);
     }
 }

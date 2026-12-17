@@ -17,12 +17,10 @@
 // DEALINGS IN THE SOFTWARE.
 
 using AvaloniaEdit.Document;
-using NUnit.Framework;
-using Assert = NUnit.Framework.Legacy.ClassicAssert;
+using Xunit;
 
 namespace AvaloniaEdit.Tests.Utils;
 
-[TestFixture]
 public class CaretNavigationTests
 {
     int GetNextCaretStop(string text, int offset, CaretPositioningMode mode)
@@ -35,119 +33,119 @@ public class CaretNavigationTests
         return TextUtilities.GetNextCaretPosition(new StringTextSource(text), offset, LogicalDirection.Backward, mode);
     }
 
-    [Test]
+    [Fact]
     public void CaretStopInEmptyString()
     {
-        Assert.AreEqual(0, GetNextCaretStop("", -1, CaretPositioningMode.Normal));
-        Assert.AreEqual(-1, GetNextCaretStop("", 0, CaretPositioningMode.Normal));
-        Assert.AreEqual(-1, GetPrevCaretStop("", 0, CaretPositioningMode.Normal));
-        Assert.AreEqual(0, GetPrevCaretStop("", 1, CaretPositioningMode.Normal));
+        Assert.Equal(0, GetNextCaretStop("", -1, CaretPositioningMode.Normal));
+        Assert.Equal(-1, GetNextCaretStop("", 0, CaretPositioningMode.Normal));
+        Assert.Equal(-1, GetPrevCaretStop("", 0, CaretPositioningMode.Normal));
+        Assert.Equal(0, GetPrevCaretStop("", 1, CaretPositioningMode.Normal));
 
-        Assert.AreEqual(-1, GetNextCaretStop("", -1, CaretPositioningMode.WordStart));
-        Assert.AreEqual(-1, GetNextCaretStop("", -1, CaretPositioningMode.WordBorder));
-        Assert.AreEqual(-1, GetPrevCaretStop("", 1, CaretPositioningMode.WordStart));
-        Assert.AreEqual(-1, GetPrevCaretStop("", 1, CaretPositioningMode.WordBorder));
+        Assert.Equal(-1, GetNextCaretStop("", -1, CaretPositioningMode.WordStart));
+        Assert.Equal(-1, GetNextCaretStop("", -1, CaretPositioningMode.WordBorder));
+        Assert.Equal(-1, GetPrevCaretStop("", 1, CaretPositioningMode.WordStart));
+        Assert.Equal(-1, GetPrevCaretStop("", 1, CaretPositioningMode.WordBorder));
     }
 
-    [Test]
+    [Fact]
     public void StartOfDocumentWithWordStart()
     {
-        Assert.AreEqual(0, GetNextCaretStop("word", -1, CaretPositioningMode.Normal));
-        Assert.AreEqual(0, GetNextCaretStop("word", -1, CaretPositioningMode.WordStart));
-        Assert.AreEqual(0, GetNextCaretStop("word", -1, CaretPositioningMode.WordBorder));
+        Assert.Equal(0, GetNextCaretStop("word", -1, CaretPositioningMode.Normal));
+        Assert.Equal(0, GetNextCaretStop("word", -1, CaretPositioningMode.WordStart));
+        Assert.Equal(0, GetNextCaretStop("word", -1, CaretPositioningMode.WordBorder));
 
-        Assert.AreEqual(0, GetPrevCaretStop("word", 1, CaretPositioningMode.Normal));
-        Assert.AreEqual(0, GetPrevCaretStop("word", 1, CaretPositioningMode.WordStart));
-        Assert.AreEqual(0, GetPrevCaretStop("word", 1, CaretPositioningMode.WordBorder));
+        Assert.Equal(0, GetPrevCaretStop("word", 1, CaretPositioningMode.Normal));
+        Assert.Equal(0, GetPrevCaretStop("word", 1, CaretPositioningMode.WordStart));
+        Assert.Equal(0, GetPrevCaretStop("word", 1, CaretPositioningMode.WordBorder));
     }
 
-    [Test]
+    [Fact]
     public void StartOfDocumentNoWordStart()
     {
-        Assert.AreEqual(0, GetNextCaretStop(" word", -1, CaretPositioningMode.Normal));
-        Assert.AreEqual(1, GetNextCaretStop(" word", -1, CaretPositioningMode.WordStart));
-        Assert.AreEqual(1, GetNextCaretStop(" word", -1, CaretPositioningMode.WordBorder));
+        Assert.Equal(0, GetNextCaretStop(" word", -1, CaretPositioningMode.Normal));
+        Assert.Equal(1, GetNextCaretStop(" word", -1, CaretPositioningMode.WordStart));
+        Assert.Equal(1, GetNextCaretStop(" word", -1, CaretPositioningMode.WordBorder));
 
-        Assert.AreEqual(0, GetPrevCaretStop(" word", 1, CaretPositioningMode.Normal));
-        Assert.AreEqual(-1, GetPrevCaretStop(" word", 1, CaretPositioningMode.WordStart));
-        Assert.AreEqual(-1, GetPrevCaretStop(" word", 1, CaretPositioningMode.WordBorder));
+        Assert.Equal(0, GetPrevCaretStop(" word", 1, CaretPositioningMode.Normal));
+        Assert.Equal(-1, GetPrevCaretStop(" word", 1, CaretPositioningMode.WordStart));
+        Assert.Equal(-1, GetPrevCaretStop(" word", 1, CaretPositioningMode.WordBorder));
     }
 
-    [Test]
+    [Fact]
     public void EndOfDocumentWordBorder()
     {
-        Assert.AreEqual(4, GetNextCaretStop("word", 3, CaretPositioningMode.Normal));
-        Assert.AreEqual(-1, GetNextCaretStop("word", 3, CaretPositioningMode.WordStart));
-        Assert.AreEqual(4, GetNextCaretStop("word", 3, CaretPositioningMode.WordBorder));
+        Assert.Equal(4, GetNextCaretStop("word", 3, CaretPositioningMode.Normal));
+        Assert.Equal(-1, GetNextCaretStop("word", 3, CaretPositioningMode.WordStart));
+        Assert.Equal(4, GetNextCaretStop("word", 3, CaretPositioningMode.WordBorder));
 
-        Assert.AreEqual(4, GetPrevCaretStop("word", 5, CaretPositioningMode.Normal));
-        Assert.AreEqual(0, GetPrevCaretStop("word", 5, CaretPositioningMode.WordStart));
-        Assert.AreEqual(4, GetPrevCaretStop("word", 5, CaretPositioningMode.WordBorder));
+        Assert.Equal(4, GetPrevCaretStop("word", 5, CaretPositioningMode.Normal));
+        Assert.Equal(0, GetPrevCaretStop("word", 5, CaretPositioningMode.WordStart));
+        Assert.Equal(4, GetPrevCaretStop("word", 5, CaretPositioningMode.WordBorder));
     }
 
-    [Test]
+    [Fact]
     public void EndOfDocumentNoWordBorder()
     {
-        Assert.AreEqual(4, GetNextCaretStop("txt ", 3, CaretPositioningMode.Normal));
-        Assert.AreEqual(-1, GetNextCaretStop("txt ", 3, CaretPositioningMode.WordStart));
-        Assert.AreEqual(-1, GetNextCaretStop("txt ", 3, CaretPositioningMode.WordBorder));
+        Assert.Equal(4, GetNextCaretStop("txt ", 3, CaretPositioningMode.Normal));
+        Assert.Equal(-1, GetNextCaretStop("txt ", 3, CaretPositioningMode.WordStart));
+        Assert.Equal(-1, GetNextCaretStop("txt ", 3, CaretPositioningMode.WordBorder));
 
-        Assert.AreEqual(4, GetPrevCaretStop("txt ", 5, CaretPositioningMode.Normal));
-        Assert.AreEqual(0, GetPrevCaretStop("txt ", 5, CaretPositioningMode.WordStart));
-        Assert.AreEqual(3, GetPrevCaretStop("txt ", 5, CaretPositioningMode.WordBorder));
+        Assert.Equal(4, GetPrevCaretStop("txt ", 5, CaretPositioningMode.Normal));
+        Assert.Equal(0, GetPrevCaretStop("txt ", 5, CaretPositioningMode.WordStart));
+        Assert.Equal(3, GetPrevCaretStop("txt ", 5, CaretPositioningMode.WordBorder));
     }
 
-    [Test]
+    [Fact]
     public void SingleCharacterOutsideBMP()
     {
         string c = "\U0001D49E";
-        Assert.AreEqual(2, GetNextCaretStop(c, 0, CaretPositioningMode.Normal));
-        Assert.AreEqual(0, GetPrevCaretStop(c, 2, CaretPositioningMode.Normal));
+        Assert.Equal(2, GetNextCaretStop(c, 0, CaretPositioningMode.Normal));
+        Assert.Equal(0, GetPrevCaretStop(c, 2, CaretPositioningMode.Normal));
     }
 
-    [Test]
+    [Fact]
     public void DetectWordBordersOutsideBMP()
     {
         string c = " a\U0001D49Eb ";
-        Assert.AreEqual(1, GetNextCaretStop(c, 0, CaretPositioningMode.WordBorder));
-        Assert.AreEqual(5, GetNextCaretStop(c, 1, CaretPositioningMode.WordBorder));
+        Assert.Equal(1, GetNextCaretStop(c, 0, CaretPositioningMode.WordBorder));
+        Assert.Equal(5, GetNextCaretStop(c, 1, CaretPositioningMode.WordBorder));
 
-        Assert.AreEqual(5, GetPrevCaretStop(c, 6, CaretPositioningMode.WordBorder));
-        Assert.AreEqual(1, GetPrevCaretStop(c, 5, CaretPositioningMode.WordBorder));
+        Assert.Equal(5, GetPrevCaretStop(c, 6, CaretPositioningMode.WordBorder));
+        Assert.Equal(1, GetPrevCaretStop(c, 5, CaretPositioningMode.WordBorder));
     }
 
-    [Test]
+    [Fact]
     public void DetectWordBordersOutsideBMP2()
     {
         string c = " \U0001D49E\U0001D4AA ";
-        Assert.AreEqual(1, GetNextCaretStop(c, 0, CaretPositioningMode.WordBorder));
-        Assert.AreEqual(5, GetNextCaretStop(c, 1, CaretPositioningMode.WordBorder));
+        Assert.Equal(1, GetNextCaretStop(c, 0, CaretPositioningMode.WordBorder));
+        Assert.Equal(5, GetNextCaretStop(c, 1, CaretPositioningMode.WordBorder));
 
-        Assert.AreEqual(5, GetPrevCaretStop(c, 6, CaretPositioningMode.WordBorder));
-        Assert.AreEqual(1, GetPrevCaretStop(c, 5, CaretPositioningMode.WordBorder));
+        Assert.Equal(5, GetPrevCaretStop(c, 6, CaretPositioningMode.WordBorder));
+        Assert.Equal(1, GetPrevCaretStop(c, 5, CaretPositioningMode.WordBorder));
     }
 
-    [Test]
+    [Fact]
     public void CombiningMark()
     {
         string str = " x͆ ";
-        Assert.AreEqual(3, GetNextCaretStop(str, 1, CaretPositioningMode.Normal));
-        Assert.AreEqual(1, GetPrevCaretStop(str, 3, CaretPositioningMode.Normal));
+        Assert.Equal(3, GetNextCaretStop(str, 1, CaretPositioningMode.Normal));
+        Assert.Equal(1, GetPrevCaretStop(str, 3, CaretPositioningMode.Normal));
     }
 
-    [Test]
+    [Fact]
     public void StackedCombiningMark()
     {
         string str = " x͆͆͆͆ ";
-        Assert.AreEqual(6, GetNextCaretStop(str, 1, CaretPositioningMode.Normal));
-        Assert.AreEqual(1, GetPrevCaretStop(str, 6, CaretPositioningMode.Normal));
+        Assert.Equal(6, GetNextCaretStop(str, 1, CaretPositioningMode.Normal));
+        Assert.Equal(1, GetPrevCaretStop(str, 6, CaretPositioningMode.Normal));
     }
 
-    [Test]
+    [Fact]
     public void SingleClosingBraceAtLineEnd()
     {
         string str = "\t\t}";
-        Assert.AreEqual(2, GetNextCaretStop(str, 1, CaretPositioningMode.WordStart));
-        Assert.AreEqual(-1, GetPrevCaretStop(str, 1, CaretPositioningMode.WordStart));
+        Assert.Equal(2, GetNextCaretStop(str, 1, CaretPositioningMode.WordStart));
+        Assert.Equal(-1, GetPrevCaretStop(str, 1, CaretPositioningMode.WordStart));
     }
 }

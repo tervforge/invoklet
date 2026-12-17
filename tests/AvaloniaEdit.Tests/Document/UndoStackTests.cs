@@ -17,14 +17,13 @@
 // DEALINGS IN THE SOFTWARE.
 
 using AvaloniaEdit.Document;
-using NUnit.Framework;
-using Assert = NUnit.Framework.Legacy.ClassicAssert;
+using Xunit;
 
 namespace AvaloniaEdit.Tests.Document;
 
 public class UndoStackTests
 {
-    [Test]
+    [Fact]
     public void ContinueUndoGroup()
     {
         var doc = new TextDocument();
@@ -33,10 +32,10 @@ public class UndoStackTests
         doc.Insert(1, "b");
         doc.UndoStack.EndUndoGroup();
         doc.UndoStack.Undo();
-        Assert.AreEqual("", doc.Text);
+        Assert.Equal("", doc.Text);
     }
 
-    [Test]
+    [Fact]
     public void ContinueEmptyUndoGroup()
     {
         var doc = new TextDocument();
@@ -47,10 +46,10 @@ public class UndoStackTests
         doc.Insert(1, "b");
         doc.UndoStack.EndUndoGroup();
         doc.UndoStack.Undo();
-        Assert.AreEqual("a", doc.Text);
+        Assert.Equal("a", doc.Text);
     }
 
-    [Test]
+    [Fact]
     public void ContinueEmptyUndoGroup_WithOptionalEntries()
     {
         var doc = new TextDocument();
@@ -62,10 +61,10 @@ public class UndoStackTests
         doc.Insert(1, "b");
         doc.UndoStack.EndUndoGroup();
         doc.UndoStack.Undo();
-        Assert.AreEqual("a", doc.Text);
+        Assert.Equal("a", doc.Text);
     }
 
-    [Test]
+    [Fact]
     public void EmptyContinuationGroup()
     {
         var doc = new TextDocument();
@@ -76,7 +75,7 @@ public class UndoStackTests
         doc.Insert(1, "b");
         doc.UndoStack.EndUndoGroup();
         doc.UndoStack.Undo();
-        Assert.AreEqual("", doc.Text);
+        Assert.Equal("", doc.Text);
     }
 
     class StubUndoableAction : IUndoableOperation

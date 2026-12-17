@@ -1,15 +1,13 @@
 using Avalonia.Controls;
-using Avalonia.Headless.NUnit;
+using Avalonia.Headless.XUnit;
 using AvaloniaEdit.Tests.AvaloniaMocks;
-using NUnit.Framework;
-using Assert = NUnit.Framework.Legacy.ClassicAssert;
+using Xunit;
 
 namespace AvaloniaEdit.Tests.Search;
 
-[TestFixture]
 public class SearchPanelTests
 {
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Find_Next_Should_Find_Next_Occurence()
     {
         UnitTestApplication.InitializeStyles();
@@ -21,11 +19,11 @@ public class SearchPanelTests
         textEditor.SearchPanel.Open();
         textEditor.SearchPanel.FindNext();
 
-        Assert.AreEqual(6, textEditor.SelectionStart);
-        Assert.AreEqual(5, textEditor.SelectionLength);
+        Assert.Equal(6, textEditor.SelectionStart);
+        Assert.Equal(5, textEditor.SelectionLength);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Find_Next_After_Find_Next_Should_Find_The_Occurence()
     {
         UnitTestApplication.InitializeStyles();
@@ -38,11 +36,11 @@ public class SearchPanelTests
         textEditor.SearchPanel.FindNext();
         textEditor.SearchPanel.FindNext();
 
-        Assert.AreEqual(12, textEditor.SelectionStart);
-        Assert.AreEqual(5, textEditor.SelectionLength);
+        Assert.Equal(12, textEditor.SelectionStart);
+        Assert.Equal(5, textEditor.SelectionLength);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Find_Previous_Should_Find_Previous_Occurence()
     {
         UnitTestApplication.InitializeStyles();
@@ -56,11 +54,11 @@ public class SearchPanelTests
         textEditor.SearchPanel.Open();
         textEditor.SearchPanel.FindPrevious();
 
-        Assert.AreEqual(0, textEditor.SelectionStart);
-        Assert.AreEqual(5, textEditor.SelectionLength);
+        Assert.Equal(0, textEditor.SelectionStart);
+        Assert.Equal(5, textEditor.SelectionLength);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Find_Should_Select_The_First_Result_After_Caret()
     {
         UnitTestApplication.InitializeStyles();
@@ -74,11 +72,11 @@ public class SearchPanelTests
         textEditor.SearchPanel.Open();
         textEditor.SearchPanel.FindNext();
 
-        Assert.AreEqual(6, textEditor.SelectionStart);
-        Assert.AreEqual(5, textEditor.SelectionLength);
+        Assert.Equal(6, textEditor.SelectionStart);
+        Assert.Equal(5, textEditor.SelectionLength);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Find_Should_Select_First_Result_When_There_Are_No_Results_After_Caret()
     {
         UnitTestApplication.InitializeStyles();
@@ -92,12 +90,12 @@ public class SearchPanelTests
         textEditor.SearchPanel.Open();
         textEditor.SearchPanel.FindNext();
 
-        Assert.AreEqual(6, textEditor.SelectionStart);
-        Assert.AreEqual(5, textEditor.SelectionLength);
+        Assert.Equal(6, textEditor.SelectionStart);
+        Assert.Equal(5, textEditor.SelectionLength);
 
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Find_Previous_After_Find_Previous_Should_Find_Occurence()
     {
         UnitTestApplication.InitializeStyles();
@@ -112,11 +110,11 @@ public class SearchPanelTests
         textEditor.SearchPanel.FindPrevious();
         textEditor.SearchPanel.FindPrevious();
 
-        Assert.AreEqual(6, textEditor.SelectionStart);
-        Assert.AreEqual(5, textEditor.SelectionLength);
+        Assert.Equal(6, textEditor.SelectionStart);
+        Assert.Equal(5, textEditor.SelectionLength);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Replace_Next_Should_Replace_Occurence()
     {
         UnitTestApplication.InitializeStyles();
@@ -132,10 +130,10 @@ public class SearchPanelTests
         textEditor.SearchPanel.IsReplaceMode = true;
         textEditor.SearchPanel.ReplaceNext();
 
-        Assert.AreEqual("hello universe", textEditor.Text);
+        Assert.Equal("hello universe", textEditor.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Replace_Next_After_Replace_Next_Should_Replace_Occurence()
     {
         UnitTestApplication.InitializeStyles();
@@ -152,10 +150,10 @@ public class SearchPanelTests
         textEditor.SearchPanel.ReplaceNext();
         textEditor.SearchPanel.ReplaceNext();
 
-        Assert.AreEqual("hello universe universe world", textEditor.Text);
+        Assert.Equal("hello universe universe world", textEditor.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Replace_Next_Should_Replace_Occurence_At_Caret_Index()
     {
         UnitTestApplication.InitializeStyles();
@@ -171,10 +169,10 @@ public class SearchPanelTests
         textEditor.SearchPanel.IsReplaceMode = true;
         textEditor.SearchPanel.ReplaceNext();
 
-        Assert.AreEqual("hello universe world", textEditor.Text);
+        Assert.Equal("hello universe world", textEditor.Text);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Clear_Search_Pattern_Should_Clean_Selection()
     {
         UnitTestApplication.InitializeStyles();
@@ -187,10 +185,10 @@ public class SearchPanelTests
 
         textEditor.SearchPanel.SearchPattern = "";
 
-        Assert.AreEqual(0, textEditor.SelectionLength);
+        Assert.Equal(0, textEditor.SelectionLength);
     }
 
-    [AvaloniaTest]
+    [AvaloniaFact]
     public void Replace_All_Should_Replace_All_Occurences()
     {
         UnitTestApplication.InitializeStyles();
@@ -204,7 +202,7 @@ public class SearchPanelTests
         textEditor.SearchPanel.IsReplaceMode = true;
         textEditor.SearchPanel.ReplaceAll();
 
-        Assert.AreEqual("bye world bye world", textEditor.Text);
+        Assert.Equal("bye world bye world", textEditor.Text);
     }
 
     static TextEditor CreateEditor()

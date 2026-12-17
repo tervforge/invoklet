@@ -18,19 +18,16 @@
 
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Rendering;
-using NUnit.Framework;
-using Assert = NUnit.Framework.Legacy.ClassicAssert;
+using Xunit;
 
 namespace AvaloniaEdit.Tests.Document;
 
-[TestFixture]
 public class HeightTests
 {
     TextDocument document;
     HeightTree heightTree;
 
-    [SetUp]
-    public void Setup()
+    public HeightTests()
     {
         document = new TextDocument();
         document.Text = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10";
@@ -41,27 +38,27 @@ public class HeightTests
         }
     }
 
-    [Test]
+    [Fact]
     public void SimpleCheck()
     {
         CheckHeights();
     }
 
-    [Test]
+    [Fact]
     public void TestLinesRemoved()
     {
         document.Remove(5, 4);
         CheckHeights();
     }
 
-    [Test]
+    [Fact]
     public void TestHeightChanged()
     {
         heightTree.SetHeight(document.GetLineByNumber(4), 100);
         CheckHeights();
     }
 
-    [Test]
+    [Fact]
     public void TestLinesInserted()
     {
         document.Insert(0, "x\ny\n");
@@ -86,8 +83,8 @@ public class HeightTests
         }
         foreach (DocumentLine ls in document.Lines)
         {
-            Assert.AreEqual(visualPositions[ls.LineNumber - 1], heightTree.GetVisualPosition(ls));
+            Assert.Equal(visualPositions[ls.LineNumber - 1], heightTree.GetVisualPosition(ls));
         }
-        Assert.AreEqual(visualPositions[document.LineCount], heightTree.TotalHeight);
+        Assert.Equal(visualPositions[document.LineCount], heightTree.TotalHeight);
     }
 }
