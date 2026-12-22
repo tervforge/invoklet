@@ -667,19 +667,18 @@ public partial class EditorsTabItemControl : UserControl, IDisposable, IRunEvent
         _vm.DebugPanel.ClearStop();
         var failureShown = ShowRunEnd(cancelled, runResult, isSelection, generation);
         UpdateOutputUi();
-        if (!cancelled) NotifyIfInBackground();
+        NotifyIfInBackground(cancelled);
         // Also when the script itself failed to compile: the restore before it may have succeeded.
         RefreshIntelliSensePackages();
         return failureShown;
     }
 
     // Says through the system that the run ended when no Invoklet window is in front: minimized, or behind another app.
-    private void NotifyIfInBackground()
+    private void NotifyIfInBackground(bool cancelled)
     {
-        if (TopLevel.GetTopLevel(this) is not Window window
-            || Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop
-            || desktop.Windows.Any(w => w.IsActive)) return;
-        DesktopIntegration.Current.Notify(window, _vm.FileName, State.ExecStatusText);
+        if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) return;
+        if (RunEndNotice.Window(cancelled, desktop.Windows.Any(w => w.IsActive), TopLevel.GetTopLevel(this) as Window, desktop.MainWindow) is { } window)
+            DesktopIntegration.Current.Notify(window, _vm.FileName, State.ExecStatusText);
     }
 
     // Why the run did not start, in the output and the status; a stop or restart during the checks shows nothing.

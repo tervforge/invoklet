@@ -52,8 +52,9 @@ public sealed class WindowsDesktopIntegration : IDesktopIntegration
     // A toast banner, and a taskbar flash that stops once the window comes to the front.
     public void Notify(Window window, string title, string message)
     {
-        if (!OperatingSystem.IsWindows() || window.TryGetPlatformHandle() is not { } handle) return;
+        if (!OperatingSystem.IsWindows()) return;
         WindowsToasts.Show(title, message);
+        if (window.TryGetPlatformHandle() is not { } handle) return;
         var info = new FlashInfo
         {
             Size = (uint)Marshal.SizeOf<FlashInfo>(),

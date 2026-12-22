@@ -66,7 +66,7 @@ public sealed class LinuxDesktopIntegration : IDesktopIntegration
         try
         {
             var start = new ProcessStartInfo("notify-send") { UseShellExecute = false };
-            foreach (var argument in new[] { "--app-name", AppId, "--icon", "invoklet", title, message }) start.ArgumentList.Add(argument);
+            foreach (var argument in new[] { "--app-name", AppId, "--icon", "invoklet", "--", title, message }) start.ArgumentList.Add(argument);
             Process.Start(start)?.Dispose();
         }
         catch (System.ComponentModel.Win32Exception)
