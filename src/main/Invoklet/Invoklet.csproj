@@ -65,8 +65,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="AngleSharp"/>
-    <PackageReference Include="AngleSharp.Css"/>
     <PackageReference Include="TervForge.HtmlRenderer"/>
     <PackageReference Include="TervForge.HtmlRenderer.Avalonia"/>
     <PackageReference Include="Avalonia"/>

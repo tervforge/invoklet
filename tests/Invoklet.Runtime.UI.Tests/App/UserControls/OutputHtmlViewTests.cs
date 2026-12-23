@@ -1,7 +1,4 @@
 using System.Net;
-using AngleSharp;
-using AngleSharp.Dom;
-using AngleSharp.Io;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -14,6 +11,9 @@ using Invoklet.UserControls;
 using Invoklet.UserControls.Models;
 using TervForge.HtmlRenderer;
 using TervForge.HtmlRenderer.Avalonia;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Io;
 using Xunit;
 
 namespace Invoklet.Runtime.UI.Tests.App.UserControls;

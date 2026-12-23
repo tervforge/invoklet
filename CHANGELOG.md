@@ -16,7 +16,9 @@ Notable changes in each Invoklet release. Downloads are on the
 
 ### Changed
 
-- Avalonia 12.2.2 and newer releases of the libraries Invoklet ships with (AngleSharp, Markdig, ICSharpCode.Decompiler,
+- The Results tab uses HTML Renderer 0.11.8-preview.2.
+- Updated YamlDotNet to 18.1.2 to address CVE-2026-142212.
+- Avalonia 12.2.2 and newer releases of the libraries Invoklet ships with (Markdig, ICSharpCode.Decompiler,
   .NET 10.0.16 servicing packages).
 - Syntax highlighting uses TextMateSharp 3, which matches grammars in managed code instead of the native Oniguruma
   library: highlighting is several times faster, and multi-line XML comments are colored as comments throughout.

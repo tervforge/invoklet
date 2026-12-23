@@ -1,6 +1,6 @@
-using AngleSharp.Html.Parser;
 using Avalonia.Styling;
 using Invoklet.Avalonia.Themes;
+using TervForge.HtmlRenderer.HtmlParser.Html.Parser;
 using Xunit;
 
 namespace Invoklet.NonUI.Tests.Avalonia.Themes;
