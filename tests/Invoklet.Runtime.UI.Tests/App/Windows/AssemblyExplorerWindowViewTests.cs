@@ -489,10 +489,11 @@ public class AssemblyExplorerWindowViewTests
         var (window, alpha, run) = await OpenAlphaAndRunRowsAsync();
         try
         {
-            var superseded = window.SelectNodeAsync(Node(alpha), alpha);
-            await window.SetViewAsync(IlView);
-            await window.SelectNodeAsync(Node(run), run);
-            await superseded;
+            await WhileRenderingAsync(window, alpha, async () =>
+            {
+                await window.SetViewAsync(IlView);
+                await window.SelectNodeAsync(Node(run), run);
+            });
 
             Assert.Equal("Run() : void", window.Title);
             Assert.Contains(".method", window.Editor.Text);
@@ -500,10 +501,11 @@ public class AssemblyExplorerWindowViewTests
 
             await window.OpenInNewTabAsync(Node(alpha), alpha);
             window.ActivateNextTab(-1); // back to Run's tab
-            var left = window.SelectNodeAsync(Node(alpha), alpha);
-            await window.SetViewAsync(DecompilerView.Default);
-            window.ActivateNextTab(+1); // Alpha's tab, re-rendered as C#
-            await left;
+            await WhileRenderingAsync(window, alpha, async () =>
+            {
+                await window.SetViewAsync(DecompilerView.Default);
+                window.ActivateNextTab(+1); // Alpha's tab, re-rendered as C#
+            });
             await window.WhenIdleAsync();
 
             Assert.Equal(["Run() : void", "Alpha"], window.TabTitles); // the left tab's selection didn't land
@@ -513,6 +515,33 @@ public class AssemblyExplorerWindowViewTests
             Assert.False(window.CanGoBack);
         }
         finally { window.Close(); }
+    }
+
+    private static async Task WhileRenderingAsync(AssemblyExplorerWindow window, TreeViewItem row, Func<Task> whileRendering)
+    {
+        var node = Node(row);
+        var metadataToken = node.Type!.MetadataToken;
+        var browser = (ExplorerFixtureBrowser)window.Browser;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        browser.OnDecompile = token =>
+        {
+            if (token == metadataToken && started.TrySetResult())
+                release.Wait(); // The synchronous browser runs on a worker thread.
+        };
+
+        var pending = window.SelectNodeAsync(node, row);
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await whileRendering().WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        finally
+        {
+            release.Set();
+            await pending;
+            browser.OnDecompile = null;
+        }
     }
 
     // ── Search ──
