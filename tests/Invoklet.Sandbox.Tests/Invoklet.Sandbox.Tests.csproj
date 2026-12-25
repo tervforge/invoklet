@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Invoklet.Sandbox.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="coverlet.collector">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Moq" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\core\Invoklet.Sandbox\Invoklet.Sandbox.csproj" />
+    <!-- The rule-breaker the contract tests start; referenced for its protocol constants and so its build lands here. -->
+    <ProjectReference Include="..\fixtures\sandbox\Invoklet.Sandbox.Probe\Invoklet.Sandbox.Probe.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The launcher is an executable, so its pure profile builder is compiled in here to be tested on every OS. -->
+    <Compile Include="..\..\src\core\Invoklet.Sandbox.Launcher\MacOS\SeatbeltProfile.cs" Link="MacOS\SeatbeltProfile.cs" />
+  </ItemGroup>
+
+  <!-- On Linux and macOS the sandbox starts every program through its NativeAOT launcher, which it looks for beside its own
+       assembly. Publish it for this machine into its own artifacts folder, so it does not share obj with the
+       solution's build of the same project, and copy the binary next to Invoklet.Sandbox.dll in the test output. -->
+  <PropertyGroup>
+    <SandboxLauncherProject>$(MSBuildThisFileDirectory)../../src/core/Invoklet.Sandbox.Launcher/Invoklet.Sandbox.Launcher.csproj</SandboxLauncherProject>
+    <SandboxLauncherArtifacts>$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath)sandbox-launcher</SandboxLauncherArtifacts>
+    <SandboxLauncherPublished>$(SandboxLauncherArtifacts)/out/Invoklet.Sandbox.Launcher</SandboxLauncherPublished>
+  </PropertyGroup>
+  <Target Name="PublishSandboxLauncher" AfterTargets="Build" Condition="$([MSBuild]::IsOSPlatform('Linux')) Or $([MSBuild]::IsOSPlatform('OSX'))"
+          Inputs="@(SandboxLauncherSource)" Outputs="$(SandboxLauncherPublished)">
+    <Exec Command="dotnet publish &quot;$(SandboxLauncherProject)&quot; -c $(Configuration) -r $(NETCoreSdkPortableRuntimeIdentifier) --artifacts-path &quot;$(SandboxLauncherArtifacts)&quot; -o &quot;$(SandboxLauncherArtifacts)/out&quot; -nologo -v quiet" />
+  </Target>
+  <Target Name="CopySandboxLauncher" AfterTargets="PublishSandboxLauncher" Condition="$([MSBuild]::IsOSPlatform('Linux')) Or $([MSBuild]::IsOSPlatform('OSX'))">
+    <Copy SourceFiles="$(SandboxLauncherPublished)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+  <ItemGroup>
+    <SandboxLauncherSource Include="$(MSBuildThisFileDirectory)../../src/core/Invoklet.Sandbox.Launcher/**/*.cs;$(SandboxLauncherProject)"
+                           Exclude="$(MSBuildThisFileDirectory)../../src/core/Invoklet.Sandbox.Launcher/obj/**;$(MSBuildThisFileDirectory)../../src/core/Invoklet.Sandbox.Launcher/bin/**" />
+  </ItemGroup>
+</Project>

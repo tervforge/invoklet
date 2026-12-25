@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The script sandbox: a policy of what a child process may do and one way to start it with or without isolation.
+       Standalone on purpose: no reference to any other Invoklet project and no packages, so another program can take it as is. -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Invoklet.Sandbox</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The format of the policy the Linux and macOS launcher reads; one source file, so both sides always agree. -->
+    <Compile Include="..\Invoklet.Sandbox.Launcher\Protocol\LauncherPolicy.cs" Link="Launching\LauncherPolicy.cs" />
+  </ItemGroup>
+
+</Project>
